@@ -43,7 +43,7 @@ class Repository:
     def set_setup_completed(self, user_id: int, completed: bool) -> None:
         self.conn.execute(
             "UPDATE users SET setup_completed = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (1 if completed else 0, user_id),
+            (completed, user_id),
         )
 
     def set_onboarding_stage(self, user_id: int, stage: str) -> None:
@@ -121,14 +121,14 @@ class Repository:
         category_type: CategoryType,
     ) -> int:
         normalized_name = " ".join(name.strip().split())
-        self.conn.execute(
+        row = self.conn.execute(
             """
             INSERT INTO categories (user_id, name, planned_amount, category_type)
             VALUES (?, ?, ?, ?)
+            RETURNING id
             """,
             (user_id, normalized_name, planned_amount, category_type.value),
-        )
-        row = self.conn.execute("SELECT last_insert_rowid() AS id").fetchone()
+        ).fetchone()
         return int(row["id"])
 
     def update_category(
@@ -152,7 +152,7 @@ class Repository:
         return self.conn.execute(
             """
             SELECT * FROM categories
-            WHERE user_id = ? AND LOWER(name) = LOWER(?) AND archived = 0
+            WHERE user_id = ? AND LOWER(name) = LOWER(?) AND archived = FALSE
             """,
             (user_id, name.strip()),
         ).fetchone()
@@ -174,7 +174,7 @@ class Repository:
             ).fetchall()
         return self.conn.execute(
             """
-            SELECT * FROM categories WHERE user_id = ? AND archived = 0
+            SELECT * FROM categories WHERE user_id = ? AND archived = FALSE
             ORDER BY created_at ASC, id ASC
             """,
             (user_id,),
@@ -187,7 +187,7 @@ class Repository:
             SET archived = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ? AND user_id = ?
             """,
-            (1 if archived else 0, category_id, user_id),
+            (archived, category_id, user_id),
         )
 
     def add_alias(self, category_id: int, alias: str) -> None:
@@ -202,7 +202,7 @@ class Repository:
             SELECT c.*
             FROM categories c
             JOIN category_aliases a ON a.category_id = c.id
-            WHERE c.user_id = ? AND c.archived = 0 AND a.alias = ?
+            WHERE c.user_id = ? AND c.archived = FALSE AND a.alias = ?
             LIMIT 1
             """,
             (user_id, alias.strip().lower()),
@@ -217,14 +217,14 @@ class Repository:
         description: str,
         raw_text: str,
     ) -> int:
-        self.conn.execute(
+        row = self.conn.execute(
             """
             INSERT INTO transactions (user_id, category_id, amount, tx_date, description, raw_text)
             VALUES (?, ?, ?, ?, ?, ?)
+            RETURNING id
             """,
             (user_id, category_id, amount, tx_date.isoformat(), description, raw_text),
-        )
-        row = self.conn.execute("SELECT last_insert_rowid() AS id").fetchone()
+        ).fetchone()
         return int(row["id"])
 
     def update_transaction(
@@ -312,7 +312,7 @@ class Repository:
               crossed_once = excluded.crossed_once,
               updated_at = CURRENT_TIMESTAMP
             """,
-            (user_id, category_id, year, month, 1 if crossed_once else 0),
+            (user_id, category_id, year, month, crossed_once),
         )
 
     def get_overspend_state(

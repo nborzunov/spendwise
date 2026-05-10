@@ -9,6 +9,7 @@ description = "Telegram finance tracker bot"
 requires-python = ">=3.11"
 dependencies = [
   "python-telegram-bot[job-queue]>=21.0",
+  "psycopg[binary]>=3.2",
 ]
 
 [project.optional-dependencies]
