@@ -1,0 +1,27 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*.so
+
+# Virtual environments
+.venv/
+venv/
+
+# Test and tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local runtime/config files
+.env
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE/editor
+.DS_Store
+.idea/
+.vscode/
+*.egg-info/

@@ -1,0 +1,328 @@
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+
+from finance_tracker.domain import CategoryType, IncomeMode
+
+
+class Repository:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+
+    def upsert_user(self, telegram_user_id: int, timezone: str | None) -> int:
+        self.conn.execute(
+            """
+            INSERT INTO users (telegram_user_id, timezone)
+            VALUES (?, ?)
+            ON CONFLICT(telegram_user_id) DO UPDATE SET
+              timezone = COALESCE(excluded.timezone, users.timezone),
+              updated_at = CURRENT_TIMESTAMP
+            """,
+            (telegram_user_id, timezone),
+        )
+        row = self.conn.execute(
+            "SELECT id FROM users WHERE telegram_user_id = ?", (telegram_user_id,)
+        ).fetchone()
+        return int(row["id"])
+
+    def get_user(self, telegram_user_id: int) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM users WHERE telegram_user_id = ?", (telegram_user_id,)
+        ).fetchone()
+
+    def get_user_by_id(self, user_id: int) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+    def list_users(self) -> list[sqlite3.Row]:
+        return self.conn.execute("SELECT * FROM users").fetchall()
+
+    def delete_user(self, user_id: int) -> None:
+        self.conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+
+    def set_setup_completed(self, user_id: int, completed: bool) -> None:
+        self.conn.execute(
+            "UPDATE users SET setup_completed = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (1 if completed else 0, user_id),
+        )
+
+    def set_onboarding_stage(self, user_id: int, stage: str) -> None:
+        self.conn.execute(
+            "UPDATE users SET onboarding_stage = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (stage, user_id),
+        )
+
+    def set_weekly_report_day(self, user_id: int, weekday: int) -> None:
+        self.conn.execute(
+            "UPDATE users SET weekly_report_day = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (weekday, user_id),
+        )
+
+    def set_currency(self, user_id: int, currency: str) -> None:
+        self.conn.execute(
+            "UPDATE users SET currency = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (currency.upper(), user_id),
+        )
+
+    def set_report_time(self, user_id: int, hour: int, minute: int) -> None:
+        self.conn.execute(
+            """
+            UPDATE users
+            SET report_hour = ?, report_minute = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """,
+            (hour, minute, user_id),
+        )
+
+    def upsert_income_setting(
+        self, user_id: int, mode: IncomeMode, fixed_amount: float | None
+    ) -> None:
+        self.conn.execute(
+            """
+            INSERT INTO income_settings (user_id, mode, fixed_amount)
+            VALUES (?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+              mode = excluded.mode,
+              fixed_amount = excluded.fixed_amount,
+              updated_at = CURRENT_TIMESTAMP
+            """,
+            (user_id, mode.value, fixed_amount),
+        )
+
+    def get_income_setting(self, user_id: int) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM income_settings WHERE user_id = ?", (user_id,)
+        ).fetchone()
+
+    def upsert_monthly_income(self, user_id: int, year: int, month: int, amount: float) -> None:
+        self.conn.execute(
+            """
+            INSERT INTO monthly_incomes (user_id, year, month, amount)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id, year, month) DO UPDATE SET
+              amount = excluded.amount,
+              updated_at = CURRENT_TIMESTAMP
+            """,
+            (user_id, year, month, amount),
+        )
+
+    def get_monthly_income(self, user_id: int, year: int, month: int) -> float | None:
+        row = self.conn.execute(
+            "SELECT amount FROM monthly_incomes WHERE user_id = ? AND year = ? AND month = ?",
+            (user_id, year, month),
+        ).fetchone()
+        return float(row["amount"]) if row else None
+
+    def add_category(
+        self,
+        user_id: int,
+        name: str,
+        planned_amount: float,
+        category_type: CategoryType,
+    ) -> int:
+        normalized_name = " ".join(name.strip().split())
+        self.conn.execute(
+            """
+            INSERT INTO categories (user_id, name, planned_amount, category_type)
+            VALUES (?, ?, ?, ?)
+            """,
+            (user_id, normalized_name, planned_amount, category_type.value),
+        )
+        row = self.conn.execute("SELECT last_insert_rowid() AS id").fetchone()
+        return int(row["id"])
+
+    def update_category(
+        self,
+        category_id: int,
+        name: str,
+        planned_amount: float,
+        category_type: CategoryType,
+    ) -> None:
+        normalized_name = " ".join(name.strip().split())
+        self.conn.execute(
+            """
+            UPDATE categories
+            SET name = ?, planned_amount = ?, category_type = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """,
+            (normalized_name, planned_amount, category_type.value, category_id),
+        )
+
+    def get_category_by_name(self, user_id: int, name: str) -> sqlite3.Row | None:
+        return self.conn.execute(
+            """
+            SELECT * FROM categories
+            WHERE user_id = ? AND LOWER(name) = LOWER(?) AND archived = 0
+            """,
+            (user_id, name.strip()),
+        ).fetchone()
+
+    def get_category_by_id(self, user_id: int, category_id: int) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM categories WHERE id = ? AND user_id = ?",
+            (category_id, user_id),
+        ).fetchone()
+
+    def list_categories(self, user_id: int, include_archived: bool = False) -> list[sqlite3.Row]:
+        if include_archived:
+            return self.conn.execute(
+                """
+                SELECT * FROM categories WHERE user_id = ?
+                ORDER BY created_at ASC, id ASC
+                """,
+                (user_id,),
+            ).fetchall()
+        return self.conn.execute(
+            """
+            SELECT * FROM categories WHERE user_id = ? AND archived = 0
+            ORDER BY created_at ASC, id ASC
+            """,
+            (user_id,),
+        ).fetchall()
+
+    def archive_category(self, user_id: int, category_id: int, archived: bool) -> None:
+        self.conn.execute(
+            """
+            UPDATE categories
+            SET archived = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND user_id = ?
+            """,
+            (1 if archived else 0, category_id, user_id),
+        )
+
+    def add_alias(self, category_id: int, alias: str) -> None:
+        self.conn.execute(
+            "INSERT OR IGNORE INTO category_aliases (category_id, alias) VALUES (?, ?)",
+            (category_id, alias.strip().lower()),
+        )
+
+    def find_category_by_alias(self, user_id: int, alias: str) -> sqlite3.Row | None:
+        return self.conn.execute(
+            """
+            SELECT c.*
+            FROM categories c
+            JOIN category_aliases a ON a.category_id = c.id
+            WHERE c.user_id = ? AND c.archived = 0 AND a.alias = ?
+            LIMIT 1
+            """,
+            (user_id, alias.strip().lower()),
+        ).fetchone()
+
+    def add_transaction(
+        self,
+        user_id: int,
+        category_id: int,
+        amount: float,
+        tx_date: date,
+        description: str,
+        raw_text: str,
+    ) -> int:
+        self.conn.execute(
+            """
+            INSERT INTO transactions (user_id, category_id, amount, tx_date, description, raw_text)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (user_id, category_id, amount, tx_date.isoformat(), description, raw_text),
+        )
+        row = self.conn.execute("SELECT last_insert_rowid() AS id").fetchone()
+        return int(row["id"])
+
+    def update_transaction(
+        self,
+        user_id: int,
+        transaction_id: int,
+        category_id: int,
+        amount: float,
+        tx_date: date,
+        description: str,
+        raw_text: str,
+    ) -> None:
+        self.conn.execute(
+            """
+            UPDATE transactions
+            SET category_id = ?, amount = ?, tx_date = ?, description = ?, raw_text = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND user_id = ?
+            """,
+            (category_id, amount, tx_date.isoformat(), description, raw_text, transaction_id, user_id),
+        )
+
+    def get_transaction(self, user_id: int, transaction_id: int) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM transactions WHERE id = ? AND user_id = ?",
+            (transaction_id, user_id),
+        ).fetchone()
+
+    def list_month_transactions(self, user_id: int, year: int, month: int) -> list[sqlite3.Row]:
+        start = f"{year:04d}-{month:02d}-01"
+        end_month = month + 1
+        end_year = year
+        if end_month == 13:
+            end_month = 1
+            end_year += 1
+        end = f"{end_year:04d}-{end_month:02d}-01"
+        return self.conn.execute(
+            """
+            SELECT t.*, c.name AS category_name
+            FROM transactions t
+            JOIN categories c ON c.id = t.category_id
+            WHERE t.user_id = ? AND t.tx_date >= ? AND t.tx_date < ?
+            ORDER BY t.tx_date DESC, t.id DESC
+            """,
+            (user_id, start, end),
+        ).fetchall()
+
+    def period_spend_by_category(
+        self, user_id: int, start_date: date, end_date_exclusive: date
+    ) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            """
+            SELECT c.id AS category_id, c.name, c.category_type, c.planned_amount, c.archived,
+                   COALESCE(SUM(t.amount), 0) AS spent,
+                   COUNT(t.id) AS tx_count
+            FROM categories c
+            LEFT JOIN transactions t
+              ON t.category_id = c.id
+             AND t.user_id = c.user_id
+             AND t.tx_date >= ?
+             AND t.tx_date < ?
+            WHERE c.user_id = ?
+            GROUP BY c.id, c.name, c.category_type, c.planned_amount, c.archived
+            """,
+            (start_date.isoformat(), end_date_exclusive.isoformat(), user_id),
+        ).fetchall()
+
+    def month_spend_by_category(self, user_id: int, year: int, month: int) -> list[sqlite3.Row]:
+        start = date(year, month, 1)
+        end_month = month + 1
+        end_year = year
+        if end_month == 13:
+            end_month = 1
+            end_year += 1
+        end = date(end_year, end_month, 1)
+        return self.period_spend_by_category(user_id, start, end)
+
+    def set_overspend_state(
+        self, user_id: int, category_id: int, year: int, month: int, crossed_once: bool
+    ) -> None:
+        self.conn.execute(
+            """
+            INSERT INTO overspend_states (user_id, category_id, year, month, crossed_once)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, category_id, year, month) DO UPDATE SET
+              crossed_once = excluded.crossed_once,
+              updated_at = CURRENT_TIMESTAMP
+            """,
+            (user_id, category_id, year, month, 1 if crossed_once else 0),
+        )
+
+    def get_overspend_state(
+        self, user_id: int, category_id: int, year: int, month: int
+    ) -> bool:
+        row = self.conn.execute(
+            """
+            SELECT crossed_once FROM overspend_states
+            WHERE user_id = ? AND category_id = ? AND year = ? AND month = ?
+            """,
+            (user_id, category_id, year, month),
+        ).fetchone()
+        return bool(row["crossed_once"]) if row else False
