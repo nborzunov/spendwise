@@ -174,6 +174,29 @@ def _is_postgres_connection(connection_string: str | Path) -> bool:
     return raw.startswith("postgresql://") or raw.startswith("postgres://")
 
 
+def _split_sql_statements(sql: str) -> list[str]:
+    statements: list[str] = []
+    current: list[str] = []
+    in_single = False
+    in_double = False
+    for char in sql:
+        if char == "'" and not in_double:
+            in_single = not in_single
+        elif char == '"' and not in_single:
+            in_double = not in_double
+        if char == ";" and not in_single and not in_double:
+            statement = "".join(current).strip()
+            if statement:
+                statements.append(statement)
+            current = []
+            continue
+        current.append(char)
+    tail = "".join(current).strip()
+    if tail:
+        statements.append(tail)
+    return statements
+
+
 def _qmark_to_pg(query: str) -> str:
     result: list[str] = []
     in_single = False
@@ -262,11 +285,15 @@ def init_db(db_path: str | Path) -> None:
     conn = get_connection(db_path)
     try:
         if _is_postgres_connection(db_path):
-            conn.execute(POSTGRES_SCHEMA_SQL)
+            for statement in _split_sql_statements(POSTGRES_SCHEMA_SQL):
+                conn.execute(statement)
         else:
             conn.executescript(SQLITE_SCHEMA_SQL)
         _run_migrations(conn)
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -286,7 +313,7 @@ def _run_migrations(conn) -> None:
             conn.execute("ALTER TABLE users ADD COLUMN report_minute INTEGER NOT NULL DEFAULT 0")
         return
     except Exception:
-        pass
+        conn.rollback()
 
     conn.execute(
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_stage TEXT NOT NULL DEFAULT 'income_mode'"
