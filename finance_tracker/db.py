@@ -287,6 +287,9 @@ def init_db(db_path: str | Path) -> None:
         if _is_postgres_connection(db_path):
             for statement in _split_sql_statements(POSTGRES_SCHEMA_SQL):
                 conn.execute(statement)
+            # Commit base schema first so any later migration rollback
+            # doesn't undo table creation.
+            conn.commit()
         else:
             conn.executescript(SQLITE_SCHEMA_SQL)
         _run_migrations(conn)
@@ -299,6 +302,18 @@ def init_db(db_path: str | Path) -> None:
 
 
 def _run_migrations(conn) -> None:
+    if isinstance(conn, PostgresConnectionAdapter):
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_stage TEXT NOT NULL DEFAULT 'income_mode'"
+        )
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS report_hour INTEGER NOT NULL DEFAULT 8"
+        )
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS report_minute INTEGER NOT NULL DEFAULT 0"
+        )
+        return
+
     try:
         columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()
@@ -313,17 +328,8 @@ def _run_migrations(conn) -> None:
             conn.execute("ALTER TABLE users ADD COLUMN report_minute INTEGER NOT NULL DEFAULT 0")
         return
     except Exception:
-        conn.rollback()
-
-    conn.execute(
-        "ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_stage TEXT NOT NULL DEFAULT 'income_mode'"
-    )
-    conn.execute(
-        "ALTER TABLE users ADD COLUMN IF NOT EXISTS report_hour INTEGER NOT NULL DEFAULT 8"
-    )
-    conn.execute(
-        "ALTER TABLE users ADD COLUMN IF NOT EXISTS report_minute INTEGER NOT NULL DEFAULT 0"
-    )
+        # SQLite path should not fail here; bubble up to surface real issues.
+        raise
 
 
 @contextmanager
