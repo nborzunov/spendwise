@@ -66,8 +66,7 @@ def period_rows(
         tx_count = int(row["tx_count"])
         category_type = str(row["category_type"])
         overspent = spent > planned
-        include = category_type == "mandatory" or tx_count >= 1 or overspent
-        if not include or row["archived"]:
+        if row["archived"]:
             continue
         rows.append(
             CategoryReportRow(
@@ -79,7 +78,6 @@ def period_rows(
                 overspent=overspent,
             )
         )
-    rows.sort(key=lambda x: (not x.overspent, x.category_name))
     return rows
 
 
@@ -182,21 +180,25 @@ def render_report(payload: ReportPayload, currency: str) -> str:
         lines.append(f"🏦 <b>Monthly savings:</b> {_fmt_amount(payload.monthly_savings)} {currency}")
         lines.append(f"📅 <b>Daily savings:</b> {_fmt_amount(payload.daily_savings)} {currency}")
     lines.append("")
-    lines.append("🧾 <b>Categories</b>")
+    lines.append("🧾 <b>Categories (actual/planned)</b>")
     if not payload.rows:
         lines.append("• No categories in this period")
     for row in payload.rows:
-        lines.append(
-            f"• {row.category_name}: planned {_fmt_amount(row.planned)}, actual {_fmt_amount(row.spent)} {currency}"
-        )
-    if payload.overspent_rows:
-        lines.append("")
-        lines.append("🚨 <b>Overspent categories</b>")
-        for row in payload.overspent_rows:
-            percentage = (row.spent / row.planned * 100.0) if row.planned > 0 else 0.0
-            lines.append(
-                f"• {row.category_name}: {_fmt_amount(row.spent - row.planned)} {currency} over plan ({percentage:.0f}% of plan)"
+        name = row.category_name
+        if row.tx_count == 0:
+            name = f"<s>{name}</s>"
+        suffix = ""
+        if row.overspent:
+            overspent_pct = (
+                ((row.spent - row.planned) / row.planned) * 100.0
+                if row.planned > 0
+                else 100.0
             )
+            suffix = f" ({overspent_pct:.0f}% overspent)"
+            name = f"🔴 {name}"
+        lines.append(
+            f"• {name}: {_fmt_amount(row.spent)}/{_fmt_amount(row.planned)} {currency}{suffix}"
+        )
     if payload.spent_change_vs_prev_month is not None:
         lines.append(
             f"↕️ <b>Spent vs previous month:</b> {payload.spent_change_vs_prev_month:+.2f}".replace(

@@ -1036,12 +1036,8 @@ class FinanceTrackerBot:
                 )
             return
         if data.startswith("edit_tx:"):
-            tx_id = int(data.split(":", 1)[1])
-            await query.message.reply_text(
-                "✏️ Edit this expense with:\n"
-                f"/transaction_edit {tx_id} <amount description date>\n"
-                f"Example: /transaction_edit {tx_id} 25 Groceries yesterday"
-            )
+            await self._handle_menu_action(query, "transaction_edit")
+            return
 
     async def _handle_menu_action(self, query, action: str) -> None:
         with db_session(self.settings.db_path) as conn:

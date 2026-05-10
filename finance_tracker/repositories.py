@@ -287,6 +287,7 @@ class Repository:
              AND t.tx_date < ?
             WHERE c.user_id = ?
             GROUP BY c.id, c.name, c.category_type, c.planned_amount, c.archived
+            ORDER BY c.created_at ASC, c.id ASC
             """,
             (start_date.isoformat(), end_date_exclusive.isoformat(), user_id),
         ).fetchall()
