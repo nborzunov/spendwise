@@ -105,14 +105,20 @@ def build_weekly_report(repo: Repository, user_id: int, now: datetime, timezone:
 def build_daily_report(repo: Repository, user_id: int, now: datetime, timezone: str) -> ReportPayload:
     tz = ZoneInfo(timezone)
     local_now = now.astimezone(tz)
-    day_start = datetime.combine(local_now.date(), time.min, tzinfo=tz)
-    day_end = day_start + timedelta(days=1)
-    rows = period_rows(repo, user_id, day_start.date(), day_end.date())
+    d = local_now.date()
+    current_month_start = date(d.year, d.month, 1)
+    if d.month == 12:
+        next_month_start = date(d.year + 1, 1, 1)
+    else:
+        next_month_start = date(d.year, d.month + 1, 1)
+    month_start_dt = datetime.combine(current_month_start, time.min, tzinfo=tz)
+    month_end_dt = datetime.combine(next_month_start, time.min, tzinfo=tz)
+    rows = period_rows(repo, user_id, current_month_start, next_month_start)
     savings = compute_savings(repo, user_id, local_now.date())
     return ReportPayload(
         title="Daily Report",
-        period_start=day_start,
-        period_end=day_end,
+        period_start=month_start_dt,
+        period_end=month_end_dt,
         income_month=savings.income_month if savings else None,
         monthly_savings=savings.monthly_savings if savings else None,
         daily_savings=savings.daily_savings if savings else None,
