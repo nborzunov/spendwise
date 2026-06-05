@@ -28,6 +28,8 @@ def compute_savings(repo: Repository, user_id: int, today: date) -> SavingsSnaps
     for row in rows:
         if row["archived"]:
             continue
+        if row["category_type"] == "saving":
+            continue
         spent = float(row["spent"])
         planned = float(row["planned_amount"])
         if row["category_type"] == "mandatory":

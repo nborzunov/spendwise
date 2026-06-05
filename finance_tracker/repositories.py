@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-import sqlite3
 from datetime import date
+from typing import Any
 
+from finance_tracker.db import PostgresConnectionAdapter
 from finance_tracker.domain import CategoryType, IncomeMode
 
 
 class Repository:
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: PostgresConnectionAdapter) -> None:
         self.conn = conn
 
     def upsert_user(self, telegram_user_id: int, timezone: str | None) -> int:
@@ -26,15 +27,15 @@ class Repository:
         ).fetchone()
         return int(row["id"])
 
-    def get_user(self, telegram_user_id: int) -> sqlite3.Row | None:
+    def get_user(self, telegram_user_id: int) -> dict[str, Any] | None:
         return self.conn.execute(
             "SELECT * FROM users WHERE telegram_user_id = ?", (telegram_user_id,)
         ).fetchone()
 
-    def get_user_by_id(self, user_id: int) -> sqlite3.Row | None:
+    def get_user_by_id(self, user_id: int) -> dict[str, Any] | None:
         return self.conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
 
-    def list_users(self) -> list[sqlite3.Row]:
+    def list_users(self) -> list[dict[str, Any]]:
         return self.conn.execute("SELECT * FROM users").fetchall()
 
     def delete_user(self, user_id: int) -> None:
@@ -89,7 +90,7 @@ class Repository:
             (user_id, mode.value, fixed_amount),
         )
 
-    def get_income_setting(self, user_id: int) -> sqlite3.Row | None:
+    def get_income_setting(self, user_id: int) -> dict[str, Any] | None:
         return self.conn.execute(
             "SELECT * FROM income_settings WHERE user_id = ?", (user_id,)
         ).fetchone()
@@ -148,7 +149,7 @@ class Repository:
             (normalized_name, planned_amount, category_type.value, category_id),
         )
 
-    def get_category_by_name(self, user_id: int, name: str) -> sqlite3.Row | None:
+    def get_category_by_name(self, user_id: int, name: str) -> dict[str, Any] | None:
         return self.conn.execute(
             """
             SELECT * FROM categories
@@ -157,13 +158,13 @@ class Repository:
             (user_id, name.strip()),
         ).fetchone()
 
-    def get_category_by_id(self, user_id: int, category_id: int) -> sqlite3.Row | None:
+    def get_category_by_id(self, user_id: int, category_id: int) -> dict[str, Any] | None:
         return self.conn.execute(
             "SELECT * FROM categories WHERE id = ? AND user_id = ?",
             (category_id, user_id),
         ).fetchone()
 
-    def list_categories(self, user_id: int, include_archived: bool = False) -> list[sqlite3.Row]:
+    def list_categories(self, user_id: int, include_archived: bool = False) -> list[dict[str, Any]]:
         if include_archived:
             return self.conn.execute(
                 """
@@ -178,6 +179,26 @@ class Repository:
             ORDER BY created_at ASC, id ASC
             """,
             (user_id,),
+        ).fetchall()
+
+    def list_categories_by_popularity(
+        self, user_id: int, since: date, include_archived: bool = False
+    ) -> list[dict[str, Any]]:
+        archived_clause = "" if include_archived else "AND c.archived = FALSE"
+        return self.conn.execute(
+            f"""
+            SELECT c.*, COALESCE(COUNT(t.id), 0) AS tx_count
+            FROM categories c
+            LEFT JOIN transactions t
+              ON t.category_id = c.id
+             AND t.user_id = c.user_id
+             AND t.tx_date >= ?
+            WHERE c.user_id = ? {archived_clause}
+            GROUP BY c.id, c.user_id, c.name, c.planned_amount, c.category_type,
+                     c.archived, c.created_at, c.updated_at
+            ORDER BY tx_count DESC, c.created_at ASC, c.id ASC
+            """,
+            (since.isoformat(), user_id),
         ).fetchall()
 
     def archive_category(self, user_id: int, category_id: int, archived: bool) -> None:
@@ -196,7 +217,7 @@ class Repository:
             (category_id, alias.strip().lower()),
         )
 
-    def find_category_by_alias(self, user_id: int, alias: str) -> sqlite3.Row | None:
+    def find_category_by_alias(self, user_id: int, alias: str) -> dict[str, Any] | None:
         return self.conn.execute(
             """
             SELECT c.*
@@ -246,13 +267,13 @@ class Repository:
             (category_id, amount, tx_date.isoformat(), description, raw_text, transaction_id, user_id),
         )
 
-    def get_transaction(self, user_id: int, transaction_id: int) -> sqlite3.Row | None:
+    def get_transaction(self, user_id: int, transaction_id: int) -> dict[str, Any] | None:
         return self.conn.execute(
             "SELECT * FROM transactions WHERE id = ? AND user_id = ?",
             (transaction_id, user_id),
         ).fetchone()
 
-    def list_month_transactions(self, user_id: int, year: int, month: int) -> list[sqlite3.Row]:
+    def list_month_transactions(self, user_id: int, year: int, month: int) -> list[dict[str, Any]]:
         start = f"{year:04d}-{month:02d}-01"
         end_month = month + 1
         end_year = year
@@ -273,7 +294,7 @@ class Repository:
 
     def period_spend_by_category(
         self, user_id: int, start_date: date, end_date_exclusive: date
-    ) -> list[sqlite3.Row]:
+    ) -> list[dict[str, Any]]:
         return self.conn.execute(
             """
             SELECT c.id AS category_id, c.name, c.category_type, c.planned_amount, c.archived,
@@ -292,7 +313,20 @@ class Repository:
             (start_date.isoformat(), end_date_exclusive.isoformat(), user_id),
         ).fetchall()
 
-    def month_spend_by_category(self, user_id: int, year: int, month: int) -> list[sqlite3.Row]:
+    def list_transaction_months(self, user_id: int) -> list[tuple[int, int]]:
+        rows = self.conn.execute(
+            """
+            SELECT DISTINCT EXTRACT(YEAR FROM tx_date)::int AS year,
+                            EXTRACT(MONTH FROM tx_date)::int AS month
+            FROM transactions
+            WHERE user_id = ?
+            ORDER BY year DESC, month DESC
+            """,
+            (user_id,),
+        ).fetchall()
+        return [(int(r["year"]), int(r["month"])) for r in rows]
+
+    def month_spend_by_category(self, user_id: int, year: int, month: int) -> list[dict[str, Any]]:
         start = date(year, month, 1)
         end_month = month + 1
         end_year = year

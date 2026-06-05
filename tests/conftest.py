@@ -1,4 +1,4 @@
-from pathlib import Path
+import os
 
 import pytest
 
@@ -7,15 +7,37 @@ from finance_tracker.domain import CategoryType, IncomeMode
 from finance_tracker.repositories import Repository
 
 
-@pytest.fixture()
-def db_path(tmp_path: Path) -> Path:
-    path = tmp_path / "test.db"
-    init_db(path)
-    return path
+_TABLES_TO_TRUNCATE = (
+    "overspend_states",
+    "category_aliases",
+    "transactions",
+    "categories",
+    "monthly_incomes",
+    "income_settings",
+    "users",
+)
+
+
+def _require_test_database_url() -> str:
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("TEST_DATABASE_URL is not set; skipping DB-backed tests")
+    return url
 
 
 @pytest.fixture()
-def seeded_user(db_path: Path) -> tuple[Path, int]:
+def db_path() -> str:
+    url = _require_test_database_url()
+    init_db(url)
+    with db_session(url) as conn:
+        conn.execute(
+            f"TRUNCATE TABLE {', '.join(_TABLES_TO_TRUNCATE)} RESTART IDENTITY CASCADE"
+        )
+    return url
+
+
+@pytest.fixture()
+def seeded_user(db_path: str) -> tuple[str, int]:
     with db_session(db_path) as conn:
         repo = Repository(conn)
         user_id = repo.upsert_user(telegram_user_id=1001, timezone="Europe/Berlin")

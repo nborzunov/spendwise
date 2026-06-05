@@ -25,6 +25,8 @@ def evaluate_overspend(
     target = next((row for row in rows if int(row["category_id"]) == category_id), None)
     if not target:
         return None
+    if target["category_type"] == "saving":
+        return None
     planned = float(target["planned_amount"])
     spent = float(target["spent"])
     overspent = max(0.0, spent - planned)
@@ -43,6 +45,8 @@ def evaluate_overspend(
 def rebuild_month_overspend_states(repo: Repository, user_id: int, year: int, month: int) -> None:
     rows = repo.month_spend_by_category(user_id, year, month)
     for row in rows:
+        if row["category_type"] == "saving":
+            continue
         category_id = int(row["category_id"])
         planned = float(row["planned_amount"])
         spent = float(row["spent"])

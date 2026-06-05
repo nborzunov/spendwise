@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -65,7 +66,7 @@ def period_rows(
         spent = float(row["spent"])
         tx_count = int(row["tx_count"])
         category_type = str(row["category_type"])
-        overspent = spent > planned
+        overspent = spent > planned and category_type != "saving"
         if row["archived"]:
             continue
         rows.append(
@@ -130,29 +131,46 @@ def build_daily_report(repo: Repository, user_id: int, now: datetime, timezone: 
     )
 
 
-def build_monthly_report(repo: Repository, user_id: int, now: datetime, timezone: str) -> ReportPayload:
+def build_monthly_report(
+    repo: Repository,
+    user_id: int,
+    now: datetime,
+    timezone: str,
+    target_year: int | None = None,
+    target_month: int | None = None,
+) -> ReportPayload:
     tz = ZoneInfo(timezone)
     local_now = now.astimezone(tz)
-    current_month_start = date(local_now.year, local_now.month, 1)
-    if local_now.month == 12:
-        next_month_start = date(local_now.year + 1, 1, 1)
-        prev_month_start = date(local_now.year, 11, 1)
-    elif local_now.month == 1:
-        next_month_start = date(local_now.year, 2, 1)
-        prev_month_start = date(local_now.year - 1, 12, 1)
+    year = target_year if target_year is not None else local_now.year
+    month = target_month if target_month is not None else local_now.month
+    is_past = (year, month) != (local_now.year, local_now.month)
+
+    current_month_start = date(year, month, 1)
+    if month == 12:
+        next_month_start = date(year + 1, 1, 1)
+        prev_month_start = date(year, 11, 1)
+    elif month == 1:
+        next_month_start = date(year, 2, 1)
+        prev_month_start = date(year - 1, 12, 1)
     else:
-        next_month_start = date(local_now.year, local_now.month + 1, 1)
-        prev_month_start = date(local_now.year, local_now.month - 1, 1)
+        next_month_start = date(year, month + 1, 1)
+        prev_month_start = date(year, month - 1, 1)
 
     rows = period_rows(repo, user_id, current_month_start, next_month_start)
-    savings = compute_savings(repo, user_id, local_now.date())
+    if is_past:
+        ref_date = date(year, month, monthrange(year, month)[1])
+        title = f"Monthly Report — {current_month_start.strftime('%B %Y')}"
+    else:
+        ref_date = local_now.date()
+        title = "Monthly Report"
+    savings = compute_savings(repo, user_id, ref_date)
     prev_rows = period_rows(repo, user_id, prev_month_start, current_month_start)
-    spent_current = sum(r.spent for r in rows)
-    spent_prev = sum(r.spent for r in prev_rows)
+    spent_current = sum(r.spent for r in rows if r.category_type != "saving")
+    spent_prev = sum(r.spent for r in prev_rows if r.category_type != "saving")
     prev_end_date = current_month_start - timedelta(days=1)
     prev_savings = compute_savings(repo, user_id, prev_end_date)
     return ReportPayload(
-        title="Monthly Report",
+        title=title,
         period_start=datetime.combine(current_month_start, time.min, tzinfo=tz),
         period_end=datetime.combine(next_month_start, time.min, tzinfo=tz),
         income_month=savings.income_month if savings else None,
@@ -176,8 +194,6 @@ def render_report(payload: ReportPayload, currency: str) -> str:
     lines.append(
         f"🗓️ <b>Period:</b> {payload.period_start.strftime('%Y-%m-%d')} - {payload.period_end.strftime('%Y-%m-%d')}"
     )
-    if payload.income_month is not None:
-        lines.append(f"💰 <b>Income:</b> {_fmt_amount(payload.income_month)} {currency}")
     if payload.spending_effective_total is not None:
         lines.append(
             f"💸 <b>Spendings (actual and planned):</b> {_fmt_amount(payload.spending_effective_total)} {currency}"
@@ -185,11 +201,14 @@ def render_report(payload: ReportPayload, currency: str) -> str:
     if payload.monthly_savings is not None and payload.daily_savings is not None:
         lines.append(f"🏦 <b>Monthly savings:</b> {_fmt_amount(payload.monthly_savings)} {currency}")
         lines.append(f"📅 <b>Daily savings:</b> {_fmt_amount(payload.daily_savings)} {currency}")
+    spending_rows = [r for r in payload.rows if r.category_type != "saving"]
+    saving_rows = [r for r in payload.rows if r.category_type == "saving"]
+
     lines.append("")
     lines.append("🧾 <b>Categories (actual/planned)</b>")
-    if not payload.rows:
+    if not spending_rows:
         lines.append("• No categories in this period")
-    for row in payload.rows:
+    for row in spending_rows:
         name = row.category_name
         if row.tx_count == 0:
             name = f"<s>{name}</s>"
@@ -205,6 +224,17 @@ def render_report(payload: ReportPayload, currency: str) -> str:
         lines.append(
             f"• {name}: {_fmt_amount(row.spent)}/{_fmt_amount(row.planned)} {currency}{suffix}"
         )
+
+    if saving_rows:
+        lines.append("")
+        lines.append("🏦 <b>Savings goals (actual/target)</b>")
+        for row in saving_rows:
+            name = row.category_name
+            if row.tx_count == 0:
+                name = f"<s>{name}</s>"
+            lines.append(
+                f"• {name}: {_fmt_amount(row.spent)}/{_fmt_amount(row.planned)} {currency}"
+            )
     if payload.spent_change_vs_prev_month is not None:
         lines.append(
             f"↕️ <b>Spent vs previous month:</b> {payload.spent_change_vs_prev_month:+.2f}".replace(

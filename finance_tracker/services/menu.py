@@ -28,6 +28,7 @@ MENU_BUTTONS: dict[str, list[list[tuple[str, str]]]] = {
     "reports": [
         # [("📈 Weekly", "report:weekly")],  # Weekly hidden for now.
         [("📅 Daily", "report:daily"), ("🗓️ Monthly", "report:monthly")],
+        [("📜 Past months", "menu_action:past_months")],
         [("⬅️ Back", "menu:main")],
     ],
     "settings": [

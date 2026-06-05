@@ -1,98 +1,11 @@
 from __future__ import annotations
 
-import sqlite3
 from contextlib import contextmanager
-from pathlib import Path
-from urllib.parse import urlparse
 from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
 
-
-SQLITE_SCHEMA_SQL = """
-PRAGMA foreign_keys = ON;
-
-CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    telegram_user_id INTEGER NOT NULL UNIQUE,
-    timezone TEXT,
-    currency TEXT NOT NULL DEFAULT 'EUR',
-    weekly_report_day INTEGER NOT NULL DEFAULT 6,
-    report_hour INTEGER NOT NULL DEFAULT 8,
-    report_minute INTEGER NOT NULL DEFAULT 0,
-    onboarding_stage TEXT NOT NULL DEFAULT 'income_mode',
-    setup_completed INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS income_settings (
-    user_id INTEGER PRIMARY KEY,
-    mode TEXT NOT NULL CHECK(mode IN ('fixed', 'monthly_confirmation')),
-    fixed_amount REAL,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS monthly_incomes (
-    user_id INTEGER NOT NULL,
-    year INTEGER NOT NULL,
-    month INTEGER NOT NULL,
-    amount REAL NOT NULL CHECK(amount >= 0),
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (user_id, year, month),
-    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS categories (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    name TEXT NOT NULL,
-    planned_amount REAL NOT NULL CHECK(planned_amount >= 0),
-    category_type TEXT NOT NULL CHECK(category_type IN ('mandatory', 'optional')),
-    archived INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(user_id, name),
-    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS transactions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    category_id INTEGER NOT NULL,
-    amount REAL NOT NULL CHECK(amount > 0),
-    tx_date TEXT NOT NULL,
-    description TEXT NOT NULL,
-    raw_text TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY(category_id) REFERENCES categories(id)
-);
-
-CREATE TABLE IF NOT EXISTS category_aliases (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    category_id INTEGER NOT NULL,
-    alias TEXT NOT NULL,
-    UNIQUE(category_id, alias),
-    FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS overspend_states (
-    user_id INTEGER NOT NULL,
-    category_id INTEGER NOT NULL,
-    year INTEGER NOT NULL,
-    month INTEGER NOT NULL,
-    crossed_once INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (user_id, category_id, year, month),
-    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE CASCADE
-);
-"""
 
 POSTGRES_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS users (
@@ -131,7 +44,7 @@ CREATE TABLE IF NOT EXISTS categories (
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     planned_amount DOUBLE PRECISION NOT NULL CHECK(planned_amount >= 0),
-    category_type TEXT NOT NULL CHECK(category_type IN ('mandatory', 'optional')),
+    category_type TEXT NOT NULL CHECK(category_type IN ('mandatory', 'optional', 'saving')),
     archived BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -167,11 +80,6 @@ CREATE TABLE IF NOT EXISTS overspend_states (
     PRIMARY KEY (user_id, category_id, year, month)
 );
 """
-
-
-def _is_postgres_connection(connection_string: str | Path) -> bool:
-    raw = str(connection_string)
-    return raw.startswith("postgresql://") or raw.startswith("postgres://")
 
 
 def _split_sql_statements(sql: str) -> list[str]:
@@ -250,48 +158,17 @@ class PostgresConnectionAdapter:
         self.conn.close()
 
 
-def _resolve_sqlite_target(connection_string: str | Path) -> tuple[str, bool]:
-    raw = str(connection_string)
-    if raw.startswith("file:"):
-        return raw, True
-    if raw.startswith("sqlite:///"):
-        parsed = urlparse(raw)
-        target = parsed.path or ""
-        if target.startswith("//"):
-            target = target[1:]
-        if not target:
-            raise ValueError("Invalid sqlite connection string")
-        return target, False
-    if raw.startswith("sqlite://"):
-        raise ValueError(
-            "Unsupported sqlite URL format. Use sqlite:///relative.db or sqlite:////absolute/path.db"
-        )
-    return raw, False
+def get_connection(db_path: str) -> PostgresConnectionAdapter:
+    conn = psycopg.connect(db_path)
+    return PostgresConnectionAdapter(conn)
 
 
-def get_connection(db_path: str | Path) -> sqlite3.Connection:
-    if _is_postgres_connection(db_path):
-        conn = psycopg.connect(str(db_path))
-        return PostgresConnectionAdapter(conn)  # type: ignore[return-value]
-
-    target, use_uri = _resolve_sqlite_target(db_path)
-    conn = sqlite3.connect(target, uri=use_uri)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
-    return conn
-
-
-def init_db(db_path: str | Path) -> None:
+def init_db(db_path: str) -> None:
     conn = get_connection(db_path)
     try:
-        if _is_postgres_connection(db_path):
-            for statement in _split_sql_statements(POSTGRES_SCHEMA_SQL):
-                conn.execute(statement)
-            # Commit base schema first so any later migration rollback
-            # doesn't undo table creation.
-            conn.commit()
-        else:
-            conn.executescript(SQLITE_SCHEMA_SQL)
+        for statement in _split_sql_statements(POSTGRES_SCHEMA_SQL):
+            conn.execute(statement)
+        conn.commit()
         _run_migrations(conn)
         conn.commit()
     except Exception:
@@ -301,39 +178,35 @@ def init_db(db_path: str | Path) -> None:
         conn.close()
 
 
-def _run_migrations(conn) -> None:
-    if isinstance(conn, PostgresConnectionAdapter):
-        conn.execute(
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_stage TEXT NOT NULL DEFAULT 'income_mode'"
-        )
-        conn.execute(
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS report_hour INTEGER NOT NULL DEFAULT 8"
-        )
-        conn.execute(
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS report_minute INTEGER NOT NULL DEFAULT 0"
-        )
-        return
-
-    try:
-        columns = {
-            row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()
-        }
-        if "onboarding_stage" not in columns:
-            conn.execute(
-                "ALTER TABLE users ADD COLUMN onboarding_stage TEXT NOT NULL DEFAULT 'income_mode'"
-            )
-        if "report_hour" not in columns:
-            conn.execute("ALTER TABLE users ADD COLUMN report_hour INTEGER NOT NULL DEFAULT 8")
-        if "report_minute" not in columns:
-            conn.execute("ALTER TABLE users ADD COLUMN report_minute INTEGER NOT NULL DEFAULT 0")
-        return
-    except Exception:
-        # SQLite path should not fail here; bubble up to surface real issues.
-        raise
+def _run_migrations(conn: PostgresConnectionAdapter) -> None:
+    conn.execute(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_stage TEXT NOT NULL DEFAULT 'income_mode'"
+    )
+    conn.execute(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS report_hour INTEGER NOT NULL DEFAULT 8"
+    )
+    conn.execute(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS report_minute INTEGER NOT NULL DEFAULT 0"
+    )
+    row = conn.execute(
+        """
+        SELECT con.conname
+        FROM pg_constraint con
+        JOIN pg_class rel ON rel.oid = con.conrelid
+        WHERE rel.relname = 'categories' AND con.contype = 'c'
+              AND pg_get_constraintdef(con.oid) ILIKE '%category_type%'
+        """
+    ).fetchone()
+    if row:
+        conn.execute(f'ALTER TABLE categories DROP CONSTRAINT "{row["conname"]}"')
+    conn.execute(
+        "ALTER TABLE categories ADD CONSTRAINT categories_category_type_check "
+        "CHECK (category_type IN ('mandatory', 'optional', 'saving'))"
+    )
 
 
 @contextmanager
-def db_session(db_path: str | Path):
+def db_session(db_path: str):
     conn = get_connection(db_path)
     try:
         yield conn

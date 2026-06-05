@@ -13,6 +13,7 @@ class IncomeMode(str, Enum):
 class CategoryType(str, Enum):
     MANDATORY = "mandatory"
     OPTIONAL = "optional"
+    SAVING = "saving"
 
 
 @dataclass(slots=True)

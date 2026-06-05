@@ -10,7 +10,7 @@ from finance_tracker.domain import CategoryType
 CATEGORY_LINE_RE = re.compile(
     r"^\s*(?P<name>[a-zA-Z][\w\s-]{1,40}?)\s+"
     r"(?P<amount>\d+(?:[.,]\d{1,2})?)\s*"
-    r"(?P<type>m)?\s*$",
+    r"(?P<type>[mso])?\s*$",
     re.IGNORECASE,
 )
 
@@ -37,7 +37,12 @@ def parse_category_line(line: str) -> ParsedCategoryLine | None:
         return None
     amount = float(match.group("amount").replace(",", "."))
     kind = (match.group("type") or "").strip().lower()
-    category_type = CategoryType.MANDATORY if kind == "m" else CategoryType.OPTIONAL
+    if kind == "m":
+        category_type = CategoryType.MANDATORY
+    elif kind == "s":
+        category_type = CategoryType.SAVING
+    else:
+        category_type = CategoryType.OPTIONAL
     return ParsedCategoryLine(
         name=match.group("name").strip(),
         planned_amount=amount,

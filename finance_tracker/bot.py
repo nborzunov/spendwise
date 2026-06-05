@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass, field
-from datetime import date, datetime
-from zoneinfo import ZoneInfo
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo, available_timezones
 
 from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
@@ -21,7 +20,11 @@ from finance_tracker.domain import CategoryType, IncomeMode
 from finance_tracker.repositories import Repository
 from finance_tracker.services.categorizer import SimpleCategorizer
 from finance_tracker.services.overspend import evaluate_overspend, rebuild_month_overspend_states
-from finance_tracker.services.parser import parse_category_line, parse_category_lines, parse_expense_input
+from finance_tracker.services.parser import (
+    parse_category_line,
+    parse_category_lines,
+    parse_expense_input,
+)
 from finance_tracker.services.menu import get_menu_buttons
 from finance_tracker.services.reports import (
     build_daily_report,
@@ -33,11 +36,66 @@ from finance_tracker.services.scheduler import is_monthly_send_time, is_weekly_s
 from finance_tracker.services.setup import ensure_profile_completion, resolve_month_income
 
 
+_NOTABLE_CITIES: tuple[str, ...] = (
+    "London", "Dublin", "Lisbon", "Reykjavik",
+    "Berlin", "Paris", "Madrid", "Rome", "Amsterdam", "Brussels", "Vienna",
+    "Stockholm", "Oslo", "Copenhagen", "Warsaw", "Prague", "Budapest", "Zurich",
+    "Athens", "Helsinki", "Bucharest", "Sofia", "Riga", "Tallinn", "Vilnius",
+    "Kyiv", "Istanbul", "Moscow", "Minsk",
+    "Jerusalem", "Cairo", "Dubai", "Tehran", "Riyadh", "Baghdad", "Doha",
+    "Baku", "Tbilisi", "Yerevan", "Karachi", "Tashkent", "Almaty",
+    "Mumbai", "Kolkata", "Delhi", "Dhaka", "Kathmandu", "Colombo",
+    "Bangkok", "Jakarta", "Singapore", "Kuala Lumpur", "Manila", "Hong Kong",
+    "Shanghai", "Beijing", "Taipei", "Seoul", "Tokyo",
+    "Sydney", "Melbourne", "Brisbane", "Perth", "Auckland", "Wellington", "Fiji",
+    "Honolulu", "Anchorage",
+    "Los Angeles", "Vancouver", "Denver", "Phoenix", "Chicago", "Mexico City",
+    "New York", "Toronto", "Montreal", "Havana", "Bogota", "Lima",
+    "Caracas", "Santiago", "Buenos Aires", "Sao Paulo", "Montevideo",
+    "Johannesburg", "Nairobi", "Lagos", "Accra", "Casablanca", "Algiers", "Tunis",
+)
+_NOTABLE_CITY_RANK: dict[str, int] = {city: idx for idx, city in enumerate(_NOTABLE_CITIES)}
+
+
+@dataclass
+class PendingCategoryCreate:
+    step: str
+    name: str | None = None
+    category_type: CategoryType | None = None
+
+
+@dataclass
+class PendingCategoryEdit:
+    category_id: int
+    field: str | None = None
+
+
+@dataclass
+class PendingTransactionCreate:
+    step: str
+    category_id: int | None = None
+    amount: float | None = None
+    description: str = ""
+    tx_date: date | None = None
+    categories_expanded: bool = False
+
+
+@dataclass
+class PendingTransactionEdit:
+    transaction_id: int
+    field: str | None = None
+    categories_expanded: bool = False
+
+
 @dataclass
 class RuntimeState:
     pending_category_clarification: dict[int, tuple[float, date, str]] = field(default_factory=dict)
     pending_setting_input: dict[int, str] = field(default_factory=dict)
     pending_menu_input: dict[int, str] = field(default_factory=dict)
+    pending_category_create: dict[int, PendingCategoryCreate] = field(default_factory=dict)
+    pending_category_edit: dict[int, PendingCategoryEdit] = field(default_factory=dict)
+    pending_transaction_create: dict[int, PendingTransactionCreate] = field(default_factory=dict)
+    pending_transaction_edit: dict[int, PendingTransactionEdit] = field(default_factory=dict)
 
 
 class FinanceTrackerBot:
@@ -55,6 +113,8 @@ class FinanceTrackerBot:
         self.app.add_handler(CommandHandler("menu", self.menu))
         self.app.add_handler(CommandHandler("help", self.help_command))
         self.app.add_handler(CommandHandler("cancel", self.cancel))
+        self.app.add_handler(CommandHandler("add_transaction", self.add_transaction))
+        self.app.add_handler(CommandHandler("add_category", self.add_category))
         self.app.add_handler(CommandHandler("report", self.report))
         self.app.add_handler(CommandHandler("timezone", self.set_timezone))
         self.app.add_handler(CommandHandler("income_mode", self.income_mode))
@@ -77,6 +137,8 @@ class FinanceTrackerBot:
     async def _post_init(self, app: Application) -> None:
         await app.bot.set_my_commands(
             [
+                BotCommand("add_transaction", "Add transaction"),
+                BotCommand("add_category", "Add category"),
                 BotCommand("menu", "Open menu"),
                 BotCommand("help", "Transaction format help"),
             ]
@@ -99,6 +161,24 @@ class FinanceTrackerBot:
             parse_mode="HTML",
             reply_markup=self._menu_keyboard("main"),
         )
+
+    async def add_transaction(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        with db_session(self.settings.db_path) as conn:
+            repo = Repository(conn)
+            user = repo.get_user(update.effective_user.id)
+            if not user:
+                await update.message.reply_text("Run /start first.")
+                return
+            await self._start_transaction_create(update.message, repo, int(user["id"]), user)
+
+    async def add_category(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        with db_session(self.settings.db_path) as conn:
+            repo = Repository(conn)
+            user = repo.get_user(update.effective_user.id)
+            if not user:
+                await update.message.reply_text("Run /start first.")
+                return
+            await self._start_category_create(update.message, int(user["id"]))
 
     async def help_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text(
@@ -260,8 +340,12 @@ class FinanceTrackerBot:
         lines = ["Categories:"]
         for row in rows:
             suffix = " (archived)" if row["archived"] else ""
-            mandatory = "m" if row["category_type"] == "mandatory" else "o"
-            lines.append(f"- {row['name']} {self._fmt_amount(float(row['planned_amount']))} {mandatory}{suffix}")
+            type_short = {"mandatory": "m", "optional": "o", "saving": "s"}.get(
+                str(row["category_type"]), "o"
+            )
+            lines.append(
+                f"- {row['name']} {self._fmt_amount(float(row['planned_amount']))} {type_short}{suffix}"
+            )
         await update.message.reply_text("\n".join(lines))
 
     async def category_archive(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -401,6 +485,34 @@ class FinanceTrackerBot:
                 )
                 if handled:
                     return
+            cat_create = self.state.pending_category_create.get(user_id)
+            if cat_create:
+                handled = await self._handle_category_create_text(
+                    update, repo, user_id, cat_create, message
+                )
+                if handled:
+                    return
+            cat_edit = self.state.pending_category_edit.get(user_id)
+            if cat_edit and cat_edit.field:
+                handled = await self._handle_category_edit_text(
+                    update, repo, user_id, cat_edit, message
+                )
+                if handled:
+                    return
+            tx_create = self.state.pending_transaction_create.get(user_id)
+            if tx_create:
+                handled = await self._handle_transaction_create_text(
+                    update, repo, user_id, tx_create, message, today
+                )
+                if handled:
+                    return
+            tx_edit = self.state.pending_transaction_edit.get(user_id)
+            if tx_edit and tx_edit.field:
+                handled = await self._handle_transaction_edit_text(
+                    update, repo, user_id, tx_edit, message, today
+                )
+                if handled:
+                    return
             pending_menu = self.state.pending_menu_input.get(user_id)
             if pending_menu:
                 handled = await self._handle_pending_menu_input(
@@ -523,17 +635,16 @@ class FinanceTrackerBot:
                     return True
                 parsed_lines = [single]
             for entry in parsed_lines:
-                try:
+                existing = repo.get_category_by_name(user_id, entry.name)
+                if existing:
+                    repo.update_category(
+                        int(existing["id"]),
+                        entry.name,
+                        entry.planned_amount,
+                        entry.category_type,
+                    )
+                else:
                     repo.add_category(user_id, entry.name, entry.planned_amount, entry.category_type)
-                except sqlite3.IntegrityError:
-                    existing = repo.get_category_by_name(user_id, entry.name)
-                    if existing:
-                        repo.update_category(
-                            int(existing["id"]),
-                            entry.name,
-                            entry.planned_amount,
-                            entry.category_type,
-                        )
             status = ensure_profile_completion(repo, user_id, today)
             if status.setup_completed:
                 repo.set_onboarding_stage(user_id, "done")
@@ -630,46 +741,6 @@ class FinanceTrackerBot:
         if not user:
             self.state.pending_menu_input.pop(user_id, None)
             return False
-        if pending_key == "category_add":
-            parsed = parse_category_line(message)
-            if not parsed:
-                await update.message.reply_text(
-                    "Invalid format. Example: Food 300 or Housing 700 m"
-                )
-                return True
-            existing = repo.get_category_by_name(user_id, parsed.name)
-            if existing:
-                await update.message.reply_text("Category already exists. Use Edit category.")
-                return True
-            try:
-                repo.add_category(user_id, parsed.name, parsed.planned_amount, parsed.category_type)
-            except sqlite3.IntegrityError:
-                await update.message.reply_text("Category already exists. Use Edit category.")
-                return True
-            self.state.pending_menu_input.pop(user_id, None)
-            await update.message.reply_text(
-                f"✅ Category added: {parsed.name} ({parsed.planned_amount:.2f} {user['currency']})",
-                reply_markup=self._menu_keyboard("categories"),
-            )
-            return True
-        if pending_key == "category_edit":
-            parsed = parse_category_line(message)
-            if not parsed:
-                await update.message.reply_text(
-                    "Invalid format. Example: Food 350 or Housing 700 m"
-                )
-                return True
-            existing = repo.get_category_by_name(user_id, parsed.name)
-            if not existing:
-                await update.message.reply_text("Category not found. Use exact existing category name.")
-                return True
-            repo.update_category(int(existing["id"]), parsed.name, parsed.planned_amount, parsed.category_type)
-            self.state.pending_menu_input.pop(user_id, None)
-            await update.message.reply_text(
-                "✅ Category updated.",
-                reply_markup=self._menu_keyboard("categories"),
-            )
-            return True
         if pending_key in {"category_archive", "category_unarchive"}:
             name = message.strip().lower()
             all_categories = repo.list_categories(user_id, include_archived=True)
@@ -684,84 +755,6 @@ class FinanceTrackerBot:
                 "✅ Category archived." if should_archive else "✅ Category restored.",
                 reply_markup=self._menu_keyboard("categories"),
             )
-            return True
-        if pending_key == "transaction_edit":
-            parts = message.strip().split(maxsplit=1)
-            tx_token = parts[0].lstrip("#") if parts else ""
-            if len(parts) != 2 or not tx_token.isdigit():
-                await update.message.reply_text(
-                    "Format: id amount description date. Example: 4 25 Groceries yesterday"
-                )
-                return True
-            tx_id = int(tx_token)
-            parsed = parse_expense_input(parts[1], date.today())
-            if not parsed:
-                await update.message.reply_text("Could not parse transaction data.")
-                return True
-            tx = repo.get_transaction(user_id, tx_id)
-            if not tx:
-                await update.message.reply_text("Transaction not found.")
-                return True
-            category = self._pick_category(repo, user_id, parsed.description)
-            if not category:
-                await update.message.reply_text("Could not categorize this transaction.")
-                return True
-            repo.update_transaction(
-                user_id,
-                tx_id,
-                int(category["id"]),
-                parsed.amount,
-                parsed.tx_date,
-                parsed.description,
-                parts[1],
-            )
-            rebuild_month_overspend_states(repo, user_id, parsed.tx_date.year, parsed.tx_date.month)
-            self.state.pending_menu_input.pop(user_id, None)
-            await update.message.reply_text(
-                "✅ Transaction updated.",
-                reply_markup=self._menu_keyboard("transactions"),
-            )
-            return True
-        if pending_key == "transaction_add":
-            parsed = parse_expense_input(message, date.today())
-            if not parsed:
-                await update.message.reply_text(
-                    "Could not parse expense. Examples: 30 Groceries, 5e Beer yesterday"
-                )
-                return True
-            category = self._pick_category(repo, user_id, parsed.description)
-            if not category:
-                await update.message.reply_text(
-                    "Could not categorize this expense. Include category name in text."
-                )
-                return True
-            tx_id = repo.add_transaction(
-                user_id=user_id,
-                category_id=int(category["id"]),
-                amount=parsed.amount,
-                tx_date=parsed.tx_date,
-                description=parsed.description,
-                raw_text=message,
-            )
-            overspend = evaluate_overspend(
-                repo, user_id, int(category["id"]), parsed.tx_date.year, parsed.tx_date.month
-            )
-            self.state.pending_menu_input.pop(user_id, None)
-            await update.message.reply_text(
-                "✅ <b>Expense saved</b>\n"
-                f"📂 Category: <b>{category['name']}</b>\n"
-                f"💸 Amount: <b>{parsed.amount:.2f} {user['currency']}</b>\n"
-                f"📅 Date: <b>{parsed.tx_date.isoformat()}</b>",
-                parse_mode="HTML",
-                reply_markup=self._expense_saved_keyboard(tx_id),
-            )
-            if overspend and overspend.first_crossed:
-                await update.message.reply_text(
-                    "🚨 <b>Overspent category</b>\n"
-                    f"{category['name']}: +{overspend.overspent_amount:.2f} {user['currency']} over plan\n"
-                    f"Planned: {overspend.planned_amount:.2f}, actual: {overspend.spent_amount:.2f}",
-                    parse_mode="HTML",
-                )
             return True
         self.state.pending_menu_input.pop(user_id, None)
         return False
@@ -910,8 +903,7 @@ class FinanceTrackerBot:
                 with db_session(self.settings.db_path) as conn:
                     repo = Repository(conn)
                     user_id = repo.upsert_user(query.from_user.id, None)
-                self.state.pending_setting_input.pop(user_id, None)
-                self.state.pending_menu_input.pop(user_id, None)
+                self._clear_pending_flows(user_id)
                 await query.message.reply_text(
                     "✅ Pending action cancelled.",
                     reply_markup=self._menu_keyboard("main"),
@@ -928,8 +920,7 @@ class FinanceTrackerBot:
                     if user:
                         user_id = int(user["id"])
                         repo.delete_user(user_id)
-                        self.state.pending_setting_input.pop(user_id, None)
-                        self.state.pending_menu_input.pop(user_id, None)
+                        self._clear_pending_flows(user_id)
                 await query.edit_message_text(
                     "🗑️ Your data has been deleted.\nRun /start to set up from scratch."
                 )
@@ -1011,7 +1002,7 @@ class FinanceTrackerBot:
             )
             return
         if data.startswith("report:"):
-            report_type = data.split(":", 1)[1]
+            payload_str = data.split(":", 1)[1]
             with db_session(self.settings.db_path) as conn:
                 repo = Repository(conn)
                 user = repo.get_user(query.from_user.id)
@@ -1023,12 +1014,22 @@ class FinanceTrackerBot:
                     await query.message.reply_text("Set timezone first.")
                     return
                 now = datetime.now(tz=ZoneInfo(timezone))
-                if report_type == "daily":
+                if payload_str == "daily":
                     payload = build_daily_report(repo, int(user["id"]), now, timezone)
-                # elif report_type == "weekly":
-                #     payload = build_weekly_report(repo, int(user["id"]), now, timezone)
-                elif report_type == "monthly":
+                elif payload_str == "monthly":
                     payload = build_monthly_report(repo, int(user["id"]), now, timezone)
+                elif payload_str.startswith("past:"):
+                    ym = payload_str.split(":", 1)[1]
+                    try:
+                        year_s, month_s = ym.split("-", 1)
+                        target_year = int(year_s)
+                        target_month = int(month_s)
+                    except ValueError:
+                        return
+                    payload = build_monthly_report(
+                        repo, int(user["id"]), now, timezone,
+                        target_year=target_year, target_month=target_month,
+                    )
                 else:
                     return
                 await query.message.reply_text(
@@ -1036,7 +1037,44 @@ class FinanceTrackerBot:
                 )
             return
         if data.startswith("edit_tx:"):
-            await self._handle_menu_action(query, "transaction_edit")
+            tx_id_str = data.split(":", 1)[1]
+            try:
+                tx_id = int(tx_id_str)
+            except ValueError:
+                return
+            with db_session(self.settings.db_path) as conn:
+                repo = Repository(conn)
+                user = repo.get_user(query.from_user.id)
+                if not user:
+                    await query.message.reply_text("Run /start first.")
+                    return
+                user_id = int(user["id"])
+                self._clear_pending_flows(user_id)
+                await self._show_transaction_edit_menu(query, repo, user_id, tx_id, edit_existing=False)
+            return
+        if data.startswith("cat_new:"):
+            parts = data.split(":")
+            await self._handle_category_create_callback(query, parts)
+            return
+        if data.startswith("cat_edit:"):
+            parts = data.split(":")
+            await self._handle_category_edit_callback(query, parts)
+            return
+        if data.startswith("tx_new:"):
+            parts = data.split(":")
+            with db_session(self.settings.db_path) as conn:
+                repo = Repository(conn)
+                user = repo.get_user(query.from_user.id)
+                today = self._today_local(user)
+            await self._handle_transaction_create_callback(query, parts, today)
+            return
+        if data.startswith("tx_edit:"):
+            parts = data.split(":")
+            with db_session(self.settings.db_path) as conn:
+                repo = Repository(conn)
+                user = repo.get_user(query.from_user.id)
+                today = self._today_local(user)
+            await self._handle_transaction_edit_callback(query, parts, today)
             return
 
     async def _handle_menu_action(self, query, action: str) -> None:
@@ -1055,7 +1093,7 @@ class FinanceTrackerBot:
                 lines = ["📂 <b>Categories</b>"]
                 for row in rows:
                     suffix = " (archived)" if row["archived"] else ""
-                    kind = "mandatory" if row["category_type"] == "mandatory" else "optional"
+                    kind = self._category_type_label(row["category_type"])
                     lines.append(
                         f"• {row['name']}: {self._fmt_amount(float(row['planned_amount']))} {user['currency']} [{kind}]{suffix}"
                     )
@@ -1121,39 +1159,10 @@ class FinanceTrackerBot:
                 )
                 return
             if action == "category_add":
-                self.state.pending_menu_input[user_id] = "category_add"
-                await query.message.reply_text(
-                    "➕ Add category\n"
-                    "Send one line in format:\n"
-                    "CategoryName Amount [m]\n\n"
-                    "Examples:\n"
-                    "Food 300\n"
-                    "Housing 700 m\n"
-                    "Utilities 100 m",
-                    reply_markup=self._cancel_prompt_keyboard(),
-                )
+                await self._start_category_create(query.message, user_id)
                 return
             if action == "category_edit":
-                active_rows = [r for r in repo.list_categories(user_id, include_archived=False)]
-                if not active_rows:
-                    await query.message.reply_text("No active categories to edit.")
-                    return
-                self.state.pending_menu_input[user_id] = "category_edit"
-                lines = ["✏️ <b>Edit category</b>", "Active categories:"]
-                for row in active_rows:
-                    kind = "mandatory" if row["category_type"] == "mandatory" else "optional"
-                    lines.append(
-                        f"• {row['name']} ({kind}, {self._fmt_amount(float(row['planned_amount']))} {user['currency']})"
-                    )
-                lines.append("")
-                lines.append("Send updated line in format:")
-                lines.append("Food 350")
-                lines.append("Housing 700 m")
-                await query.message.reply_text(
-                    "\n".join(lines),
-                    parse_mode="HTML",
-                    reply_markup=self._cancel_prompt_keyboard(),
-                )
+                await self._start_category_edit_pick(query.message, repo, user_id)
                 return
             if action == "category_archive":
                 active_rows = [r for r in repo.list_categories(user_id, include_archived=False)]
@@ -1190,39 +1199,870 @@ class FinanceTrackerBot:
                 )
                 return
             if action == "transaction_edit":
-                now = datetime.now(tz=ZoneInfo(user["timezone"])) if user["timezone"] else datetime.now()
-                rows = repo.list_month_transactions(user_id, now.year, now.month)
-                self.state.pending_menu_input[user_id] = "transaction_edit"
-                lines = ["✏️ <b>Edit transaction</b>", "This month transactions:"]
-                if rows:
-                    for row in rows[:20]:
-                        lines.append(
-                            f"• #{row['id']} {row['tx_date']} {self._fmt_amount(float(row['amount']))} {user['currency']} {row['category_name']}"
-                        )
-                else:
-                    lines.append("• No transactions this month yet.")
-                lines.append("")
-                lines.append("Send edit as:")
-                lines.append("<code>&lt;id&gt; &lt;amount description date&gt;</code>")
-                lines.append("Example: 4 25 Groceries yesterday")
-                await query.message.reply_text(
-                    "\n".join(lines),
-                    parse_mode="HTML",
-                    reply_markup=self._cancel_prompt_keyboard(),
-                )
+                await self._start_transaction_edit_pick(query.message, repo, user_id, user)
                 return
             if action == "transaction_add":
-                self.state.pending_menu_input[user_id] = "transaction_add"
-                await query.message.reply_text(
-                    "➕ <b>Add transaction</b>\n"
-                    "Send expense as plain text, for example:\n"
-                    "• <code>30 Groceries</code>\n"
-                    "• <code>5e Beer yesterday</code>\n"
-                    "• <code>1500 Rent 05.05</code>",
+                await self._start_transaction_create(query.message, repo, user_id, user)
+                return
+            if action == "past_months":
+                await self._show_past_months_menu(query, repo, user_id, user)
+                return
+
+    async def _show_past_months_menu(self, query, repo: Repository, user_id: int, user) -> None:
+        today = self._today_local(user)
+        months = [
+            (y, m) for (y, m) in repo.list_transaction_months(user_id)
+            if (y, m) != (today.year, today.month)
+        ]
+        if not months:
+            await query.message.reply_text(
+                "No past months with transactions yet.",
+                reply_markup=self._menu_keyboard("reports"),
+            )
+            return
+        rows = []
+        for y, m in months[:24]:
+            label = date(y, m, 1).strftime("%B %Y")
+            rows.append([
+                InlineKeyboardButton(label, callback_data=f"report:past:{y:04d}-{m:02d}")
+            ])
+        rows.append([InlineKeyboardButton("⬅️ Back", callback_data="menu:reports")])
+        await query.message.reply_text(
+            "Pick month:",
+            reply_markup=InlineKeyboardMarkup(rows),
+        )
+
+    def _clear_pending_flows(self, user_id: int) -> None:
+        self.state.pending_menu_input.pop(user_id, None)
+        self.state.pending_setting_input.pop(user_id, None)
+        self.state.pending_category_create.pop(user_id, None)
+        self.state.pending_category_edit.pop(user_id, None)
+        self.state.pending_transaction_create.pop(user_id, None)
+        self.state.pending_transaction_edit.pop(user_id, None)
+
+    def _user_currency(self, user) -> str:
+        return str(user["currency"]) if user and user["currency"] else "EUR"
+
+    def _today_local(self, user) -> date:
+        if user and user["timezone"]:
+            return datetime.now(tz=ZoneInfo(user["timezone"])).date()
+        return date.today()
+
+    def _parse_date_input(self, text: str, today: date) -> date | None:
+        import re as _re
+
+        cleaned = text.strip().lower()
+        if not cleaned:
+            return None
+        if cleaned in {"today", "now"}:
+            return today
+        if cleaned == "yesterday":
+            return today - timedelta(days=1)
+        weekdays = {
+            "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
+            "friday": 4, "saturday": 5, "sunday": 6,
+        }
+        if cleaned in weekdays:
+            delta = (today.weekday() - weekdays[cleaned]) % 7
+            return today - timedelta(days=delta)
+        iso = _re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", cleaned)
+        if iso:
+            try:
+                return date(int(iso.group(1)), int(iso.group(2)), int(iso.group(3)))
+            except ValueError:
+                return None
+        short = _re.fullmatch(r"(\d{1,2})[./-](\d{1,2})", cleaned)
+        if short:
+            d = int(short.group(1))
+            m = int(short.group(2))
+            try:
+                candidate = date(today.year, m, d)
+            except ValueError:
+                return None
+            if candidate > today:
+                try:
+                    candidate = date(today.year - 1, m, d)
+                except ValueError:
+                    return None
+            return candidate
+        return None
+
+    def _parse_amount_input(self, text: str) -> float | None:
+        cleaned = text.strip().replace(",", ".")
+        try:
+            value = float(cleaned)
+        except ValueError:
+            return None
+        if value <= 0:
+            return None
+        return value
+
+    def _validate_category_name(self, name: str) -> str | None:
+        cleaned = " ".join(name.strip().split())
+        if not cleaned or len(cleaned) < 2 or len(cleaned) > 40:
+            return None
+        return cleaned
+
+    def _category_type_label(self, value: str) -> str:
+        return {
+            "mandatory": "mandatory",
+            "optional": "optional",
+            "saving": "saving",
+        }.get(str(value), str(value))
+
+    def _format_category_summary(self, row, currency: str) -> str:
+        kind = self._category_type_label(row["category_type"])
+        archived = " (archived)" if row["archived"] else ""
+        amount = self._fmt_amount(float(row["planned_amount"]))
+        return f"<b>{row['name']}</b>{archived} · {kind} · {amount} {currency}"
+
+    def _format_transaction_summary_row(self, row, currency: str) -> str:
+        desc = row["description"] if row["description"] else "—"
+        cat_name = row["category_name"] if "category_name" in row.keys() else "?"
+        return (
+            f"<b>{cat_name}</b> · {self._fmt_amount(float(row['amount']))} {currency}\n"
+            f"{row['tx_date']} · <i>{desc}</i>"
+        )
+
+    def _category_type_keyboard(self, callback_prefix: str) -> InlineKeyboardMarkup:
+        return InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("🔒 Mandatory", callback_data=f"{callback_prefix}:m"),
+                InlineKeyboardButton("✨ Optional", callback_data=f"{callback_prefix}:o"),
+            ],
+            [InlineKeyboardButton("🏦 Saving", callback_data=f"{callback_prefix}:s")],
+            [InlineKeyboardButton("❌ Cancel", callback_data="menu_action:cancel_pending")],
+        ])
+
+    def _category_pick_keyboard(self, categories, callback_prefix: str) -> InlineKeyboardMarkup:
+        rows = []
+        pair = []
+        for row in categories:
+            label = str(row["name"])
+            if len(label) > 30:
+                label = label[:29] + "…"
+            pair.append(InlineKeyboardButton(label, callback_data=f"{callback_prefix}:{int(row['id'])}"))
+            if len(pair) == 2:
+                rows.append(pair)
+                pair = []
+        if pair:
+            rows.append(pair)
+        rows.append([InlineKeyboardButton("❌ Cancel", callback_data="menu_action:cancel_pending")])
+        return InlineKeyboardMarkup(rows)
+
+    def _category_edit_field_keyboard(self) -> InlineKeyboardMarkup:
+        return InlineKeyboardMarkup([
+            [InlineKeyboardButton("✏️ Change name", callback_data="cat_edit:field:name")],
+            [InlineKeyboardButton("🔁 Change type", callback_data="cat_edit:field:type")],
+            [InlineKeyboardButton("💰 Change limit", callback_data="cat_edit:field:limit")],
+            [InlineKeyboardButton("✅ Done", callback_data="cat_edit:done")],
+        ])
+
+    def _tx_categories_keyboard(
+        self, categories, expanded: bool, callback_prefix: str, more_callback: str
+    ) -> InlineKeyboardMarkup:
+        visible = categories if expanded else categories[:4]
+        rows = []
+        for row in visible:
+            label = str(row["name"])
+            if len(label) > 60:
+                label = label[:59] + "…"
+            rows.append([
+                InlineKeyboardButton(label, callback_data=f"{callback_prefix}:{int(row['id'])}")
+            ])
+        if not expanded and len(categories) > 4:
+            rows.append([
+                InlineKeyboardButton(
+                    f"➕ Show more ({len(categories) - 4})", callback_data=more_callback
+                )
+            ])
+        rows.append([InlineKeyboardButton("❌ Cancel", callback_data="menu_action:cancel_pending")])
+        return InlineKeyboardMarkup(rows)
+
+    def _tx_create_details_keyboard(self) -> InlineKeyboardMarkup:
+        return InlineKeyboardMarkup([
+            [InlineKeyboardButton("💾 Save", callback_data="tx_new:save")],
+            [
+                InlineKeyboardButton("📝 Add description", callback_data="tx_new:desc"),
+                InlineKeyboardButton("📅 Change date", callback_data="tx_new:date"),
+            ],
+            [InlineKeyboardButton("❌ Cancel", callback_data="menu_action:cancel_pending")],
+        ])
+
+    def _tx_edit_field_keyboard(self) -> InlineKeyboardMarkup:
+        return InlineKeyboardMarkup([
+            [InlineKeyboardButton("📂 Change category", callback_data="tx_edit:field:category")],
+            [InlineKeyboardButton("💸 Change amount", callback_data="tx_edit:field:amount")],
+            [InlineKeyboardButton("📝 Change description", callback_data="tx_edit:field:description")],
+            [InlineKeyboardButton("📅 Change date", callback_data="tx_edit:field:date")],
+            [InlineKeyboardButton("✅ Done", callback_data="tx_edit:done")],
+        ])
+
+    async def _start_category_create(self, target, user_id: int) -> None:
+        self._clear_pending_flows(user_id)
+        self.state.pending_category_create[user_id] = PendingCategoryCreate(step="name")
+        await target.reply_text(
+            "Category name?",
+            reply_markup=self._cancel_prompt_keyboard(),
+        )
+
+    async def _handle_category_create_text(
+        self, update: Update, repo: Repository, user_id: int,
+        state: PendingCategoryCreate, message: str,
+    ) -> bool:
+        user = repo.get_user_by_id(user_id)
+        currency = self._user_currency(user)
+        if state.step == "name":
+            name = self._validate_category_name(message)
+            if not name:
+                await update.message.reply_text("Invalid name. Try again.")
+                return True
+            existing = repo.get_category_by_name(user_id, name)
+            if existing:
+                await update.message.reply_text(
+                    "Category with this name already exists. Send a different name."
+                )
+                return True
+            state.name = name
+            state.step = "type"
+            await update.message.reply_text(
+                f"Type for <b>{name}</b>?",
+                parse_mode="HTML",
+                reply_markup=self._category_type_keyboard("cat_new:type"),
+            )
+            return True
+        if state.step == "type":
+            text = message.strip().lower()
+            if text in {"m", "mandatory"}:
+                state.category_type = CategoryType.MANDATORY
+            elif text in {"o", "optional"}:
+                state.category_type = CategoryType.OPTIONAL
+            elif text in {"s", "saving"}:
+                state.category_type = CategoryType.SAVING
+            else:
+                await update.message.reply_text(
+                    "Use buttons or 'm'/'o'/'s'.",
+                    reply_markup=self._category_type_keyboard("cat_new:type"),
+                )
+                return True
+            state.step = "limit"
+            await update.message.reply_text(
+                f"Monthly limit for <b>{state.name}</b>?",
+                parse_mode="HTML",
+                reply_markup=self._cancel_prompt_keyboard(),
+            )
+            return True
+        if state.step == "limit":
+            amount = self._parse_amount_input(message)
+            if amount is None:
+                await update.message.reply_text("Limit must be a positive number.")
+                return True
+            assert state.name and state.category_type
+            repo.add_category(user_id, state.name, amount, state.category_type)
+            self.state.pending_category_create.pop(user_id, None)
+            kind = self._category_type_label(state.category_type.value)
+            await update.message.reply_text(
+                f"✅ Added <b>{state.name}</b> · {kind} · "
+                f"{self._fmt_amount(amount)} {currency}",
+                parse_mode="HTML",
+                reply_markup=self._menu_keyboard("categories"),
+            )
+            return True
+        return False
+
+    async def _handle_category_create_callback(self, query, parts: list[str]) -> None:
+        with db_session(self.settings.db_path) as conn:
+            repo = Repository(conn)
+            user = repo.get_user(query.from_user.id)
+            if not user:
+                return
+            user_id = int(user["id"])
+            currency = self._user_currency(user)
+            state = self.state.pending_category_create.get(user_id)
+            if not state:
+                await query.message.reply_text("This action expired. Start again from the menu.")
+                return
+            if len(parts) >= 3 and parts[1] == "type" and state.step == "type":
+                kind = parts[2]
+                if kind == "m":
+                    state.category_type = CategoryType.MANDATORY
+                elif kind == "o":
+                    state.category_type = CategoryType.OPTIONAL
+                elif kind == "s":
+                    state.category_type = CategoryType.SAVING
+                else:
+                    return
+                state.step = "limit"
+                await query.edit_message_text(
+                    f"Monthly limit for <b>{state.name}</b>?",
+                    parse_mode="HTML",
+                    reply_markup=self._cancel_prompt_keyboard(),
+                )
+
+    async def _start_category_edit_pick(
+        self, target, repo: Repository, user_id: int
+    ) -> None:
+        rows = repo.list_categories(user_id, include_archived=False)
+        if not rows:
+            await target.reply_text("No active categories.")
+            return
+        self._clear_pending_flows(user_id)
+        await target.reply_text(
+            "Pick category:",
+            reply_markup=self._category_pick_keyboard(rows, "cat_edit:pick"),
+        )
+
+    async def _show_category_edit_menu(
+        self, query, repo: Repository, user_id: int, category_id: int, edit_existing: bool
+    ) -> None:
+        user = repo.get_user_by_id(user_id)
+        category = repo.get_category_by_id(user_id, category_id)
+        if not category:
+            await query.message.reply_text("Category not found.")
+            return
+        state = self.state.pending_category_edit.get(user_id)
+        if not state:
+            state = PendingCategoryEdit(category_id=category_id)
+        state.category_id = category_id
+        state.field = None
+        self.state.pending_category_edit[user_id] = state
+        text = (
+            self._format_category_summary(category, self._user_currency(user))
+            + "\n\nChange what?"
+        )
+        if edit_existing:
+            await query.edit_message_text(
+                text, parse_mode="HTML", reply_markup=self._category_edit_field_keyboard()
+            )
+        else:
+            await query.message.reply_text(
+                text, parse_mode="HTML", reply_markup=self._category_edit_field_keyboard()
+            )
+
+    async def _handle_category_edit_callback(self, query, parts: list[str]) -> None:
+        with db_session(self.settings.db_path) as conn:
+            repo = Repository(conn)
+            user = repo.get_user(query.from_user.id)
+            if not user:
+                return
+            user_id = int(user["id"])
+            currency = self._user_currency(user)
+            if len(parts) >= 3 and parts[1] == "pick":
+                category_id = int(parts[2])
+                await self._show_category_edit_menu(query, repo, user_id, category_id, edit_existing=True)
+                return
+            state = self.state.pending_category_edit.get(user_id)
+            if not state:
+                await query.message.reply_text("This action expired. Start again from the menu.")
+                return
+            if len(parts) >= 3 and parts[1] == "field":
+                field = parts[2]
+                category = repo.get_category_by_id(user_id, state.category_id)
+                if not category:
+                    self.state.pending_category_edit.pop(user_id, None)
+                    await query.message.reply_text("Category not found.")
+                    return
+                state.field = field
+                if field == "name":
+                    await query.edit_message_text(
+                        f"New name for <b>{category['name']}</b>?",
+                        parse_mode="HTML",
+                        reply_markup=self._cancel_prompt_keyboard(),
+                    )
+                elif field == "type":
+                    await query.edit_message_text(
+                        f"New type for <b>{category['name']}</b>?",
+                        parse_mode="HTML",
+                        reply_markup=self._category_type_keyboard("cat_edit:type"),
+                    )
+                elif field == "limit":
+                    await query.edit_message_text(
+                        f"New limit for <b>{category['name']}</b>?",
+                        parse_mode="HTML",
+                        reply_markup=self._cancel_prompt_keyboard(),
+                    )
+                return
+            if len(parts) >= 3 and parts[1] == "type" and state.field == "type":
+                kind = parts[2]
+                category = repo.get_category_by_id(user_id, state.category_id)
+                if not category:
+                    self.state.pending_category_edit.pop(user_id, None)
+                    await query.message.reply_text("Category not found.")
+                    return
+                if kind == "m":
+                    ctype = CategoryType.MANDATORY
+                elif kind == "s":
+                    ctype = CategoryType.SAVING
+                else:
+                    ctype = CategoryType.OPTIONAL
+                repo.update_category(
+                    int(category["id"]), str(category["name"]),
+                    float(category["planned_amount"]), ctype,
+                )
+                await self._show_category_edit_menu(query, repo, user_id, state.category_id, edit_existing=True)
+                return
+            if parts[1] == "done":
+                self.state.pending_category_edit.pop(user_id, None)
+                await query.edit_message_text(
+                    "✅ Done.",
+                    reply_markup=self._menu_keyboard("categories"),
+                )
+                return
+
+    async def _handle_category_edit_text(
+        self, update: Update, repo: Repository, user_id: int,
+        state: PendingCategoryEdit, message: str,
+    ) -> bool:
+        user = repo.get_user_by_id(user_id)
+        currency = self._user_currency(user)
+        category = repo.get_category_by_id(user_id, state.category_id)
+        if not category:
+            self.state.pending_category_edit.pop(user_id, None)
+            await update.message.reply_text("Category not found.")
+            return True
+        ctype = CategoryType(category["category_type"])
+        if state.field == "name":
+            name = self._validate_category_name(message)
+            if not name:
+                await update.message.reply_text("Invalid name.")
+                return True
+            existing = repo.get_category_by_name(user_id, name)
+            if existing and int(existing["id"]) != int(category["id"]):
+                await update.message.reply_text("Name already used.")
+                return True
+            repo.update_category(int(category["id"]), name, float(category["planned_amount"]), ctype)
+        elif state.field == "limit":
+            amount = self._parse_amount_input(message)
+            if amount is None:
+                await update.message.reply_text("Limit must be a positive number.")
+                return True
+            repo.update_category(int(category["id"]), str(category["name"]), amount, ctype)
+        elif state.field == "type":
+            text = message.strip().lower()
+            if text in {"m", "mandatory"}:
+                new_type = CategoryType.MANDATORY
+            elif text in {"o", "optional"}:
+                new_type = CategoryType.OPTIONAL
+            elif text in {"s", "saving"}:
+                new_type = CategoryType.SAVING
+            else:
+                await update.message.reply_text(
+                    "Use buttons or 'm'/'o'/'s'.",
+                    reply_markup=self._category_type_keyboard("cat_edit:type"),
+                )
+                return True
+            repo.update_category(
+                int(category["id"]), str(category["name"]),
+                float(category["planned_amount"]), new_type,
+            )
+        else:
+            return False
+        state.field = None
+        category = repo.get_category_by_id(user_id, state.category_id)
+        await update.message.reply_text(
+            self._format_category_summary(category, currency) + "\n\nChange what?",
+            parse_mode="HTML",
+            reply_markup=self._category_edit_field_keyboard(),
+        )
+        return True
+
+    async def _start_transaction_create(
+        self, target, repo: Repository, user_id: int, user
+    ) -> None:
+        today = self._today_local(user)
+        since = today - timedelta(days=30)
+        categories = repo.list_categories_by_popularity(user_id, since)
+        if not categories:
+            await target.reply_text("No active categories. Add one first.")
+            return
+        self._clear_pending_flows(user_id)
+        state = PendingTransactionCreate(step="category", tx_date=today)
+        self.state.pending_transaction_create[user_id] = state
+        await target.reply_text(
+            "Category:",
+            reply_markup=self._tx_categories_keyboard(
+                categories, expanded=False,
+                callback_prefix="tx_new:cat", more_callback="tx_new:more",
+            ),
+        )
+
+    async def _show_transaction_create_summary(
+        self, target, repo: Repository, user, state: PendingTransactionCreate,
+        edit_existing: bool, category_name: str,
+    ) -> None:
+        currency = self._user_currency(user)
+        desc = state.description or "—"
+        tx_date = state.tx_date or date.today()
+        text = (
+            f"<b>{category_name}</b> · {self._fmt_amount(state.amount or 0)} {currency}\n"
+            f"{tx_date.isoformat()} · <i>{desc}</i>"
+        )
+        if edit_existing:
+            await target.edit_message_text(
+                text, parse_mode="HTML", reply_markup=self._tx_create_details_keyboard()
+            )
+        else:
+            await target.reply_text(
+                text, parse_mode="HTML", reply_markup=self._tx_create_details_keyboard()
+            )
+
+    async def _handle_transaction_create_text(
+        self, update: Update, repo: Repository, user_id: int,
+        state: PendingTransactionCreate, message: str, today: date,
+    ) -> bool:
+        user = repo.get_user_by_id(user_id)
+        if state.step == "amount":
+            amount = self._parse_amount_input(message)
+            if amount is None:
+                await update.message.reply_text("Amount must be a positive number.")
+                return True
+            state.amount = amount
+            state.step = "details"
+            category = repo.get_category_by_id(user_id, state.category_id) if state.category_id else None
+            cat_name = str(category["name"]) if category else "?"
+            await self._show_transaction_create_summary(
+                update.message, repo, user, state, edit_existing=False, category_name=cat_name
+            )
+            return True
+        if state.step == "description":
+            state.description = message.strip()
+            state.step = "details"
+            category = repo.get_category_by_id(user_id, state.category_id) if state.category_id else None
+            cat_name = str(category["name"]) if category else "?"
+            await self._show_transaction_create_summary(
+                update.message, repo, user, state, edit_existing=False, category_name=cat_name
+            )
+            return True
+        if state.step == "date":
+            parsed_date = self._parse_date_input(message, today)
+            if not parsed_date:
+                await update.message.reply_text("Bad date.")
+                return True
+            state.tx_date = parsed_date
+            state.step = "details"
+            category = repo.get_category_by_id(user_id, state.category_id) if state.category_id else None
+            cat_name = str(category["name"]) if category else "?"
+            await self._show_transaction_create_summary(
+                update.message, repo, user, state, edit_existing=False, category_name=cat_name
+            )
+            return True
+        if state.step == "category":
+            since = today - timedelta(days=30)
+            categories = repo.list_categories_by_popularity(user_id, since)
+            await update.message.reply_text(
+                "Use buttons.",
+                reply_markup=self._tx_categories_keyboard(
+                    categories, expanded=state.categories_expanded,
+                    callback_prefix="tx_new:cat", more_callback="tx_new:more",
+                ),
+            )
+            return True
+        return False
+
+    async def _handle_transaction_create_callback(
+        self, query, parts: list[str], today: date
+    ) -> None:
+        with db_session(self.settings.db_path) as conn:
+            repo = Repository(conn)
+            user = repo.get_user(query.from_user.id)
+            if not user:
+                return
+            user_id = int(user["id"])
+            state = self.state.pending_transaction_create.get(user_id)
+            if not state:
+                await query.message.reply_text("This action expired. Start again from the menu.")
+                return
+            currency = self._user_currency(user)
+            action = parts[1]
+            if action == "more":
+                state.categories_expanded = True
+                since = today - timedelta(days=30)
+                categories = repo.list_categories_by_popularity(user_id, since)
+                await query.edit_message_reply_markup(
+                    reply_markup=self._tx_categories_keyboard(
+                        categories, expanded=True,
+                        callback_prefix="tx_new:cat", more_callback="tx_new:more",
+                    )
+                )
+                return
+            if action == "cat" and len(parts) >= 3:
+                cat_id = int(parts[2])
+                category = repo.get_category_by_id(user_id, cat_id)
+                if not category:
+                    await query.message.reply_text("Category not found.")
+                    return
+                state.category_id = cat_id
+                state.step = "amount"
+                await query.edit_message_text(
+                    f"Amount for <b>{category['name']}</b>?",
                     parse_mode="HTML",
                     reply_markup=self._cancel_prompt_keyboard(),
                 )
                 return
+            if action == "desc":
+                state.step = "description"
+                await query.edit_message_text(
+                    "Description?",
+                    reply_markup=self._cancel_prompt_keyboard(),
+                )
+                return
+            if action == "date":
+                state.step = "date"
+                await query.edit_message_text(
+                    "Date?",
+                    reply_markup=self._cancel_prompt_keyboard(),
+                )
+                return
+            if action == "save":
+                if state.amount is None or state.category_id is None:
+                    await query.message.reply_text("Missing data.")
+                    self.state.pending_transaction_create.pop(user_id, None)
+                    return
+                tx_date = state.tx_date or today
+                raw_text = f"{state.amount} {state.description}".strip()
+                tx_id = repo.add_transaction(
+                    user_id=user_id,
+                    category_id=state.category_id,
+                    amount=state.amount,
+                    tx_date=tx_date,
+                    description=state.description,
+                    raw_text=raw_text,
+                )
+                overspend = evaluate_overspend(
+                    repo, user_id, state.category_id, tx_date.year, tx_date.month
+                )
+                category = repo.get_category_by_id(user_id, state.category_id)
+                cat_name = str(category["name"]) if category else "?"
+                desc = state.description or "—"
+                self.state.pending_transaction_create.pop(user_id, None)
+                await query.edit_message_text(
+                    f"✅ <b>{cat_name}</b> · "
+                    f"{self._fmt_amount(state.amount)} {currency}\n"
+                    f"{tx_date.isoformat()} · <i>{desc}</i>",
+                    parse_mode="HTML",
+                    reply_markup=self._expense_saved_keyboard(tx_id),
+                )
+                if overspend and overspend.first_crossed:
+                    await query.message.reply_text(
+                        f"🚨 Over plan: {cat_name} +{overspend.overspent_amount:.2f} "
+                        f"{currency} ({overspend.spent_amount:.2f}/"
+                        f"{overspend.planned_amount:.2f})",
+                    )
+                return
+
+    async def _start_transaction_edit_pick(
+        self, target, repo: Repository, user_id: int, user
+    ) -> None:
+        today = self._today_local(user)
+        rows = repo.list_month_transactions(user_id, today.year, today.month)
+        if not rows:
+            await target.reply_text("No transactions this month.")
+            return
+        self._clear_pending_flows(user_id)
+        currency = self._user_currency(user)
+        btn_rows = []
+        for row in rows[:20]:
+            label = (
+                f"{row['tx_date']} · {self._fmt_amount(float(row['amount']))} "
+                f"{currency} · {row['category_name']}"
+            )
+            if len(label) > 60:
+                label = label[:59] + "…"
+            btn_rows.append([
+                InlineKeyboardButton(label, callback_data=f"tx_edit:pick:{int(row['id'])}")
+            ])
+        btn_rows.append([InlineKeyboardButton("❌ Cancel", callback_data="menu_action:cancel_pending")])
+        await target.reply_text(
+            "Pick transaction:",
+            reply_markup=InlineKeyboardMarkup(btn_rows),
+        )
+
+    async def _show_transaction_edit_menu(
+        self, query, repo: Repository, user_id: int,
+        transaction_id: int, edit_existing: bool,
+    ) -> None:
+        user = repo.get_user_by_id(user_id)
+        tx = repo.get_transaction(user_id, transaction_id)
+        if not tx:
+            await query.message.reply_text("Transaction not found.")
+            return
+        category = repo.get_category_by_id(user_id, int(tx["category_id"]))
+        tx_dict = dict(tx)
+        tx_dict["category_name"] = str(category["name"]) if category else "?"
+        text = (
+            self._format_transaction_summary_row(tx_dict, self._user_currency(user))
+            + "\n\nChange what?"
+        )
+        state = self.state.pending_transaction_edit.get(user_id)
+        if not state:
+            state = PendingTransactionEdit(transaction_id=transaction_id)
+        state.transaction_id = transaction_id
+        state.field = None
+        state.categories_expanded = False
+        self.state.pending_transaction_edit[user_id] = state
+        if edit_existing:
+            await query.edit_message_text(
+                text, parse_mode="HTML", reply_markup=self._tx_edit_field_keyboard()
+            )
+        else:
+            await query.message.reply_text(
+                text, parse_mode="HTML", reply_markup=self._tx_edit_field_keyboard()
+            )
+
+    async def _show_transaction_edit_menu_message(
+        self, update: Update, repo: Repository, user_id: int, transaction_id: int
+    ) -> None:
+        user = repo.get_user_by_id(user_id)
+        tx = repo.get_transaction(user_id, transaction_id)
+        if not tx:
+            return
+        category = repo.get_category_by_id(user_id, int(tx["category_id"]))
+        tx_dict = dict(tx)
+        tx_dict["category_name"] = str(category["name"]) if category else "?"
+        text = (
+            self._format_transaction_summary_row(tx_dict, self._user_currency(user))
+            + "\n\nChange what?"
+        )
+        await update.message.reply_text(
+            text, parse_mode="HTML", reply_markup=self._tx_edit_field_keyboard()
+        )
+
+    async def _handle_transaction_edit_callback(
+        self, query, parts: list[str], today: date
+    ) -> None:
+        with db_session(self.settings.db_path) as conn:
+            repo = Repository(conn)
+            user = repo.get_user(query.from_user.id)
+            if not user:
+                return
+            user_id = int(user["id"])
+            currency = self._user_currency(user)
+            if len(parts) >= 3 and parts[1] == "pick":
+                tx_id = int(parts[2])
+                await self._show_transaction_edit_menu(query, repo, user_id, tx_id, edit_existing=True)
+                return
+            state = self.state.pending_transaction_edit.get(user_id)
+            if not state:
+                await query.message.reply_text("This action expired. Start again from the menu.")
+                return
+            action = parts[1]
+            if action == "done":
+                self.state.pending_transaction_edit.pop(user_id, None)
+                await query.edit_message_text(
+                    "✅ Done.",
+                    reply_markup=self._menu_keyboard("transactions"),
+                )
+                return
+            tx = repo.get_transaction(user_id, state.transaction_id)
+            if not tx:
+                self.state.pending_transaction_edit.pop(user_id, None)
+                await query.message.reply_text("Transaction not found.")
+                return
+            if len(parts) >= 3 and action == "field":
+                field = parts[2]
+                state.field = field
+                if field == "category":
+                    since = today - timedelta(days=30)
+                    categories = repo.list_categories_by_popularity(user_id, since)
+                    state.categories_expanded = False
+                    await query.edit_message_text(
+                        "New category:",
+                        reply_markup=self._tx_categories_keyboard(
+                            categories, expanded=False,
+                            callback_prefix="tx_edit:cat", more_callback="tx_edit:more",
+                        ),
+                    )
+                elif field == "amount":
+                    await query.edit_message_text(
+                        f"New amount? (current: {self._fmt_amount(float(tx['amount']))} {currency})",
+                        reply_markup=self._cancel_prompt_keyboard(),
+                    )
+                elif field == "description":
+                    cur = str(tx["description"]) if tx["description"] else "—"
+                    await query.edit_message_text(
+                        f"New description? (current: {cur})",
+                        reply_markup=self._cancel_prompt_keyboard(),
+                    )
+                elif field == "date":
+                    await query.edit_message_text(
+                        f"New date? (current: {tx['tx_date']})",
+                        reply_markup=self._cancel_prompt_keyboard(),
+                    )
+                return
+            if action == "more":
+                state.categories_expanded = True
+                since = today - timedelta(days=30)
+                categories = repo.list_categories_by_popularity(user_id, since)
+                await query.edit_message_reply_markup(
+                    reply_markup=self._tx_categories_keyboard(
+                        categories, expanded=True,
+                        callback_prefix="tx_edit:cat", more_callback="tx_edit:more",
+                    )
+                )
+                return
+            if action == "cat" and state.field == "category" and len(parts) >= 3:
+                cat_id = int(parts[2])
+                category = repo.get_category_by_id(user_id, cat_id)
+                if not category:
+                    await query.message.reply_text("Category not found.")
+                    return
+                tx_date = date.fromisoformat(str(tx["tx_date"]))
+                repo.update_transaction(
+                    user_id, state.transaction_id, cat_id,
+                    float(tx["amount"]), tx_date,
+                    str(tx["description"] or ""), str(tx["raw_text"] or ""),
+                )
+                rebuild_month_overspend_states(repo, user_id, tx_date.year, tx_date.month)
+                await self._show_transaction_edit_menu(
+                    query, repo, user_id, state.transaction_id, edit_existing=True
+                )
+                return
+
+    async def _handle_transaction_edit_text(
+        self, update: Update, repo: Repository, user_id: int,
+        state: PendingTransactionEdit, message: str, today: date,
+    ) -> bool:
+        tx = repo.get_transaction(user_id, state.transaction_id)
+        if not tx:
+            self.state.pending_transaction_edit.pop(user_id, None)
+            await update.message.reply_text("Transaction not found.")
+            return True
+        tx_date = date.fromisoformat(str(tx["tx_date"]))
+        if state.field == "amount":
+            amount = self._parse_amount_input(message)
+            if amount is None:
+                await update.message.reply_text("Amount must be a positive number.")
+                return True
+            repo.update_transaction(
+                user_id, state.transaction_id, int(tx["category_id"]),
+                amount, tx_date,
+                str(tx["description"] or ""), str(tx["raw_text"] or ""),
+            )
+            rebuild_month_overspend_states(repo, user_id, tx_date.year, tx_date.month)
+        elif state.field == "description":
+            repo.update_transaction(
+                user_id, state.transaction_id, int(tx["category_id"]),
+                float(tx["amount"]), tx_date,
+                message.strip(), str(tx["raw_text"] or ""),
+            )
+        elif state.field == "date":
+            new_date = self._parse_date_input(message, today)
+            if not new_date:
+                await update.message.reply_text("Bad date.")
+                return True
+            repo.update_transaction(
+                user_id, state.transaction_id, int(tx["category_id"]),
+                float(tx["amount"]), new_date,
+                str(tx["description"] or ""), str(tx["raw_text"] or ""),
+            )
+            rebuild_month_overspend_states(repo, user_id, tx_date.year, tx_date.month)
+            if new_date.year != tx_date.year or new_date.month != tx_date.month:
+                rebuild_month_overspend_states(repo, user_id, new_date.year, new_date.month)
+        else:
+            return False
+        state.field = None
+        await self._show_transaction_edit_menu_message(update, repo, user_id, state.transaction_id)
+        return True
 
     def _menu_keyboard(self, menu_name: str) -> InlineKeyboardMarkup:
         rows = []
@@ -1282,59 +2122,111 @@ class FinanceTrackerBot:
         )
 
     def _timezone_keyboard(self, page: int) -> InlineKeyboardMarkup:
-        timezones = [
-            "UTC",
-            "Europe/London",
-            "Europe/Berlin",
-            "Europe/Paris",
-            "Europe/Warsaw",
-            "Europe/Kiev",
-            "Europe/Moscow",
-            "Asia/Tbilisi",
-            "Asia/Dubai",
-            "Asia/Almaty",
-            "Asia/Bangkok",
-            "Asia/Singapore",
-            "Asia/Tokyo",
-            "Australia/Sydney",
-            "America/New_York",
-            "America/Chicago",
-            "America/Denver",
-            "America/Los_Angeles",
-            "America/Sao_Paulo",
-        ]
-        page_size = 6
-        page_count = max(1, (len(timezones) + page_size - 1) // page_size)
-        safe_page = max(0, min(page, page_count - 1))
-        start = safe_page * page_size
-        chunk = timezones[start : start + page_size]
+        groups = self._timezone_groups()
+        page_size = 5
+        default_tz = "Europe/Berlin"
+        anchor_idx = next(
+            (i for i, (rep_tz, _) in enumerate(groups) if rep_tz == default_tz),
+            0,
+        )
+        anchor_start = anchor_idx - page_size // 2
+        raw_start = anchor_start + page * page_size
+        max_start = max(0, len(groups) - page_size)
+        start = max(0, min(raw_start, max_start))
+        end = min(start + page_size, len(groups))
+        chunk = groups[start:end]
 
         rows = []
-        for tz in chunk:
+        for rep_tz, label in chunk:
             rows.append(
-                [InlineKeyboardButton(self._timezone_label(tz), callback_data=f"tz_set:{tz}")]
+                [InlineKeyboardButton(label, callback_data=f"tz_set:{rep_tz}")]
             )
         nav = []
-        if safe_page > 0:
-            nav.append(InlineKeyboardButton("⬅️ Prev", callback_data=f"tz_page:{safe_page - 1}"))
-        if safe_page < page_count - 1:
-            nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"tz_page:{safe_page + 1}"))
+        if start > 0:
+            nav.append(InlineKeyboardButton("⬅️ Prev", callback_data=f"tz_page:{page - 1}"))
+        if end < len(groups):
+            nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"tz_page:{page + 1}"))
         if nav:
             rows.append(nav)
         rows.append([InlineKeyboardButton("⬅️ Back", callback_data="menu:settings")])
         return InlineKeyboardMarkup(rows)
 
-    def _timezone_label(self, timezone: str) -> str:
-        now = datetime.now(tz=ZoneInfo(timezone))
-        offset = now.utcoffset()
-        if offset is None:
-            return timezone
+    def _timezone_groups(self) -> list[tuple[str, str]]:
+        allowed_prefixes = (
+            "Africa/", "America/", "Antarctica/", "Arctic/",
+            "Asia/", "Atlantic/", "Australia/",
+            "Europe/", "Indian/", "Pacific/",
+        )
+        utc = ZoneInfo("UTC")
+        now_utc = datetime.now(tz=utc)
+        jan_probe = datetime(now_utc.year, 1, 15, 12, tzinfo=utc)
+        jul_probe = datetime(now_utc.year, 7, 15, 12, tzinfo=utc)
+
+        groups: dict[tuple[timedelta, timedelta], list[tuple[str, str, timedelta]]] = {}
+        for tz_name in available_timezones():
+            if tz_name == "UTC":
+                groups.setdefault((timedelta(0), timedelta(0)), []).append(
+                    (tz_name, "UTC", timedelta(0))
+                )
+                continue
+            if not tz_name.startswith(allowed_prefixes):
+                continue
+            try:
+                tz = ZoneInfo(tz_name)
+                jan_off = jan_probe.astimezone(tz).utcoffset()
+                jul_off = jul_probe.astimezone(tz).utcoffset()
+                current_off = now_utc.astimezone(tz).utcoffset()
+            except Exception:
+                continue
+            if jan_off is None or jul_off is None or current_off is None:
+                continue
+            city = tz_name.split("/")[-1].replace("_", " ")
+            groups.setdefault((jan_off, jul_off), []).append((tz_name, city, current_off))
+
+        result: list[tuple[timedelta, str, str]] = []
+        for zones in groups.values():
+            zones.sort(key=lambda z: (self._city_rank(z[1]), z[1]))
+            seen: set[str] = set()
+            cities: list[str] = []
+            for _, city, _ in zones:
+                if city in seen:
+                    continue
+                seen.add(city)
+                cities.append(city)
+            rep_tz = zones[0][0]
+            current_off = zones[0][2]
+            offset_str = self._format_offset(current_off)
+            label = self._format_group_label(offset_str, cities)
+            result.append((current_off, rep_tz, label))
+
+        result.sort(key=lambda g: (g[0], g[2]))
+        return [(rep_tz, label) for _, rep_tz, label in result]
+
+    def _format_group_label(self, offset_str: str, cities: list[str]) -> str:
+        prefix = f"({offset_str}) "
+        max_total = 60
+        budget = max_total - len(prefix)
+        picked: list[str] = []
+        used = 0
+        for city in cities:
+            extra = len(city) + (2 if picked else 0)
+            if used + extra > budget:
+                break
+            picked.append(city)
+            used += extra
+        if not picked:
+            picked = [cities[0][: max(1, budget - 1)] + "…"]
+        return prefix + ", ".join(picked)
+
+    def _city_rank(self, city: str) -> int:
+        return _NOTABLE_CITY_RANK.get(city, len(_NOTABLE_CITY_RANK))
+
+    def _format_offset(self, offset: timedelta) -> str:
         total_minutes = int(offset.total_seconds() // 60)
         sign = "+" if total_minutes >= 0 else "-"
         abs_minutes = abs(total_minutes)
-        hours = abs_minutes // 60
-        minutes = abs_minutes % 60
-        return f"{timezone} (UTC{sign}{hours:02d}:{minutes:02d})"
+        hours, minutes = divmod(abs_minutes, 60)
+        return f"UTC{sign}{hours:02d}:{minutes:02d}"
 
     def _cancel_prompt_keyboard(self) -> InlineKeyboardMarkup:
         return InlineKeyboardMarkup(
