@@ -194,8 +194,9 @@ def _run_migrations(conn: PostgresConnectionAdapter) -> None:
         FROM pg_constraint con
         JOIN pg_class rel ON rel.oid = con.conrelid
         WHERE rel.relname = 'categories' AND con.contype = 'c'
-              AND pg_get_constraintdef(con.oid) ILIKE '%category_type%'
-        """
+              AND pg_get_constraintdef(con.oid) ILIKE ?
+        """,
+        ("%category_type%",),
     ).fetchone()
     if row:
         conn.execute(f'ALTER TABLE categories DROP CONSTRAINT "{row["conname"]}"')
