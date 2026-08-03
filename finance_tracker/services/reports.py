@@ -36,7 +36,8 @@ class ReportPayload:
     income_month: float | None
     monthly_savings: float | None
     daily_savings: float | None
-    spending_effective_total: float | None
+    spendings_actual: float | None
+    investments_total: float | None
     rows: list[CategoryReportRow]
     overspent_rows: list[CategoryReportRow]
     spent_change_vs_prev_month: float | None = None
@@ -95,9 +96,8 @@ def build_weekly_report(repo: Repository, user_id: int, now: datetime, timezone:
         income_month=savings.income_month if savings else None,
         monthly_savings=savings.monthly_savings if savings else None,
         daily_savings=savings.daily_savings if savings else None,
-        spending_effective_total=(
-            (savings.mandatory_effective + savings.optional_actual) if savings else None
-        ),
+        spendings_actual=savings.spendings_actual if savings else None,
+        investments_total=savings.investments_total if savings else None,
         rows=rows,
         overspent_rows=[r for r in rows if r.overspent],
     )
@@ -123,9 +123,8 @@ def build_daily_report(repo: Repository, user_id: int, now: datetime, timezone: 
         income_month=savings.income_month if savings else None,
         monthly_savings=savings.monthly_savings if savings else None,
         daily_savings=savings.daily_savings if savings else None,
-        spending_effective_total=(
-            (savings.mandatory_effective + savings.optional_actual) if savings else None
-        ),
+        spendings_actual=savings.spendings_actual if savings else None,
+        investments_total=savings.investments_total if savings else None,
         rows=rows,
         overspent_rows=[r for r in rows if r.overspent],
     )
@@ -176,9 +175,8 @@ def build_monthly_report(
         income_month=savings.income_month if savings else None,
         monthly_savings=savings.monthly_savings if savings else None,
         daily_savings=savings.daily_savings if savings else None,
-        spending_effective_total=(
-            (savings.mandatory_effective + savings.optional_actual) if savings else None
-        ),
+        spendings_actual=savings.spendings_actual if savings else None,
+        investments_total=savings.investments_total if savings else None,
         rows=rows,
         overspent_rows=[r for r in rows if r.overspent],
         spent_change_vs_prev_month=spent_current - spent_prev,
@@ -194,15 +192,19 @@ def render_report(payload: ReportPayload, currency: str) -> str:
     lines.append(
         f"🗓️ <b>Period:</b> {payload.period_start.strftime('%Y-%m-%d')} - {payload.period_end.strftime('%Y-%m-%d')}"
     )
-    if payload.spending_effective_total is not None:
+    if payload.spendings_actual is not None:
         lines.append(
-            f"💸 <b>Spendings (actual and planned):</b> {_fmt_amount(payload.spending_effective_total)} {currency}"
+            f"💸 <b>Spendings:</b> {_fmt_amount(payload.spendings_actual)} {currency}"
         )
     if payload.monthly_savings is not None and payload.daily_savings is not None:
         lines.append(f"🏦 <b>Monthly savings:</b> {_fmt_amount(payload.monthly_savings)} {currency}")
         lines.append(f"📅 <b>Daily savings:</b> {_fmt_amount(payload.daily_savings)} {currency}")
+    if payload.investments_total is not None:
+        lines.append(
+            f"📈 <b>Investments:</b> {_fmt_amount(payload.investments_total)} {currency}"
+        )
     spending_rows = [r for r in payload.rows if r.category_type != "saving"]
-    saving_rows = [r for r in payload.rows if r.category_type == "saving"]
+    investment_rows = [r for r in payload.rows if r.category_type == "saving"]
 
     lines.append("")
     lines.append("🧾 <b>Categories (actual/planned)</b>")
@@ -225,10 +227,10 @@ def render_report(payload: ReportPayload, currency: str) -> str:
             f"• {name}: {_fmt_amount(row.spent)}/{_fmt_amount(row.planned)} {currency}{suffix}"
         )
 
-    if saving_rows:
+    if investment_rows:
         lines.append("")
-        lines.append("🏦 <b>Savings goals (actual/target)</b>")
-        for row in saving_rows:
+        lines.append("📈 <b>Investments (actual/target)</b>")
+        for row in investment_rows:
             name = row.category_name
             if row.tx_count == 0:
                 name = f"<s>{name}</s>"

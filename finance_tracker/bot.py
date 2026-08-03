@@ -1307,7 +1307,7 @@ class FinanceTrackerBot:
         return {
             "mandatory": "mandatory",
             "optional": "optional",
-            "saving": "saving",
+            "saving": "investment",
         }.get(str(value), str(value))
 
     def _format_category_summary(self, row, currency: str) -> str:
@@ -1330,7 +1330,7 @@ class FinanceTrackerBot:
                 InlineKeyboardButton("🔒 Mandatory", callback_data=f"{callback_prefix}:m"),
                 InlineKeyboardButton("✨ Optional", callback_data=f"{callback_prefix}:o"),
             ],
-            [InlineKeyboardButton("🏦 Saving", callback_data=f"{callback_prefix}:s")],
+            [InlineKeyboardButton("📈 Investment", callback_data=f"{callback_prefix}:s")],
             [InlineKeyboardButton("❌ Cancel", callback_data="menu_action:cancel_pending")],
         ])
 
@@ -1437,7 +1437,7 @@ class FinanceTrackerBot:
                 state.category_type = CategoryType.MANDATORY
             elif text in {"o", "optional"}:
                 state.category_type = CategoryType.OPTIONAL
-            elif text in {"s", "saving"}:
+            elif text in {"s", "saving", "i", "investment"}:
                 state.category_type = CategoryType.SAVING
             else:
                 await update.message.reply_text(
@@ -1643,7 +1643,7 @@ class FinanceTrackerBot:
                 new_type = CategoryType.MANDATORY
             elif text in {"o", "optional"}:
                 new_type = CategoryType.OPTIONAL
-            elif text in {"s", "saving"}:
+            elif text in {"s", "saving", "i", "investment"}:
                 new_type = CategoryType.SAVING
             else:
                 await update.message.reply_text(
