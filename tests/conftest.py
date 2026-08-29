@@ -8,6 +8,9 @@ from finance_tracker.repositories import Repository
 
 
 _TABLES_TO_TRUNCATE = (
+    "import_lines",
+    "import_batches",
+    "statement_read_events",
     "overspend_states",
     "category_aliases",
     "transactions",

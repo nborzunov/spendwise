@@ -11,6 +11,8 @@ dependencies = [
   "python-telegram-bot[job-queue]>=21.0",
   "psycopg[binary]>=3.2",
   "python-dotenv>=1.0",
+  "aiohttp>=3.10",
+  "google-genai>=1.0",
 ]
 
 [project.optional-dependencies]
@@ -20,3 +22,6 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+finance_tracker = ["web/static/*"]

@@ -16,6 +16,28 @@ class CategoryType(str, Enum):
     SAVING = "saving"
 
 
+class LineKind(str, Enum):
+    EXPENSE = "expense"
+    CREDIT = "credit"
+    SALARY = "salary"
+    TRANSFER = "transfer"
+    OTHER = "other"
+
+
+class BatchStatus(str, Enum):
+    PROCESSING = "processing"
+    READY = "ready"
+    CANCELLED = "cancelled"
+    COMPLETED = "completed"
+
+
+class MatchState(str, Enum):
+    NONE = "none"
+    SUGGESTED = "suggested"
+    LINKED = "linked"
+    DISMISSED = "dismissed"
+
+
 @dataclass(slots=True)
 class User:
     id: int
@@ -69,6 +91,7 @@ class Transaction:
     raw_text: str
     created_at: datetime
     updated_at: datetime
+    bank_tx_id: str | None = None
 
 
 @dataclass(slots=True)

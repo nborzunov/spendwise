@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     tx_date DATE NOT NULL,
     description TEXT NOT NULL,
     raw_text TEXT NOT NULL,
+    bank_tx_id TEXT,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -79,6 +80,47 @@ CREATE TABLE IF NOT EXISTS overspend_states (
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id, category_id, year, month)
 );
+
+CREATE TABLE IF NOT EXISTS import_batches (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    source_filename TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('processing', 'ready', 'cancelled', 'completed')),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS import_lines (
+    id BIGSERIAL PRIMARY KEY,
+    batch_id BIGINT NOT NULL REFERENCES import_batches(id) ON DELETE CASCADE,
+    booking_date DATE NOT NULL,
+    amount DOUBLE PRECISION NOT NULL,
+    description TEXT NOT NULL,
+    raw_snippet TEXT NOT NULL,
+    bank_tx_id TEXT,
+    kind TEXT NOT NULL CHECK(kind IN ('expense', 'credit', 'salary', 'transfer', 'other')),
+    suggested_category_id BIGINT REFERENCES categories(id),
+    included BOOLEAN NOT NULL,
+    already_booked BOOLEAN NOT NULL DEFAULT FALSE,
+    match_state TEXT NOT NULL CHECK(match_state IN ('none', 'suggested', 'linked', 'dismissed')),
+    linked_transaction_id BIGINT REFERENCES transactions(id),
+    edited_amount DOUBLE PRECISION,
+    edited_date DATE,
+    edited_description TEXT,
+    edited_category_id BIGINT REFERENCES categories(id),
+    committed_transaction_id BIGINT REFERENCES transactions(id),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS statement_read_events (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    read_on DATE NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS statement_read_events_user_day
+    ON statement_read_events (user_id, read_on);
 """
 
 
@@ -204,6 +246,7 @@ def _run_migrations(conn: PostgresConnectionAdapter) -> None:
         "ALTER TABLE categories ADD CONSTRAINT categories_category_type_check "
         "CHECK (category_type IN ('mandatory', 'optional', 'saving'))"
     )
+    conn.execute("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS bank_tx_id TEXT")
 
 
 @contextmanager

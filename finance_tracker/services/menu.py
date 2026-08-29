@@ -21,6 +21,7 @@ MENU_BUTTONS: dict[str, list[list[tuple[str, str]]]] = {
     ],
     "transactions": [
         [("➕ Add transaction", "menu_action:transaction_add")],
+        [("📥 Import statement", "menu_action:transaction_import")],
         [("📋 List (This month)", "menu_action:transactions_list")],
         [("✏️ Edit transaction", "menu_action:transaction_edit")],
         [("⬅️ Back", "menu:main")],

@@ -237,14 +237,16 @@ class Repository:
         tx_date: date,
         description: str,
         raw_text: str,
+        bank_tx_id: str | None = None,
     ) -> int:
         row = self.conn.execute(
             """
-            INSERT INTO transactions (user_id, category_id, amount, tx_date, description, raw_text)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO transactions
+                (user_id, category_id, amount, tx_date, description, raw_text, bank_tx_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             RETURNING id
             """,
-            (user_id, category_id, amount, tx_date.isoformat(), description, raw_text),
+            (user_id, category_id, amount, tx_date.isoformat(), description, raw_text, bank_tx_id),
         ).fetchone()
         return int(row["id"])
 
@@ -361,3 +363,159 @@ class Repository:
             (user_id, category_id, year, month),
         ).fetchone()
         return bool(row["crossed_once"]) if row else False
+
+    def find_transaction_by_bank_tx_id(self, user_id: int, bank_tx_id: str) -> dict[str, Any] | None:
+        return self.conn.execute(
+            """
+            SELECT * FROM transactions
+            WHERE user_id = ? AND bank_tx_id = ?
+            ORDER BY id ASC
+            LIMIT 1
+            """,
+            (user_id, bank_tx_id),
+        ).fetchone()
+
+    def find_possible_matches(
+        self,
+        user_id: int,
+        tx_date: date,
+        amount: float,
+        *,
+        exclude_ids: tuple[int, ...] = (),
+        date_slop_days: int = 1,
+        amount_slop: float = 1.0,
+    ) -> list[dict[str, Any]]:
+        start = date.fromordinal(tx_date.toordinal() - date_slop_days)
+        end = date.fromordinal(tx_date.toordinal() + date_slop_days)
+        query = """
+            SELECT * FROM transactions
+            WHERE user_id = ?
+              AND tx_date >= ?
+              AND tx_date <= ?
+              AND ABS(amount - ?) <= ?
+        """
+        params: list[Any] = [user_id, start.isoformat(), end.isoformat(), amount, amount_slop]
+        if exclude_ids:
+            placeholders = ", ".join("?" for _ in exclude_ids)
+            query += f" AND id NOT IN ({placeholders})"
+            params.extend(exclude_ids)
+        query += " ORDER BY ABS(amount - ?), tx_date ASC, id ASC"
+        params.append(amount)
+        return self.conn.execute(query, tuple(params)).fetchall()
+
+    def create_import_batch(self, user_id: int, source_filename: str, status: str) -> int:
+        row = self.conn.execute(
+            """
+            INSERT INTO import_batches (user_id, source_filename, status)
+            VALUES (?, ?, ?)
+            RETURNING id
+            """,
+            (user_id, source_filename, status),
+        ).fetchone()
+        return int(row["id"])
+
+    def set_import_batch_status(self, batch_id: int, status: str) -> None:
+        self.conn.execute(
+            """
+            UPDATE import_batches
+            SET status = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """,
+            (status, batch_id),
+        )
+
+    def get_import_batch(self, user_id: int, batch_id: int) -> dict[str, Any] | None:
+        return self.conn.execute(
+            "SELECT * FROM import_batches WHERE id = ? AND user_id = ?",
+            (batch_id, user_id),
+        ).fetchone()
+
+    def add_import_line(
+        self,
+        batch_id: int,
+        booking_date: date,
+        amount: float,
+        description: str,
+        raw_snippet: str,
+        kind: str,
+        included: bool,
+        *,
+        bank_tx_id: str | None = None,
+        suggested_category_id: int | None = None,
+        already_booked: bool = False,
+        match_state: str = "none",
+        linked_transaction_id: int | None = None,
+    ) -> int:
+        row = self.conn.execute(
+            """
+            INSERT INTO import_lines (
+                batch_id, booking_date, amount, description, raw_snippet, bank_tx_id,
+                kind, suggested_category_id, included, already_booked, match_state,
+                linked_transaction_id
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING id
+            """,
+            (
+                batch_id,
+                booking_date.isoformat(),
+                amount,
+                description,
+                raw_snippet,
+                bank_tx_id,
+                kind,
+                suggested_category_id,
+                included,
+                already_booked,
+                match_state,
+                linked_transaction_id,
+            ),
+        ).fetchone()
+        return int(row["id"])
+
+    def list_import_lines(self, batch_id: int) -> list[dict[str, Any]]:
+        return self.conn.execute(
+            """
+            SELECT * FROM import_lines
+            WHERE batch_id = ?
+            ORDER BY id ASC
+            """,
+            (batch_id,),
+        ).fetchall()
+
+    def get_import_line(self, user_id: int, batch_id: int, line_id: int) -> dict[str, Any] | None:
+        return self.conn.execute(
+            """
+            SELECT l.*
+            FROM import_lines l
+            JOIN import_batches b ON b.id = l.batch_id
+            WHERE l.id = ? AND l.batch_id = ? AND b.user_id = ?
+            """,
+            (line_id, batch_id, user_id),
+        ).fetchone()
+
+    def update_import_line(self, line_id: int, **fields: Any) -> None:
+        if not fields:
+            return
+        assignments = ", ".join(f"{column} = ?" for column in fields)
+        values = tuple(fields.values()) + (line_id,)
+        self.conn.execute(
+            f"UPDATE import_lines SET {assignments}, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            values,
+        )
+
+    def count_statement_reads(self, user_id: int, read_on: date) -> int:
+        row = self.conn.execute(
+            """
+            SELECT COUNT(*) AS n FROM statement_read_events
+            WHERE user_id = ? AND read_on = ?
+            """,
+            (user_id, read_on.isoformat()),
+        ).fetchone()
+        return int(row["n"]) if row else 0
+
+    def record_statement_read(self, user_id: int, read_on: date) -> None:
+        self.conn.execute(
+            "INSERT INTO statement_read_events (user_id, read_on) VALUES (?, ?)",
+            (user_id, read_on.isoformat()),
+        )

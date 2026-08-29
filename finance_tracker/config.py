@@ -10,6 +10,10 @@ class Settings:
     db_connection_string: str
     default_currency: str = "EUR"
     default_weekly_report_day: int = 6
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.0-flash"
+    http_port: int = 8080
+    public_base_url: str = ""
 
     @property
     def db_path(self) -> str:
@@ -32,4 +36,8 @@ class Settings:
             db_connection_string=connection_string,
             default_currency=os.getenv("DEFAULT_CURRENCY", "EUR"),
             default_weekly_report_day=int(os.getenv("DEFAULT_WEEKLY_REPORT_DAY", "6")),
+            gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
+            gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
+            http_port=int(os.getenv("PORT") or os.getenv("HTTP_PORT") or "8080"),
+            public_base_url=os.getenv("PUBLIC_BASE_URL", "").rstrip("/"),
         )

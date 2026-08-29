@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Review statement</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: var(--tg-theme-bg-color, #111);
+      --fg: var(--tg-theme-text-color, #f4f4f5);
+      --muted: var(--tg-theme-hint-color, #a1a1aa);
+      --card: var(--tg-theme-secondary-bg-color, #1c1c1f);
+      --accent: var(--tg-theme-button-color, #2481cc);
+      --accent-fg: var(--tg-theme-button-text-color, #fff);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 15px/1.4 system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+    }
+    header {
+      padding: 12px 16px 8px;
+      position: sticky;
+      top: 0;
+      background: var(--bg);
+      z-index: 2;
+    }
+    h1 { font-size: 16px; margin: 0 0 4px; }
+    .meta, .raw, .hint { color: var(--muted); font-size: 12px; }
+    .row {
+      display: grid;
+      grid-template-columns: 28px 1fr auto;
+      gap: 8px;
+      padding: 10px 16px;
+      border-top: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+      align-items: start;
+    }
+    .row.selected { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+    .amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .editor {
+      grid-column: 1 / -1;
+      display: none;
+      gap: 6px;
+      padding: 8px 0 4px;
+    }
+    .row.open .editor { display: grid; }
+    input, select, button {
+      font: inherit;
+      border-radius: 8px;
+      border: 1px solid color-mix(in srgb, var(--fg) 20%, transparent);
+      background: var(--card);
+      color: var(--fg);
+      padding: 6px 8px;
+    }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: var(--card);
+      color: var(--muted);
+    }
+    footer {
+      position: sticky;
+      bottom: 0;
+      padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+      background: var(--bg);
+    }
+    .primary {
+      width: 100%;
+      background: var(--accent);
+      color: var(--accent-fg);
+      border: 0;
+      padding: 12px;
+      font-weight: 600;
+    }
+    .error { color: #f87171; padding: 12px 16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Review statement</h1>
+    <div class="meta" id="summary">Loading…</div>
+  </header>
+  <div id="error" class="error" hidden></div>
+  <main id="list"></main>
+  <footer>
+    <button class="primary" id="approve" type="button">Approve checked</button>
+  </footer>
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.ready();
+    tg.expand();
+    const batchId = location.pathname.split("/").filter(Boolean).pop();
+    const initData = tg.initData || "";
+    let state = null;
+
+    function headers() {
+      return {
+        "Content-Type": "application/json",
+        "X-Telegram-Init-Data": initData,
+      };
+    }
+
+    async function api(path, options = {}) {
+      const res = await fetch(path, { ...options, headers: { ...headers(), ...(options.headers || {}) } });
+      if (!res.ok) throw new Error(await res.text() || res.statusText);
+      return res.json();
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("error");
+      el.hidden = !msg;
+      el.textContent = msg || "";
+    }
+
+    function render() {
+      const list = document.getElementById("list");
+      const summary = document.getElementById("summary");
+      if (!state) return;
+      const open = new Set([...list.querySelectorAll(".row.open")].map((n) => n.dataset.id));
+      const pending = state.lines.filter((l) => !l.committed_transaction_id && l.match_state !== "linked");
+      const checked = pending.filter((l) => l.included).length;
+      summary.textContent = `${state.source_filename} · ${checked} checked · ${pending.length} left`;
+      list.innerHTML = state.lines.map((line) => {
+        const done = line.committed_transaction_id || line.match_state === "linked";
+        const cats = state.categories.map((c) =>
+          `<option value="${c.id}" ${String(c.id) === String(line.category_id || "") ? "selected" : ""}>${c.name}</option>`
+        ).join("");
+        const match = line.suggested_match
+          ? `<div class="hint">Possible match: ${line.suggested_match.tx_date} ${line.suggested_match.amount} ${line.suggested_match.description}
+              <div class="actions">
+                <button data-act="link" data-tx="${line.suggested_match.transaction_id}" type="button">That is this one</button>
+                <button data-act="dismiss" type="button">Not a duplicate</button>
+              </div>
+            </div>`
+          : "";
+        const badges = [
+          line.kind !== "expense" ? `<span class="pill">${line.kind}</span>` : "",
+          line.already_booked ? `<span class="pill">already booked</span>` : "",
+          line.match_state === "suggested" ? `<span class="pill">needs decision</span>` : "",
+          done ? `<span class="pill">done</span>` : "",
+        ].join(" ");
+        return `<article class="row ${open.has(String(line.id)) ? "open" : ""}" data-id="${line.id}">
+          <input type="checkbox" data-act="include" ${line.included ? "checked" : ""} ${done ? "disabled" : ""} />
+          <div>
+            <div><strong>${escapeHtml(line.description)}</strong> ${badges}</div>
+            <div class="meta">${line.booking_date} · ${line.category_name || "no category"}</div>
+            <div class="raw">${escapeHtml(line.raw_snippet || "")}</div>
+            ${match}
+            <div class="editor">
+              <select data-field="category_id">${cats}</select>
+              <input data-field="amount" type="number" step="0.01" value="${line.amount}" />
+              <input data-field="tx_date" type="date" value="${line.booking_date}" />
+              <input data-field="description" value="${escapeAttr(line.description)}" />
+              <button data-act="save" type="button">Save edits</button>
+              <button data-act="approve-one" type="button">Approve this row</button>
+            </div>
+          </div>
+          <div class="amt">${Number(line.amount).toFixed(2)}</div>
+        </article>`;
+      }).join("");
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function escapeAttr(s) { return escapeHtml(s); }
+
+    document.getElementById("list").addEventListener("click", async (ev) => {
+      const row = ev.target.closest(".row");
+      if (!row || !state) return;
+      const line = state.lines.find((l) => String(l.id) === row.dataset.id);
+      const act = ev.target.dataset.act;
+      if (!act && ev.target.closest(".editor, input, select, button")) return;
+      if (!act) {
+        row.classList.toggle("open");
+        return;
+      }
+      try {
+        showError("");
+        if (act === "include") {
+          state = await api(`/api/batches/${batchId}/lines/${line.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ included: ev.target.checked }),
+          });
+        } else if (act === "save") {
+          const editor = row.querySelector(".editor");
+          const payload = {};
+          editor.querySelectorAll("[data-field]").forEach((el) => {
+            payload[el.dataset.field] = el.value;
+          });
+          payload.category_id = Number(payload.category_id);
+          payload.amount = Number(payload.amount);
+          state = await api(`/api/batches/${batchId}/lines/${line.id}`, {
+            method: "PATCH",
+            body: JSON.stringify(payload),
+          });
+        } else if (act === "link") {
+          state = await api(`/api/batches/${batchId}/lines/${line.id}/link`, {
+            method: "POST",
+            body: JSON.stringify({ transaction_id: Number(ev.target.dataset.tx) }),
+          });
+        } else if (act === "dismiss") {
+          state = await api(`/api/batches/${batchId}/lines/${line.id}/dismiss`, { method: "POST" });
+        } else if (act === "approve-one") {
+          const result = await api(`/api/batches/${batchId}/lines/${line.id}/commit`, { method: "POST" });
+          state = result.batch;
+          if (result.overspend_alerts?.length) {
+            tg.showAlert(result.overspend_alerts.map((a) => `Overspent ${a.category_name}`).join(", "));
+          }
+        }
+        render();
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+
+    document.getElementById("approve").addEventListener("click", async () => {
+      try {
+        showError("");
+        const result = await api(`/api/batches/${batchId}/commit`, { method: "POST" });
+        state = result.batch;
+        const bits = [`Added ${result.created_count}`];
+        if (result.skipped_undecided_matches) bits.push(`${result.skipped_undecided_matches} still need a match decision`);
+        if (result.overspend_alerts?.length) {
+          bits.push(result.overspend_alerts.map((a) => `Overspent ${a.category_name}`).join(", "));
+        }
+        tg.showAlert(bits.join(". "));
+        render();
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+
+    api(`/api/batches/${batchId}`).then((data) => {
+      state = data;
+      render();
+    }).catch((err) => showError(err.message));
+  </script>
+</body>
+</html>

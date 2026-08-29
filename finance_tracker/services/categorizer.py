@@ -29,3 +29,22 @@ class SimpleCategorizer:
             if not best or score > best.score:
                 best = CategoryCandidate(category_id, category_name, score)
         return best
+
+
+def pick_category(repo, user_id: int, description: str, categorizer: SimpleCategorizer | None = None):
+    alias_match = repo.find_category_by_alias(user_id, description)
+    if alias_match:
+        return alias_match
+    description_lower = description.lower()
+    categories = repo.list_categories(user_id, include_archived=False)
+    named_match = next((c for c in categories if str(c["name"]).lower() in description_lower), None)
+    if named_match:
+        return named_match
+    candidates = [(int(row["id"]), str(row["name"])) for row in categories]
+    if not candidates:
+        return None
+    engine = categorizer or SimpleCategorizer()
+    picked = engine.classify(description, candidates)
+    if not picked or picked.score < 0.34:
+        return None
+    return repo.get_category_by_id(user_id, picked.category_id)

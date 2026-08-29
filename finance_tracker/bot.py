@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from io import BytesIO
 from zoneinfo import ZoneInfo, available_timezones
 
-from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -18,7 +19,14 @@ from finance_tracker.config import Settings
 from finance_tracker.db import db_session, init_db
 from finance_tracker.domain import CategoryType, IncomeMode
 from finance_tracker.repositories import Repository
-from finance_tracker.services.categorizer import SimpleCategorizer
+from finance_tracker.services.categorizer import SimpleCategorizer, pick_category
+from finance_tracker.services.gemini_reader import GeminiStatementReader
+from finance_tracker.services.import_service import (
+    BatchNotFoundError,
+    DailyReadCapExceeded,
+    ImportService,
+    ImportSummary,
+)
 from finance_tracker.services.overspend import evaluate_overspend, rebuild_month_overspend_states
 from finance_tracker.services.parser import (
     parse_category_line,
@@ -34,6 +42,13 @@ from finance_tracker.services.reports import (
 )
 from finance_tracker.services.scheduler import is_monthly_send_time, is_weekly_send_time
 from finance_tracker.services.setup import ensure_profile_completion, resolve_month_income
+from finance_tracker.services.statement_files import StatementFileError, validate_statement_document
+from finance_tracker.services.statement_reader import (
+    EmptyStatementError,
+    StatementReader,
+    UnreadableStatementError,
+)
+from finance_tracker.webapp import start_web_site
 
 
 _NOTABLE_CITIES: tuple[str, ...] = (
@@ -96,6 +111,8 @@ class RuntimeState:
     pending_category_edit: dict[int, PendingCategoryEdit] = field(default_factory=dict)
     pending_transaction_create: dict[int, PendingTransactionCreate] = field(default_factory=dict)
     pending_transaction_edit: dict[int, PendingTransactionEdit] = field(default_factory=dict)
+    pending_statement_file: set[int] = field(default_factory=set)
+    import_reading: set[int] = field(default_factory=set)
 
 
 class FinanceTrackerBot:
@@ -104,7 +121,20 @@ class FinanceTrackerBot:
         init_db(settings.db_path)
         self.state = RuntimeState()
         self.categorizer = SimpleCategorizer()
-        self.app = Application.builder().token(settings.bot_token).post_init(self._post_init).build()
+        self.statement_reader = (
+            GeminiStatementReader(settings.gemini_api_key, settings.gemini_model)
+            if settings.gemini_api_key
+            else None
+        )
+        self._http_runner = None
+        self.app = (
+            Application.builder()
+            .token(settings.bot_token)
+            .post_init(self._post_init)
+            .post_shutdown(self._post_shutdown)
+            .concurrent_updates(True)
+            .build()
+        )
         self._register_handlers()
         self.app.job_queue.run_repeating(self._scheduled_tick, interval=60, first=5)
 
@@ -113,6 +143,7 @@ class FinanceTrackerBot:
         self.app.add_handler(CommandHandler("menu", self.menu))
         self.app.add_handler(CommandHandler("help", self.help_command))
         self.app.add_handler(CommandHandler("cancel", self.cancel))
+        self.app.add_handler(CommandHandler("import", self.import_statement))
         self.app.add_handler(CommandHandler("add_transaction", self.add_transaction))
         self.app.add_handler(CommandHandler("add_category", self.add_category))
         self.app.add_handler(CommandHandler("report", self.report))
@@ -127,6 +158,7 @@ class FinanceTrackerBot:
         self.app.add_handler(CommandHandler("transactions", self.transactions))
         self.app.add_handler(CommandHandler("transaction_edit", self.transaction_edit))
         self.app.add_handler(CallbackQueryHandler(self.handle_callback))
+        self.app.add_handler(MessageHandler(filters.Document.ALL, self.handle_document))
         self.app.add_handler(
             MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_text_message)
         )
@@ -138,18 +170,24 @@ class FinanceTrackerBot:
         await app.bot.set_my_commands(
             [
                 BotCommand("add_transaction", "Add transaction"),
+                BotCommand("import", "Import a bank statement"),
                 BotCommand("add_category", "Add category"),
                 BotCommand("menu", "Open menu"),
                 BotCommand("help", "Transaction format help"),
             ]
         )
+        self._http_runner = await start_web_site(self.settings, self.statement_reader, app.bot)
+
+    async def _post_shutdown(self, app: Application) -> None:
+        if self._http_runner is not None:
+            await self._http_runner.cleanup()
+            self._http_runner = None
 
     async def cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         with db_session(self.settings.db_path) as conn:
             repo = Repository(conn)
             user_id = repo.upsert_user(update.effective_user.id, None)
-        self.state.pending_setting_input.pop(user_id, None)
-        self.state.pending_menu_input.pop(user_id, None)
+        self._clear_pending_flows(user_id)
         await update.message.reply_text(
             "✅ Pending action cancelled.",
             reply_markup=self._menu_keyboard("main"),
@@ -193,10 +231,137 @@ class FinanceTrackerBot:
             "• <code>DD.MM</code> or <code>YYYY-MM-DD</code>\n\n"
             "Tips:\n"
             "• Income is configured in Settings, not as transaction text.\n"
-            "• If category is unclear, use category name in text (e.g. <code>Food</code>).",
+            "• If category is unclear, use category name in text (e.g. <code>Food</code>).\n"
+            "• Import a CSV or PDF statement with /import or Transactions → Import statement.",
             parse_mode="HTML",
             reply_markup=self._menu_keyboard("help"),
         )
+
+    async def import_statement(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        with db_session(self.settings.db_path) as conn:
+            repo = Repository(conn)
+            user = repo.get_user(update.effective_user.id)
+            if not user:
+                await update.message.reply_text("Run /start first.")
+                return
+            await self._start_import(update.message, repo, int(user["id"]), user)
+
+    async def handle_document(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        message = update.message
+        if not message or not message.document:
+            return
+        document = message.document
+        with db_session(self.settings.db_path) as conn:
+            repo = Repository(conn)
+            user = repo.get_user(update.effective_user.id)
+            if not user:
+                return
+            user_id = int(user["id"])
+        if user_id in self.state.import_reading:
+            await message.reply_text("Already reading a statement. Wait for that to finish.")
+            return
+        if user_id not in self.state.pending_statement_file:
+            return
+        try:
+            mime = validate_statement_document(
+                document.file_name, document.mime_type, document.file_size
+            )
+        except StatementFileError as exc:
+            await message.reply_text(exc.message)
+            return
+        if self.statement_reader is None:
+            await message.reply_text("Statement import is not configured (missing GEMINI_API_KEY).")
+            return
+        self.state.pending_statement_file.discard(user_id)
+        self.state.import_reading.add(user_id)
+        await message.reply_text("Reading statement… this can take a minute for PDFs.")
+        try:
+            telegram_file = await context.bot.get_file(document.file_id)
+            buffer = BytesIO()
+            await telegram_file.download_to_memory(buffer)
+            file_bytes = buffer.getvalue()
+            with db_session(self.settings.db_path) as conn:
+                repo = Repository(conn)
+                service = self._import_service(repo)
+                summary = service.propose(
+                    user_id,
+                    file_bytes,
+                    document.file_name or "statement",
+                    mime,
+                )
+            await message.reply_text(
+                self._format_import_summary(summary),
+                parse_mode="HTML",
+                reply_markup=self._import_review_keyboard(summary.batch_id),
+            )
+        except DailyReadCapExceeded:
+            await message.reply_text("Daily statement limit reached. Try again tomorrow.")
+        except EmptyStatementError:
+            self.state.pending_statement_file.add(user_id)
+            await message.reply_text("I could not find any statement lines in that file. Nothing was added.")
+        except UnreadableStatementError:
+            self.state.pending_statement_file.add(user_id)
+            await message.reply_text("I could not read that statement. Nothing was added. Try another CSV or PDF export.")
+        except StatementFileError as exc:
+            self.state.pending_statement_file.add(user_id)
+            await message.reply_text(exc.message)
+        finally:
+            self.state.import_reading.discard(user_id)
+
+    def _import_service(self, repo: Repository) -> ImportService:
+        reader = self.statement_reader
+        if reader is None:
+            raise UnreadableStatementError("GEMINI_API_KEY is not configured")
+        suggester = reader if hasattr(reader, "suggest_categories") else None
+        return ImportService(repo, reader, category_suggester=suggester)
+
+    async def _start_import(self, target, repo: Repository, user_id: int, user) -> None:
+        if self.statement_reader is None:
+            await target.reply_text("Statement import is not configured (missing GEMINI_API_KEY).")
+            return
+        today = self._today_local(user)
+        status = ensure_profile_completion(repo, user_id, today)
+        if not status.setup_completed:
+            await target.reply_text(
+                "Setup profile first: timezone, income mode, current month income, and at least one category."
+            )
+            return
+        if user_id in self.state.pending_statement_file or user_id in self.state.import_reading:
+            await target.reply_text(
+                "Already waiting for a statement file. Send a CSV or PDF, or /cancel."
+            )
+            return
+        self._clear_pending_flows(user_id)
+        self.state.pending_statement_file.add(user_id)
+        await target.reply_text(
+            "Send a CSV or PDF bank statement in this chat.",
+            reply_markup=self._cancel_prompt_keyboard(),
+        )
+
+    def _format_import_summary(self, summary: ImportSummary) -> str:
+        return (
+            "📄 <b>Statement ready to review</b>\n"
+            f"• New expenses: <b>{summary.new_count}</b>\n"
+            f"• Need a decision: <b>{summary.need_decision_count}</b>\n"
+            f"• Not expenses: <b>{summary.not_expense_count}</b>\n"
+            f"• Already booked: <b>{summary.already_booked_count}</b>"
+        )
+
+    def _import_review_keyboard(self, batch_id: int) -> InlineKeyboardMarkup:
+        rows: list[list[InlineKeyboardButton]] = []
+        if self.settings.public_base_url:
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        "Review",
+                        web_app=WebAppInfo(url=f"{self.settings.public_base_url}/app/import/{batch_id}"),
+                    )
+                ]
+            )
+        rows.append(
+            [InlineKeyboardButton("Cancel import", callback_data=f"import:cancel:{batch_id}")]
+        )
+        return InlineKeyboardMarkup(rows)
 
     async def start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         user_id = update.effective_user.id
@@ -768,21 +933,7 @@ class FinanceTrackerBot:
         return None
 
     def _pick_category(self, repo: Repository, user_id: int, description: str):
-        alias_match = repo.find_category_by_alias(user_id, description)
-        if alias_match:
-            return alias_match
-        description_lower = description.lower()
-        categories = repo.list_categories(user_id, include_archived=False)
-        named_match = next((c for c in categories if str(c["name"]).lower() in description_lower), None)
-        if named_match:
-            return named_match
-        candidates = [(int(row["id"]), str(row["name"])) for row in categories]
-        if not candidates:
-            return None
-        picked = self.categorizer.classify(description, candidates)
-        if not picked or picked.score < 0.34:
-            return None
-        return repo.get_category_by_id(user_id, picked.category_id)
+        return pick_category(repo, user_id, description, self.categorizer)
 
     async def _prompt_onboarding(
         self,
@@ -910,6 +1061,24 @@ class FinanceTrackerBot:
                 )
                 return
             await self._handle_menu_action(query, action)
+            return
+        if data.startswith("import:cancel:"):
+            try:
+                batch_id = int(data.rsplit(":", 1)[1])
+            except ValueError:
+                return
+            with db_session(self.settings.db_path) as conn:
+                repo = Repository(conn)
+                user = repo.get_user(query.from_user.id)
+                if not user:
+                    return
+                try:
+                    ImportService(repo, self.statement_reader or StatementReader()).cancel_batch(
+                        int(user["id"]), batch_id
+                    )
+                except BatchNotFoundError:
+                    pass
+            await query.edit_message_text("Import cancelled. Nothing was added.")
             return
         if data.startswith("debug_reset:"):
             choice = data.split(":", 1)[1]
@@ -1204,6 +1373,9 @@ class FinanceTrackerBot:
             if action == "transaction_add":
                 await self._start_transaction_create(query.message, repo, user_id, user)
                 return
+            if action == "transaction_import":
+                await self._start_import(query.message, repo, user_id, user)
+                return
             if action == "past_months":
                 await self._show_past_months_menu(query, repo, user_id, user)
                 return
@@ -1239,6 +1411,7 @@ class FinanceTrackerBot:
         self.state.pending_category_edit.pop(user_id, None)
         self.state.pending_transaction_create.pop(user_id, None)
         self.state.pending_transaction_edit.pop(user_id, None)
+        self.state.pending_statement_file.discard(user_id)
 
     def _user_currency(self, user) -> str:
         return str(user["currency"]) if user and user["currency"] else "EUR"

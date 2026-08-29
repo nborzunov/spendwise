@@ -73,18 +73,24 @@ If you'd rather run the bot on the host:
 | `DB_CONNECTION_STRING` | no | — | Alias for `DATABASE_URL` |
 | `DEFAULT_CURRENCY` | no | `EUR` | |
 | `DEFAULT_WEEKLY_REPORT_DAY` | no | `6` | 0=Mon … 6=Sun |
+| `GEMINI_API_KEY` | for `/import` | — | Gemini Flash key used to read CSV/PDF statements |
+| `GEMINI_MODEL` | no | `gemini-2.0-flash` | |
+| `PORT` | for Mini App | `8080` | HTTP port for the review Mini App and JSON API |
+| `PUBLIC_BASE_URL` | for Mini App | — | Public HTTPS origin Telegram opens (no trailing slash) |
 | `TEST_DATABASE_URL` | tests only | — | Used by pytest; tests skip if unset |
 
 ## Deploy to Railway
 
-The bot runs as a background worker (no HTTP port required).
+The bot runs as a background worker that also serves the statement-review Mini App on `PORT`.
 
 1. Push the repo to GitHub.
 2. In Railway: **New Project → Deploy from GitHub repo**, pick this repo.
 3. Add a Postgres database: **+ New → Database → Add PostgreSQL**. Railway injects `DATABASE_URL` into the service automatically.
 4. In the bot service, set variables (Settings → Variables):
    - `BOT_TOKEN` — your Telegram token
-   - (optional) `DEFAULT_CURRENCY`, `DEFAULT_WEEKLY_REPORT_DAY`
+   - `GEMINI_API_KEY` — for statement import
+   - `PUBLIC_BASE_URL` — public HTTPS origin of this service (Telegram Mini App)
+   - (optional) `DEFAULT_CURRENCY`, `DEFAULT_WEEKLY_REPORT_DAY`, `GEMINI_MODEL`
 5. Set the **Start Command** (Settings → Deploy):
    ```
    python main.py
