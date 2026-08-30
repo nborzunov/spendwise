@@ -15,6 +15,8 @@ def test_api_rejects_missing_init_data() -> None:
         async with TestClient(TestServer(app)) as client:
             response = await client.get("/api/batches/1")
             assert response.status == 401
+            health = await client.get("/health")
+            assert health.status == 200
             commit = await client.post("/api/batches/1/commit")
             assert commit.status == 401
 

@@ -76,7 +76,7 @@ If you'd rather run the bot on the host:
 | `GEMINI_API_KEY` | for `/import` | — | Gemini Flash key used to read CSV/XLSX/PDF statements |
 | `GEMINI_MODEL` | no | `gemini-3.6-flash` | |
 | `PORT` | for Mini App | `8080` | HTTP port for the review Mini App and JSON API |
-| `PUBLIC_BASE_URL` | for Mini App | — | Public HTTPS origin Telegram opens (no trailing slash) |
+| `PUBLIC_BASE_URL` | for Mini App | Railway public domain | Public HTTPS origin Telegram opens (no trailing slash). Falls back to `https://$RAILWAY_PUBLIC_DOMAIN` |
 | `TEST_DATABASE_URL` | tests only | — | Used by pytest; tests skip if unset |
 
 ## Deploy to Railway
@@ -89,7 +89,7 @@ The bot runs as a background worker that also serves the statement-review Mini A
 4. In the bot service, set variables (Settings → Variables):
    - `BOT_TOKEN` — your Telegram token
    - `GEMINI_API_KEY` — for statement import
-   - `PUBLIC_BASE_URL` — public HTTPS origin of this service (Telegram Mini App)
+   - `PUBLIC_BASE_URL` — public HTTPS origin of this service (Telegram Mini App). On Railway, generating a public domain is enough; the bot uses `RAILWAY_PUBLIC_DOMAIN`.
    - (optional) `DEFAULT_CURRENCY`, `DEFAULT_WEEKLY_REPORT_DAY`, `GEMINI_MODEL`
 5. Set the **Start Command** (Settings → Deploy):
    ```

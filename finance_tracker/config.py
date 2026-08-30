@@ -4,6 +4,17 @@ import os
 from dataclasses import dataclass
 
 
+def resolve_public_base_url(*candidates: str) -> str:
+    for raw in candidates:
+        value = (raw or "").strip().rstrip("/")
+        if not value:
+            continue
+        if value.startswith(("http://", "https://")):
+            return value
+        return f"https://{value}"
+    return ""
+
+
 @dataclass(slots=True)
 class Settings:
     bot_token: str
@@ -39,5 +50,8 @@ class Settings:
             gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
             gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.6-flash"),
             http_port=int(os.getenv("PORT") or os.getenv("HTTP_PORT") or "8080"),
-            public_base_url=os.getenv("PUBLIC_BASE_URL", "").rstrip("/"),
+            public_base_url=resolve_public_base_url(
+                os.getenv("PUBLIC_BASE_URL", ""),
+                os.getenv("RAILWAY_PUBLIC_DOMAIN", ""),
+            ),
         )

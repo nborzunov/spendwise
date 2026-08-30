@@ -180,6 +180,12 @@ class FinanceTrackerBot:
             ]
         )
         self._http_runner = await start_web_site(self.settings, self.statement_reader, app.bot)
+        if self.settings.public_base_url:
+            logger.info("Statement review Mini App at %s", self.settings.public_base_url)
+        else:
+            logger.warning(
+                "No PUBLIC_BASE_URL or RAILWAY_PUBLIC_DOMAIN; Telegram will not show a Review button"
+            )
 
     async def _post_shutdown(self, app: Application) -> None:
         if self._http_runner is not None:
@@ -345,13 +351,19 @@ class FinanceTrackerBot:
         )
 
     def _format_import_summary(self, summary: ImportSummary) -> str:
-        return (
+        text = (
             "📄 <b>Statement ready to review</b>\n"
             f"• New expenses: <b>{summary.new_count}</b>\n"
             f"• Need a decision: <b>{summary.need_decision_count}</b>\n"
             f"• Not expenses: <b>{summary.not_expense_count}</b>\n"
             f"• Already booked: <b>{summary.already_booked_count}</b>"
         )
+        if not self.settings.public_base_url:
+            text += (
+                "\n\nReview is not available: this bot has no public HTTPS URL "
+                "for the Mini App (set PUBLIC_BASE_URL or generate a Railway domain)."
+            )
+        return text
 
     def _import_review_keyboard(self, batch_id: int) -> InlineKeyboardMarkup:
         rows: list[list[InlineKeyboardButton]] = []

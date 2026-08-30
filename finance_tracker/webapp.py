@@ -74,6 +74,8 @@ def build_web_application(settings: Settings, reader) -> web.Application:
     app = web.Application()
     app["settings"] = settings
     app["reader"] = reader
+    app.router.add_get("/", handle_health)
+    app.router.add_get("/health", handle_health)
     app.router.add_get("/app/import/{batch_id}", handle_app_page)
     app.router.add_get("/api/batches/{batch_id}", handle_get_batch)
     app.router.add_patch("/api/batches/{batch_id}/lines/{line_id}", handle_patch_line)
@@ -110,6 +112,10 @@ def _close_db(request: web.Request) -> None:
     conn_cm = request.get("db_cm")
     if conn_cm is not None:
         conn_cm.__exit__(None, None, None)
+
+
+async def handle_health(_request: web.Request) -> web.Response:
+    return web.Response(text="ok")
 
 
 async def handle_app_page(request: web.Request) -> web.Response:
