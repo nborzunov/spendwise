@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from io import BytesIO
@@ -49,6 +50,8 @@ from finance_tracker.services.statement_reader import (
     UnreadableStatementError,
 )
 from finance_tracker.webapp import start_web_site
+
+logger = logging.getLogger(__name__)
 
 
 _NOTABLE_CITIES: tuple[str, ...] = (
@@ -232,7 +235,7 @@ class FinanceTrackerBot:
             "Tips:\n"
             "• Income is configured in Settings, not as transaction text.\n"
             "• If category is unclear, use category name in text (e.g. <code>Food</code>).\n"
-            "• Import a CSV or PDF statement with /import or Transactions → Import statement.",
+            "• Import a CSV, XLSX, or PDF statement with /import or Transactions → Import statement.",
             parse_mode="HTML",
             reply_markup=self._menu_keyboard("help"),
         )
@@ -301,7 +304,10 @@ class FinanceTrackerBot:
             await message.reply_text("I could not find any statement lines in that file. Nothing was added.")
         except UnreadableStatementError:
             self.state.pending_statement_file.add(user_id)
-            await message.reply_text("I could not read that statement. Nothing was added. Try another CSV or PDF export.")
+            logger.exception("Statement import failed")
+            await message.reply_text(
+                "I could not read that statement. Nothing was added. Try another CSV, XLSX, or PDF export."
+            )
         except StatementFileError as exc:
             self.state.pending_statement_file.add(user_id)
             await message.reply_text(exc.message)
@@ -328,13 +334,13 @@ class FinanceTrackerBot:
             return
         if user_id in self.state.pending_statement_file or user_id in self.state.import_reading:
             await target.reply_text(
-                "Already waiting for a statement file. Send a CSV or PDF, or /cancel."
+                "Already waiting for a statement file. Send a CSV, XLSX, or PDF, or /cancel."
             )
             return
         self._clear_pending_flows(user_id)
         self.state.pending_statement_file.add(user_id)
         await target.reply_text(
-            "Send a CSV or PDF bank statement in this chat.",
+            "Send a CSV, XLSX, or PDF bank statement in this chat.",
             reply_markup=self._cancel_prompt_keyboard(),
         )
 

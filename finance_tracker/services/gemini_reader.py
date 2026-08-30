@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
 from datetime import date
 
 from finance_tracker.domain import LineKind
+from finance_tracker.services.spreadsheet import spreadsheet_to_text
 from finance_tracker.services.statement_reader import (
     StatementLine,
     StatementReader,
     UnreadableStatementError,
 )
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_GEMINI_MODEL = "gemini-2.0-flash"
 
@@ -47,6 +52,8 @@ You may only use the provided category names. Never invent a name.
 Return JSON {"choices": [{"index": 0, "category": "food or null"}]}
 Use null when none of the names fit."""
 
+_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+
 
 def parse_extract_payload(payload: dict) -> list[StatementLine]:
     raw_lines = payload.get("lines")
@@ -83,6 +90,43 @@ def parse_extract_payload(payload: dict) -> list[StatementLine]:
     return parsed
 
 
+def parse_model_json(text: str) -> dict:
+    cleaned = _FENCE_RE.sub("", (text or "").strip()).strip()
+    if not cleaned:
+        raise UnreadableStatementError("model did not return JSON")
+    try:
+        payload = json.loads(cleaned)
+    except json.JSONDecodeError:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start == -1 or end <= start:
+            raise UnreadableStatementError("model did not return JSON")
+        payload = json.loads(cleaned[start : end + 1])
+    if not isinstance(payload, dict):
+        raise UnreadableStatementError("model JSON was not an object")
+    return payload
+
+
+def response_text(response) -> str:
+    try:
+        text = getattr(response, "text", None)
+        if text:
+            return str(text)
+    except Exception:
+        logger.warning(
+            "Gemini response.text unavailable; prompt_feedback=%s",
+            getattr(response, "prompt_feedback", None),
+        )
+    chunks: list[str] = []
+    for candidate in getattr(response, "candidates", None) or []:
+        content = getattr(candidate, "content", None)
+        for part in getattr(content, "parts", None) or []:
+            part_text = getattr(part, "text", None)
+            if part_text:
+                chunks.append(str(part_text))
+    return "".join(chunks)
+
+
 class GeminiStatementReader(StatementReader):
     def __init__(self, api_key: str, model: str = DEFAULT_GEMINI_MODEL, client=None) -> None:
         if not api_key and client is None:
@@ -103,8 +147,21 @@ class GeminiStatementReader(StatementReader):
         if not file_bytes:
             return []
         try:
-            payload = self._generate_json(file_bytes, mime, EXTRACT_PROMPT)
+            if mime == "application/pdf":
+                payload = self._generate_json(EXTRACT_PROMPT, file_bytes=file_bytes, mime=mime)
+            else:
+                try:
+                    table_text = spreadsheet_to_text(file_bytes, mime, filename)
+                except ValueError as exc:
+                    raise UnreadableStatementError("could not open this spreadsheet") from exc
+                if not table_text.strip():
+                    return []
+                prompt = EXTRACT_PROMPT + "\n\nStatement file contents:\n" + table_text
+                payload = self._generate_json(prompt)
+        except UnreadableStatementError:
+            raise
         except Exception as exc:
+            logger.exception("Gemini statement extract failed")
             raise UnreadableStatementError("could not read this statement") from exc
         return parse_extract_payload(payload)
 
@@ -121,8 +178,9 @@ class GeminiStatementReader(StatementReader):
             + "\n".join(f"{index}: {text}" for index, text in enumerate(descriptions))
         )
         try:
-            payload = self._generate_json(None, None, prompt)
+            payload = self._generate_json(prompt)
         except Exception:
+            logger.exception("Gemini category suggestion failed")
             return [None] * len(descriptions)
         allowed = {name.lower(): name for name in category_names}
         choices = payload.get("choices") if isinstance(payload, dict) else None
@@ -145,7 +203,13 @@ class GeminiStatementReader(StatementReader):
             result[index] = mapped
         return result
 
-    def _generate_json(self, file_bytes: bytes | None, mime: str | None, prompt: str) -> dict:
+    def _generate_json(
+        self,
+        prompt: str,
+        *,
+        file_bytes: bytes | None = None,
+        mime: str | None = None,
+    ) -> dict:
         from google.genai import types
 
         client = self._client_or_create()
@@ -153,16 +217,18 @@ class GeminiStatementReader(StatementReader):
         if file_bytes is not None and mime:
             contents.append(types.Part.from_bytes(data=file_bytes, mime_type=mime))
         contents.append(prompt)
+        config_kwargs: dict = {"response_mime_type": "application/json"}
+        afc = getattr(types, "AutomaticFunctionCallingConfig", None)
+        if afc is not None:
+            config_kwargs["automatic_function_calling"] = afc(disable=True)
         response = client.models.generate_content(
             model=self.model,
             contents=contents,
-            config=types.GenerateContentConfig(response_mime_type="application/json"),
+            config=types.GenerateContentConfig(**config_kwargs),
         )
-        text = getattr(response, "text", None) or ""
+        text = response_text(response)
         try:
-            payload = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise UnreadableStatementError("model did not return JSON") from exc
-        if not isinstance(payload, dict):
-            raise UnreadableStatementError("model JSON was not an object")
-        return payload
+            return parse_model_json(text)
+        except UnreadableStatementError:
+            logger.warning("Gemini JSON parse failed; snippet=%r", (text or "")[:500])
+            raise
