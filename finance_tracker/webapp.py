@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import date
 from pathlib import Path
 
@@ -20,6 +21,18 @@ from finance_tracker.services.import_service import (
 from finance_tracker.services.webapp_auth import InvalidInitDataError, validate_init_data
 
 STATIC_DIR = Path(__file__).resolve().parent / "web" / "static"
+logger = logging.getLogger(__name__)
+
+
+@web.middleware
+async def error_middleware(request: web.Request, handler):
+    try:
+        return await handler(request)
+    except web.HTTPException:
+        raise
+    except Exception:
+        logger.exception("Mini App request failed: %s %s", request.method, request.path)
+        return web.Response(status=500, text="internal error")
 
 
 def _json_default(value):
@@ -71,7 +84,7 @@ def batch_to_dict(batch: ImportBatchView, categories: list[dict]) -> dict:
 
 
 def build_web_application(settings: Settings, reader) -> web.Application:
-    app = web.Application()
+    app = web.Application(middlewares=[error_middleware])
     app["settings"] = settings
     app["reader"] = reader
     app.router.add_get("/", handle_health)
@@ -258,22 +271,25 @@ def _commit_payload(service: ImportService, user_id: int, result, batch) -> dict
 
 
 async def _notify_overspend(request: web.Request, service: ImportService, user_id: int, result) -> None:
-    bot = request.app.get("telegram_bot")
-    if not bot or not result.overspend_alerts:
-        return
-    user = service.repo.get_user_by_id(user_id)
-    if not user:
-        return
-    currency = user["currency"]
-    for alert in result.overspend_alerts:
-        await bot.send_message(
-            chat_id=int(user["telegram_user_id"]),
-            text=(
-                f"🚨 Overspent {alert.category_name}: "
-                f"+{alert.overspent_amount:.2f} {currency} over plan\n"
-                f"Planned: {alert.planned_amount:.2f}, actual: {alert.spent_amount:.2f}"
-            ),
-        )
+    try:
+        bot = request.app.get("telegram_bot")
+        if not bot or not result.overspend_alerts:
+            return
+        user = service.repo.get_user_by_id(user_id)
+        if not user:
+            return
+        currency = user["currency"]
+        for alert in result.overspend_alerts:
+            await bot.send_message(
+                chat_id=int(user["telegram_user_id"]),
+                text=(
+                    f"🚨 Overspent {alert.category_name}: "
+                    f"+{alert.overspent_amount:.2f} {currency} over plan\n"
+                    f"Planned: {alert.planned_amount:.2f}, actual: {alert.spent_amount:.2f}"
+                ),
+            )
+    except Exception:
+        logger.exception("Failed to send overspend alerts")
 
 
 async def start_web_site(settings: Settings, reader, telegram_bot=None) -> web.AppRunner:

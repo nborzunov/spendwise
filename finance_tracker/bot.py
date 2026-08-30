@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -7,6 +8,7 @@ from io import BytesIO
 from zoneinfo import ZoneInfo, available_timezones
 
 from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
+from telegram.error import Conflict, NetworkError, RetryAfter, TimedOut
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -52,6 +54,10 @@ from finance_tracker.services.statement_reader import (
 from finance_tracker.webapp import start_web_site
 
 logger = logging.getLogger(__name__)
+
+
+def is_transient_telegram_error(error: BaseException | None) -> bool:
+    return isinstance(error, (Conflict, NetworkError, RetryAfter, TimedOut))
 
 
 _NOTABLE_CITIES: tuple[str, ...] = (
@@ -165,9 +171,26 @@ class FinanceTrackerBot:
         self.app.add_handler(
             MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_text_message)
         )
+        self.app.add_error_handler(self._on_error)
 
     def run(self) -> None:
         self.app.run_polling(drop_pending_updates=False)
+
+    async def _on_error(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        error = context.error
+        if is_transient_telegram_error(error):
+            logger.warning("Telegram connection issue: %s", error)
+            return
+        logger.exception("Unhandled bot error", exc_info=error)
+        message = getattr(update, "effective_message", None) if update is not None else None
+        if message is None:
+            return
+        try:
+            await message.reply_text(
+                "Something went wrong. Nothing was changed by that action. Try again."
+            )
+        except Exception:
+            logger.exception("Failed to send error reply")
 
     async def _post_init(self, app: Application) -> None:
         await app.bot.set_my_commands(
@@ -289,15 +312,13 @@ class FinanceTrackerBot:
             buffer = BytesIO()
             await telegram_file.download_to_memory(buffer)
             file_bytes = buffer.getvalue()
-            with db_session(self.settings.db_path) as conn:
-                repo = Repository(conn)
-                service = self._import_service(repo)
-                summary = service.propose(
-                    user_id,
-                    file_bytes,
-                    document.file_name or "statement",
-                    mime,
-                )
+            summary = await asyncio.to_thread(
+                self._propose_statement,
+                user_id,
+                file_bytes,
+                document.file_name or "statement",
+                mime,
+            )
             await message.reply_text(
                 self._format_import_summary(summary),
                 parse_mode="HTML",
@@ -317,8 +338,22 @@ class FinanceTrackerBot:
         except StatementFileError as exc:
             self.state.pending_statement_file.add(user_id)
             await message.reply_text(exc.message)
+        except Exception:
+            self.state.pending_statement_file.add(user_id)
+            logger.exception("Statement import failed unexpectedly")
+            await message.reply_text(
+                "Something went wrong while reading that statement. Nothing was added. Try again."
+            )
         finally:
             self.state.import_reading.discard(user_id)
+
+    def _propose_statement(
+        self, user_id: int, file_bytes: bytes, filename: str, mime: str
+    ) -> ImportSummary:
+        with db_session(self.settings.db_path) as conn:
+            repo = Repository(conn)
+            service = self._import_service(repo)
+            return service.propose(user_id, file_bytes, filename, mime)
 
     def _import_service(self, repo: Repository) -> ImportService:
         reader = self.statement_reader
@@ -987,6 +1022,12 @@ class FinanceTrackerBot:
             await update.message.reply_text("Continue setup.")
 
     async def _scheduled_tick(self, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            await self._run_scheduled_tick(context)
+        except Exception:
+            logger.exception("Scheduled tick failed")
+
+    async def _run_scheduled_tick(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         now_utc = datetime.now(tz=ZoneInfo("UTC"))
         with db_session(self.settings.db_path) as conn:
             repo = Repository(conn)
