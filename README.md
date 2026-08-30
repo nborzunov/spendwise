@@ -74,7 +74,7 @@ If you'd rather run the bot on the host:
 | `DEFAULT_CURRENCY` | no | `EUR` | |
 | `DEFAULT_WEEKLY_REPORT_DAY` | no | `6` | 0=Mon … 6=Sun |
 | `GEMINI_API_KEY` | for `/import` | — | Gemini Flash key used to read CSV/XLSX/PDF statements |
-| `GEMINI_MODEL` | no | `gemini-2.0-flash` | |
+| `GEMINI_MODEL` | no | `gemini-3.6-flash` | |
 | `PORT` | for Mini App | `8080` | HTTP port for the review Mini App and JSON API |
 | `PUBLIC_BASE_URL` | for Mini App | — | Public HTTPS origin Telegram opens (no trailing slash) |
 | `TEST_DATABASE_URL` | tests only | — | Used by pytest; tests skip if unset |
