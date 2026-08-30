@@ -201,7 +201,9 @@ class PostgresConnectionAdapter:
 
 
 def get_connection(db_path: str) -> PostgresConnectionAdapter:
-    conn = psycopg.connect(db_path)
+    conn = psycopg.connect(db_path, connect_timeout=10)
+    with conn.cursor() as cur:
+        cur.execute("SET statement_timeout = '15000'")
     return PostgresConnectionAdapter(conn)
 
 

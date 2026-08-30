@@ -43,7 +43,7 @@ from finance_tracker.services.reports import (
     build_weekly_report,
     render_report,
 )
-from finance_tracker.services.scheduler import is_monthly_send_time, is_weekly_send_time
+from finance_tracker.services.scheduler import is_monthly_send_time
 from finance_tracker.services.setup import ensure_profile_completion, resolve_month_income
 from finance_tracker.services.statement_files import StatementFileError, validate_statement_document
 from finance_tracker.services.statement_reader import (
@@ -174,7 +174,7 @@ class FinanceTrackerBot:
         self.app.add_error_handler(self._on_error)
 
     def run(self) -> None:
-        self.app.run_polling(drop_pending_updates=False)
+        self.app.run_polling(drop_pending_updates=True)
 
     async def _on_error(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
         error = context.error
@@ -270,13 +270,11 @@ class FinanceTrackerBot:
         )
 
     async def import_statement(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        with db_session(self.settings.db_path) as conn:
-            repo = Repository(conn)
-            user = repo.get_user(update.effective_user.id)
-            if not user:
-                await update.message.reply_text("Run /start first.")
-                return
-            await self._start_import(update.message, repo, int(user["id"]), user)
+        logger.info("Handling /import")
+        message = update.effective_message
+        if not message or not update.effective_user:
+            return
+        await self._start_import(message, update.effective_user.id)
 
     async def handle_document(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         message = update.message
@@ -362,16 +360,34 @@ class FinanceTrackerBot:
         suggester = reader if hasattr(reader, "suggest_categories") else None
         return ImportService(repo, reader, category_suggester=suggester)
 
-    async def _start_import(self, target, repo: Repository, user_id: int, user) -> None:
+    def _prepare_import(self, telegram_user_id: int) -> tuple[int | None, str | None]:
         if self.statement_reader is None:
-            await target.reply_text("Statement import is not configured (missing GEMINI_API_KEY).")
+            return None, "Statement import is not configured (missing GEMINI_API_KEY)."
+        with db_session(self.settings.db_path) as conn:
+            repo = Repository(conn)
+            user = repo.get_user(telegram_user_id)
+            if not user:
+                return None, "Run /start first."
+            user_id = int(user["id"])
+            status = ensure_profile_completion(repo, user_id, self._today_local(user))
+            if not status.setup_completed:
+                return (
+                    user_id,
+                    "Setup profile first: timezone, income mode, current month income, and at least one category.",
+                )
+            return user_id, None
+
+    async def _start_import(self, target, telegram_user_id: int) -> None:
+        try:
+            user_id, error = await asyncio.to_thread(self._prepare_import, telegram_user_id)
+        except Exception:
+            logger.exception("Failed to start import")
+            await target.reply_text("Something went wrong starting import. Try again.")
             return
-        today = self._today_local(user)
-        status = ensure_profile_completion(repo, user_id, today)
-        if not status.setup_completed:
-            await target.reply_text(
-                "Setup profile first: timezone, income mode, current month income, and at least one category."
-            )
+        if error:
+            await target.reply_text(error)
+            return
+        if user_id is None:
             return
         if user_id in self.state.pending_statement_file or user_id in self.state.import_reading:
             await target.reply_text(
@@ -1028,7 +1044,22 @@ class FinanceTrackerBot:
             logger.exception("Scheduled tick failed")
 
     async def _run_scheduled_tick(self, context: ContextTypes.DEFAULT_TYPE) -> None:
+        logger.info("Scheduled tick starting")
+        messages = await asyncio.to_thread(self._collect_scheduled_messages)
+        for chat_id, text, parse_mode in messages:
+            try:
+                await context.bot.send_message(
+                    chat_id=chat_id,
+                    text=text,
+                    parse_mode=parse_mode,
+                )
+            except Exception:
+                logger.exception("Failed scheduled send to chat %s", chat_id)
+        logger.info("Scheduled tick finished (%s messages)", len(messages))
+
+    def _collect_scheduled_messages(self) -> list[tuple[int, str, str | None]]:
         now_utc = datetime.now(tz=ZoneInfo("UTC"))
+        outgoing: list[tuple[int, str, str | None]] = []
         with db_session(self.settings.db_path) as conn:
             repo = Repository(conn)
             users = repo.list_users()
@@ -1040,6 +1071,7 @@ class FinanceTrackerBot:
                 report_hour = int(user["report_hour"]) if "report_hour" in user.keys() else 8
                 report_minute = int(user["report_minute"]) if "report_minute" in user.keys() else 0
                 user_id = int(user["id"])
+                chat_id = int(user["telegram_user_id"])
                 status = ensure_profile_completion(repo, user_id, local_now.date())
                 if not status.setup_completed:
                     continue
@@ -1049,35 +1081,21 @@ class FinanceTrackerBot:
                     and setting["mode"] == IncomeMode.MONTHLY_CONFIRMATION.value
                     and resolve_month_income(repo, user_id, local_now.year, local_now.month) is None
                 ):
-                    await context.bot.send_message(
-                        chat_id=int(user["telegram_user_id"]),
-                        text="Set income for this month to unlock daily and monthly savings reports. Use /income <amount>.",
+                    outgoing.append(
+                        (
+                            chat_id,
+                            "Set income for this month to unlock daily and monthly savings reports. Use /income <amount>.",
+                            None,
+                        )
                     )
                     continue
                 if local_now.hour == report_hour and local_now.minute == report_minute:
                     daily = build_daily_report(repo, user_id, local_now, timezone)
-                    await context.bot.send_message(
-                        chat_id=int(user["telegram_user_id"]),
-                        text=render_report(daily, user["currency"]),
-                        parse_mode="HTML",
-                    )
-                # Weekly report scheduler is disabled for now.
-                # if is_weekly_send_time(
-                #     local_now, int(user["weekly_report_day"]), report_hour, report_minute
-                # ):
-                #     weekly = build_weekly_report(repo, user_id, local_now, timezone)
-                #     await context.bot.send_message(
-                #         chat_id=int(user["telegram_user_id"]),
-                #         text=render_report(weekly, user["currency"]),
-                #         parse_mode="HTML",
-                #     )
+                    outgoing.append((chat_id, render_report(daily, user["currency"]), "HTML"))
                 if is_monthly_send_time(local_now, report_hour, report_minute):
                     monthly = build_monthly_report(repo, user_id, local_now, timezone)
-                    await context.bot.send_message(
-                        chat_id=int(user["telegram_user_id"]),
-                        text=render_report(monthly, user["currency"]),
-                        parse_mode="HTML",
-                    )
+                    outgoing.append((chat_id, render_report(monthly, user["currency"]), "HTML"))
+        return outgoing
 
     async def handle_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
@@ -1433,7 +1451,7 @@ class FinanceTrackerBot:
                 await self._start_transaction_create(query.message, repo, user_id, user)
                 return
             if action == "transaction_import":
-                await self._start_import(query.message, repo, user_id, user)
+                await self._start_import(query.message, query.from_user.id)
                 return
             if action == "past_months":
                 await self._show_past_months_menu(query, repo, user_id, user)
