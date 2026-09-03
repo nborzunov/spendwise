@@ -13,6 +13,10 @@ venv/
 .ruff_cache/
 .coverage
 htmlcov/
+node_modules/
+dist/
+dev-dist/
+*.tsbuildinfo
 
 # Local runtime/config files
 .env

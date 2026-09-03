@@ -24,5 +24,8 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.setuptools.packages.find]
+include = ["finance_tracker*"]
+
 [tool.setuptools.package-data]
 finance_tracker = ["web/static/*"]
