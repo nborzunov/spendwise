@@ -2,6 +2,13 @@ import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
+  server: {
+    proxy: {
+      "/auth": "http://127.0.0.1:3000",
+      "/me": "http://127.0.0.1:3000",
+      "/health": "http://127.0.0.1:3000",
+    },
+  },
   plugins: [
     VitePWA({
       registerType: "autoUpdate",

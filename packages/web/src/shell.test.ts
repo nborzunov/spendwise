@@ -12,6 +12,17 @@ test("opening the web app shows a shell", async () => {
   });
 });
 
+test("the shell offers email one-time code sign-in", async () => {
+  await withPreview(async (base) => {
+    const html = await (await fetch(base)).text();
+    expect(html).toMatch(/type=["']email["']/);
+    expect(html).toMatch(/one-time code/i);
+    expect(html).not.toMatch(/type=["']password["']/i);
+    expect(html).not.toMatch(/telegram/i);
+    expect(html).not.toMatch(/google/i);
+  });
+});
+
 test("the app meets PWA install criteria", async () => {
   await withPreview(async (base) => {
     const html = await (await fetch(base)).text();
