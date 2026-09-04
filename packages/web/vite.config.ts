@@ -30,9 +30,6 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,png,webmanifest,svg}"],
         navigateFallback: "/index.html",
       },
-      devOptions: {
-        enabled: true,
-      },
     }),
   ],
 });

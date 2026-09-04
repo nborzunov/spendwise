@@ -1,4 +1,5 @@
 import type { User } from "@finance-tracker/domain";
+import "./style.css";
 
 const form = document.querySelector<HTMLFormElement>("#sign-in");
 const codeField = document.querySelector<HTMLLabelElement>("#code-field");
