@@ -6,6 +6,7 @@ import {
   createLedger,
   DuplicateCategoryError,
   InvalidAmountError,
+  InvalidLimitError,
   InvalidNameError,
   UnknownCategoryError,
   UnknownExpenseError,
@@ -111,15 +112,19 @@ export function createApp(options: AppOptions = {}): Hono {
 
   app.post("/expense-categories", (context) =>
     mutateLedger(context, (user, body) => {
-      ledger.createExpenseCategory(user, { name: stringField(body, "name") });
+      ledger.createExpenseCategory(user, categoryFields(body));
     }),
   );
 
   app.patch("/expense-categories/:id", (context) =>
     mutateLedger(context, (user, body) => {
-      ledger.editExpenseCategory(user, context.req.param("id"), {
-        name: stringField(body, "name"),
-      });
+      ledger.editExpenseCategory(user, context.req.param("id"), categoryFields(body));
+    }),
+  );
+
+  app.patch("/month-limits/:categoryId", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.setMonthLimit(user, context.req.param("categoryId"), numberField(body, "limit"));
     }),
   );
 
@@ -163,6 +168,13 @@ export function createApp(options: AppOptions = {}): Hono {
   return app;
 }
 
+function categoryFields(body: Record<string, unknown>): { name: string; defaultLimit?: number } {
+  return {
+    name: stringField(body, "name"),
+    defaultLimit: "defaultLimit" in body ? numberField(body, "defaultLimit") : undefined,
+  };
+}
+
 function expenseFields(body: Record<string, unknown>): {
   categoryId: string;
   amount: number;
@@ -183,6 +195,7 @@ function ledgerFailure(
 ) {
   if (
     error instanceof InvalidAmountError ||
+    error instanceof InvalidLimitError ||
     error instanceof InvalidNameError ||
     error instanceof DuplicateCategoryError
   ) {

@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import {
   DuplicateCategoryError,
   InvalidAmountError,
+  InvalidLimitError,
   InvalidNameError,
   UnknownCategoryError,
   UnknownExpenseError,
@@ -31,7 +32,7 @@ test("adding an Expense to a Category records it in this Month", () => {
 
   expect(ledger.snapshot(ada)).toEqual({
     month: { year: 2026, month: 9 },
-    categories: [{ id: groceries.id, name: "Groceries" }],
+    categories: [{ id: groceries.id, name: "Groceries", defaultLimit: 0 }],
     expenses: [
       {
         id: expense.id,
@@ -41,7 +42,97 @@ test("adding an Expense to a Category records it in this Month", () => {
         description: "market",
       },
     ],
+    limits: [{ categoryId: groceries.id, limit: 0, spent: 12.5, overspend: true }],
   });
+});
+
+test("an Expense Category has a default Limit the User can set", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
+
+  expect(groceries).toEqual({ id: groceries.id, name: "Groceries", defaultLimit: 400 });
+  expect(ledger.editExpenseCategory(ada, groceries.id, { name: "Food", defaultLimit: 500 })).toEqual({
+    id: groceries.id,
+    name: "Food",
+    defaultLimit: 500,
+  });
+  expect(ledger.snapshot(ada).categories).toEqual([
+    { id: groceries.id, name: "Food", defaultLimit: 500 },
+  ]);
+});
+
+test("the first time a Month is used, it copies each Category's default Limit", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
+
+  expect(ledger.snapshot(ada).limits).toEqual([
+    { categoryId: groceries.id, limit: 400, spent: 0, overspend: false },
+  ]);
+});
+
+test("changing a Category's default Limit does not rewrite a Month that already copied it", () => {
+  let now = new Date("2026-06-15T10:00:00Z");
+  const ledger = createLedger({ now: () => now });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
+  expect(ledger.snapshot(ada).limits).toEqual([
+    { categoryId: groceries.id, limit: 400, spent: 0, overspend: false },
+  ]);
+
+  ledger.editExpenseCategory(ada, groceries.id, { name: "Groceries", defaultLimit: 500 });
+  expect(ledger.snapshot(ada).categories[0]?.defaultLimit).toBe(500);
+  expect(ledger.snapshot(ada).limits).toEqual([
+    { categoryId: groceries.id, limit: 400, spent: 0, overspend: false },
+  ]);
+
+  now = new Date("2026-09-04T10:00:00Z");
+  expect(ledger.snapshot(ada).limits).toEqual([
+    { categoryId: groceries.id, limit: 500, spent: 0, overspend: false },
+  ]);
+
+  now = new Date("2026-06-15T10:00:00Z");
+  expect(ledger.snapshot(ada).limits).toEqual([
+    { categoryId: groceries.id, limit: 400, spent: 0, overspend: false },
+  ]);
+});
+
+test("the User can override this Month's Limit without changing the default", () => {
+  let now = new Date("2026-09-04T10:00:00Z");
+  const ledger = createLedger({ now: () => now });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
+  ledger.setMonthLimit(ada, groceries.id, 350);
+
+  expect(ledger.snapshot(ada).limits).toEqual([
+    { categoryId: groceries.id, limit: 350, spent: 0, overspend: false },
+  ]);
+  expect(ledger.snapshot(ada).categories[0]?.defaultLimit).toBe(400);
+
+  now = new Date("2026-10-04T10:00:00Z");
+  expect(ledger.snapshot(ada).limits).toEqual([
+    { categoryId: groceries.id, limit: 400, spent: 0, overspend: false },
+  ]);
+});
+
+test("this Month shows overspend when Expenses in a Category exceed that Month's Limit", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
+  const transit = ledger.createExpenseCategory(ada, { name: "Transit", defaultLimit: 50 });
+  ledger.addExpense(ada, {
+    categoryId: groceries.id,
+    amount: 450,
+    date: "2026-09-04",
+    description: "market",
+  });
+  ledger.addExpense(ada, {
+    categoryId: transit.id,
+    amount: 50,
+    date: "2026-09-04",
+    description: "pass",
+  });
+
+  expect(ledger.snapshot(ada).limits).toEqual([
+    { categoryId: groceries.id, limit: 400, spent: 450, overspend: true },
+    { categoryId: transit.id, limit: 50, spent: 50, overspend: false },
+  ]);
 });
 
 test("this Month lists only Expenses whose date falls in the User's calendar month", () => {
@@ -125,10 +216,14 @@ test("the User can edit an Expense Category and an Expense, and delete an Expens
   expect(ledger.snapshot(ada)).toEqual({
     month: { year: 2026, month: 9 },
     categories: [
-      { id: groceries.id, name: "Food" },
-      { id: transit.id, name: "Transit" },
+      { id: groceries.id, name: "Food", defaultLimit: 0 },
+      { id: transit.id, name: "Transit", defaultLimit: 0 },
     ],
     expenses: [edited],
+    limits: [
+      { categoryId: groceries.id, limit: 0, spent: 0, overspend: false },
+      { categoryId: transit.id, limit: 0, spent: 3.2, overspend: true },
+    ],
   });
 
   ledger.deleteExpense(ada, expense.id);
@@ -164,6 +259,21 @@ test("a blank Category name, duplicate name, or non-positive amount is refused",
     }),
   ).toThrow(InvalidAmountError);
   expect(ledger.snapshot(ada).expenses).toEqual([]);
+});
+
+test("a negative Limit is refused", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  expect(() =>
+    ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: -1 }),
+  ).toThrow(InvalidLimitError);
+
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
+  expect(() =>
+    ledger.editExpenseCategory(ada, groceries.id, { name: "Groceries", defaultLimit: -1 }),
+  ).toThrow(InvalidLimitError);
+  expect(() => ledger.setMonthLimit(ada, groceries.id, -1)).toThrow(InvalidLimitError);
+  expect(ledger.snapshot(ada).categories[0]?.defaultLimit).toBe(400);
+  expect(ledger.snapshot(ada).limits[0]?.limit).toBe(400);
 });
 
 test("domain has no HTTP, UI, or database I/O", () => {

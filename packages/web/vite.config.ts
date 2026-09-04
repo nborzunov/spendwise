@@ -9,6 +9,7 @@ const apiProxy = {
   "/ledger": apiOrigin,
   "/expense-categories": apiOrigin,
   "/expenses": apiOrigin,
+  "/month-limits": apiOrigin,
 };
 
 export default defineConfig({

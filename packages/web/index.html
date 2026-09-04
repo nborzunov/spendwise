@@ -25,6 +25,7 @@
         <p id="session"></p>
         <h2 id="this-month">This Month</h2>
         <p id="ledger-status" role="status"></p>
+        <ul id="limits" aria-label="Limits this month"></ul>
         <ul id="expenses" aria-label="Expenses this month"></ul>
         <form id="add-expense">
           <h3>Add Expense</h3>
@@ -52,6 +53,10 @@
           <label>
             Name
             <input type="text" name="name" required />
+          </label>
+          <label>
+            Default Limit
+            <input type="number" name="defaultLimit" step="0.01" required />
           </label>
           <button type="submit">Add Category</button>
         </form>
