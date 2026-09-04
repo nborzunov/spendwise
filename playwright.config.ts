@@ -1,0 +1,45 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const apiOrigin = "http://127.0.0.1:3100";
+const webOrigin = "http://127.0.0.1:4173";
+
+export default defineConfig({
+  testDir: "e2e",
+  fullyParallel: false,
+  forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 2 : 0,
+  workers: 1,
+  reporter: process.env.CI ? "github" : "list",
+  use: {
+    baseURL: webOrigin,
+    trace: "on-first-retry",
+    serviceWorkers: "block",
+  },
+  webServer: [
+    {
+      command: "npm run start --workspace=@finance-tracker/api",
+      url: `${apiOrigin}/health`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: {
+        ...process.env,
+        PORT: "3100",
+        E2E_MAILER: "1",
+        SESSION_SECRET: "e2e-session-secret",
+        NODE_ENV: "test",
+      },
+    },
+    {
+      command:
+        "npm run build --workspace=@finance-tracker/web && npm run preview --workspace=@finance-tracker/web -- --host 127.0.0.1 --port 4173 --strictPort",
+      url: webOrigin,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      env: {
+        ...process.env,
+        API_ORIGIN: apiOrigin,
+      },
+    },
+  ],
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+});

@@ -1,7 +1,20 @@
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+const apiOrigin = process.env.API_ORIGIN ?? "http://127.0.0.1:3000";
+const apiProxy = {
+  "/auth": apiOrigin,
+  "/me": apiOrigin,
+  "/health": apiOrigin,
+};
+
 export default defineConfig({
+  server: {
+    proxy: apiProxy,
+  },
+  preview: {
+    proxy: apiProxy,
+  },
   plugins: [
     VitePWA({
       registerType: "autoUpdate",
@@ -22,9 +35,6 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,png,webmanifest,svg}"],
         navigateFallback: "/index.html",
-      },
-      devOptions: {
-        enabled: true,
       },
     }),
   ],

@@ -5,11 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Personal finance tracker</title>
     <meta name="theme-color" content="#1c1917" />
-    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <main>
       <h1>Personal finance tracker</h1>
+      <form id="sign-in">
+        <label>
+          Email
+          <input type="email" name="email" autocomplete="username" required />
+        </label>
+        <label id="code-field" hidden>
+          One-time code
+          <input inputmode="numeric" name="code" autocomplete="one-time-code" maxlength="6" />
+        </label>
+        <button type="submit">Send code</button>
+        <p id="status" role="status"></p>
+      </form>
+      <p id="session" hidden></p>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
