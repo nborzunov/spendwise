@@ -1,6 +1,7 @@
 import type {
   Expense,
   ExpenseCategory,
+  Income,
   LedgerSnapshot,
   Month,
   MonthLimit,
@@ -15,11 +16,14 @@ const signedIn = document.querySelector<HTMLParagraphElement>("#session");
 const submit = form?.querySelector("button");
 const ledgerSection = document.querySelector<HTMLElement>("#ledger");
 const thisMonth = document.querySelector<HTMLHeadingElement>("#this-month");
+const remainder = document.querySelector<HTMLParagraphElement>("#remainder");
 const ledgerStatus = document.querySelector<HTMLParagraphElement>("#ledger-status");
 const expensesList = document.querySelector<HTMLUListElement>("#expenses");
+const incomesList = document.querySelector<HTMLUListElement>("#incomes");
 const limitsList = document.querySelector<HTMLUListElement>("#limits");
 const categoriesList = document.querySelector<HTMLUListElement>("#categories");
 const addExpenseForm = document.querySelector<HTMLFormElement>("#add-expense");
+const addIncomeForm = document.querySelector<HTMLFormElement>("#add-income");
 const addCategoryForm = document.querySelector<HTMLFormElement>("#add-category");
 
 if (
@@ -30,11 +34,14 @@ if (
   submit &&
   ledgerSection &&
   thisMonth &&
+  remainder &&
   ledgerStatus &&
   expensesList &&
+  incomesList &&
   limitsList &&
   categoriesList &&
   addExpenseForm &&
+  addIncomeForm &&
   addCategoryForm
 ) {
   const view: LedgerView = {
@@ -42,11 +49,14 @@ if (
     signedIn,
     ledgerSection,
     thisMonth,
+    remainder,
     ledgerStatus,
     expensesList,
+    incomesList,
     limitsList,
     categoriesList,
     addExpenseForm,
+    addIncomeForm,
     timezone: "UTC",
   };
   void restoreSession(view);
@@ -68,6 +78,12 @@ if (
       view.ledgerStatus.textContent = "Could not reach the tracker.";
     });
   });
+  addIncomeForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void onAddIncome(addIncomeForm, view).catch(() => {
+      view.ledgerStatus.textContent = "Could not reach the tracker.";
+    });
+  });
 }
 
 type LedgerView = {
@@ -75,11 +91,14 @@ type LedgerView = {
   signedIn: HTMLParagraphElement;
   ledgerSection: HTMLElement;
   thisMonth: HTMLHeadingElement;
+  remainder: HTMLParagraphElement;
   ledgerStatus: HTMLParagraphElement;
   expensesList: HTMLUListElement;
+  incomesList: HTMLUListElement;
   limitsList: HTMLUListElement;
   categoriesList: HTMLUListElement;
   addExpenseForm: HTMLFormElement;
+  addIncomeForm: HTMLFormElement;
   timezone: string;
 };
 
@@ -152,10 +171,8 @@ async function showSignedIn(view: LedgerView, user: User): Promise<void> {
   view.signedIn.textContent = `Signed in as ${user.email}`;
   view.ledgerSection.hidden = false;
   view.timezone = user.timezone;
-  const dateInput = view.addExpenseForm.querySelector<HTMLInputElement>('input[name="date"]');
-  if (dateInput && !dateInput.value) {
-    dateInput.value = todayStamp(user.timezone);
-  }
+  fillDefaultDate(view.addExpenseForm, user.timezone);
+  fillDefaultDate(view.addIncomeForm, user.timezone);
   await refreshLedger(view);
 }
 
@@ -174,12 +191,13 @@ async function onAddCategory(form: HTMLFormElement, view: LedgerView): Promise<v
 
 async function onAddExpense(form: HTMLFormElement, view: LedgerView): Promise<void> {
   if (await mutate("/expenses", { method: "POST", body: expenseBody(new FormData(form)) }, view)) {
-    const date = String(new FormData(form).get("date") ?? todayStamp(view.timezone));
-    form.reset();
-    const dateInput = form.querySelector<HTMLInputElement>('input[name="date"]');
-    if (dateInput) {
-      dateInput.value = date;
-    }
+    resetKeepingDate(form, view.timezone);
+  }
+}
+
+async function onAddIncome(form: HTMLFormElement, view: LedgerView): Promise<void> {
+  if (await mutate("/incomes", { method: "POST", body: incomeBody(new FormData(form)) }, view)) {
+    resetKeepingDate(form, view.timezone);
   }
 }
 
@@ -193,6 +211,14 @@ function categoryBody(data: FormData): Record<string, unknown> {
 function expenseBody(data: FormData): Record<string, unknown> {
   return {
     categoryId: String(data.get("categoryId") ?? ""),
+    amount: Number(data.get("amount")),
+    date: String(data.get("date") ?? ""),
+    description: String(data.get("description") ?? ""),
+  };
+}
+
+function incomeBody(data: FormData): Record<string, unknown> {
+  return {
     amount: Number(data.get("amount")),
     date: String(data.get("date") ?? ""),
     description: String(data.get("description") ?? ""),
@@ -231,9 +257,11 @@ async function mutate(
 
 function renderLedger(view: LedgerView, snapshot: LedgerSnapshot): void {
   view.thisMonth.textContent = `This Month — ${formatMonth(snapshot.month)}`;
+  view.remainder.textContent = `Remainder ${snapshot.remainder}`;
   view.limitsList.replaceChildren(
     ...snapshot.limits.map((entry) => limitItem(entry, snapshot.categories, view)),
   );
+  view.incomesList.replaceChildren(...snapshot.incomes.map((income) => incomeItem(income, view)));
   view.expensesList.replaceChildren(
     ...snapshot.expenses.map((expense) => expenseItem(expense, snapshot.categories, view)),
   );
@@ -330,6 +358,32 @@ function expenseItem(
   return item;
 }
 
+function incomeItem(income: Income, view: LedgerView): HTMLLIElement {
+  const item = document.createElement("li");
+  const row = document.createElement("form");
+  row.append(
+    labeled("Amount", numberInput("amount", income.amount)),
+    labeled("Date", dateInput(income.date)),
+    labeled("Description", textInput("description", income.description)),
+  );
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.textContent = "Save income";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.textContent = "Delete income";
+  row.append(save, remove);
+  row.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void mutate(`/incomes/${income.id}`, { method: "PATCH", body: incomeBody(new FormData(row)) }, view);
+  });
+  remove.addEventListener("click", () => {
+    void mutate(`/incomes/${income.id}`, { method: "DELETE" }, view);
+  });
+  item.append(row);
+  return item;
+}
+
 function categoryItem(category: ExpenseCategory, view: LedgerView): HTMLLIElement {
   const item = document.createElement("li");
   const row = document.createElement("form");
@@ -399,6 +453,22 @@ function dateInput(value: string): HTMLInputElement {
   input.required = true;
   input.value = value;
   return input;
+}
+
+function fillDefaultDate(form: HTMLFormElement, timezone: string): void {
+  const dateInput = form.querySelector<HTMLInputElement>('input[name="date"]');
+  if (dateInput && !dateInput.value) {
+    dateInput.value = todayStamp(timezone);
+  }
+}
+
+function resetKeepingDate(form: HTMLFormElement, timezone: string): void {
+  const date = String(new FormData(form).get("date") ?? todayStamp(timezone));
+  form.reset();
+  const dateInput = form.querySelector<HTMLInputElement>('input[name="date"]');
+  if (dateInput) {
+    dateInput.value = date;
+  }
 }
 
 function formatMonth(month: Month): string {

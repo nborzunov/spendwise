@@ -9,6 +9,7 @@ import {
   InvalidNameError,
   UnknownCategoryError,
   UnknownExpenseError,
+  UnknownIncomeError,
   createLedger,
 } from "./index.ts";
 
@@ -18,6 +19,109 @@ const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("domain loads without HTTP, UI, or database I/O", async () => {
   await expect(import("./index.ts")).resolves.toBeTypeOf("object");
+});
+
+test("Income 3000 and Expenses 2000 leave Remainder 1000 in this Month", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+  const income = ledger.addIncome(ada, {
+    amount: 3000,
+    date: "2026-09-04",
+    description: "salary",
+  });
+  ledger.addExpense(ada, {
+    categoryId: groceries.id,
+    amount: 2000,
+    date: "2026-09-04",
+    description: "rent",
+  });
+
+  const snapshot = ledger.snapshot(ada);
+  expect(snapshot.incomes).toEqual([
+    {
+      id: income.id,
+      amount: 3000,
+      date: "2026-09-04",
+      description: "salary",
+    },
+  ]);
+  expect(snapshot.incomes[0]).not.toHaveProperty("categoryId");
+  expect(snapshot.remainder).toBe(1000);
+});
+
+test("the User can edit and delete Income", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const income = ledger.addIncome(ada, {
+    amount: 3000,
+    date: "2026-09-04",
+    description: "salary",
+  });
+
+  const edited = ledger.editIncome(ada, income.id, {
+    amount: 2500,
+    date: "2026-09-05",
+    description: "bonus",
+  });
+  expect(edited).toEqual({
+    id: income.id,
+    amount: 2500,
+    date: "2026-09-05",
+    description: "bonus",
+  });
+  expect(edited).not.toHaveProperty("categoryId");
+  expect(ledger.snapshot(ada).incomes).toEqual([edited]);
+  expect(ledger.snapshot(ada).remainder).toBe(2500);
+
+  ledger.deleteIncome(ada, income.id);
+  expect(ledger.snapshot(ada).incomes).toEqual([]);
+  expect(ledger.snapshot(ada).remainder).toBe(0);
+  expect(() => ledger.deleteIncome(ada, income.id)).toThrow(UnknownIncomeError);
+});
+
+test("this Month lists only Income whose date falls in the User's calendar month", () => {
+  const ledger = createLedger({ now: () => new Date("2026-08-31T22:30:00Z") });
+  const berlin = { id: "berlin", email: "berlin@example.com", timezone: "Europe/Berlin" };
+  ledger.addIncome(berlin, {
+    amount: 800,
+    date: "2026-08-31",
+    description: "august",
+  });
+  const september = ledger.addIncome(berlin, {
+    amount: 900,
+    date: "2026-09-01",
+    description: "september",
+  });
+
+  expect(ledger.snapshot(berlin).month).toEqual({ year: 2026, month: 9 });
+  expect(ledger.snapshot(berlin).incomes).toEqual([
+    {
+      id: september.id,
+      amount: 900,
+      date: "2026-09-01",
+      description: "september",
+    },
+  ]);
+  expect(ledger.snapshot(berlin).remainder).toBe(900);
+});
+
+test("a non-positive Income amount is refused", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  expect(() =>
+    ledger.addIncome(ada, {
+      amount: 0,
+      date: "2026-09-04",
+      description: "zero",
+    }),
+  ).toThrow(InvalidAmountError);
+  expect(() =>
+    ledger.addIncome(ada, {
+      amount: -1,
+      date: "2026-09-04",
+      description: "negative",
+    }),
+  ).toThrow(InvalidAmountError);
+  expect(ledger.snapshot(ada).incomes).toEqual([]);
+  expect(ledger.snapshot(ada).remainder).toBe(0);
 });
 
 test("adding an Expense to a Category records it in this Month", () => {
@@ -42,6 +146,8 @@ test("adding an Expense to a Category records it in this Month", () => {
         description: "market",
       },
     ],
+    incomes: [],
+    remainder: -12.5,
     limits: [{ categoryId: groceries.id, limit: 0, spent: 12.5, overspend: true }],
   });
 });
@@ -220,6 +326,8 @@ test("the User can edit an Expense Category and an Expense, and delete an Expens
       { id: transit.id, name: "Transit", defaultLimit: 0 },
     ],
     expenses: [edited],
+    incomes: [],
+    remainder: -3.2,
     limits: [
       { categoryId: groceries.id, limit: 0, spent: 0, overspend: false },
       { categoryId: transit.id, limit: 0, spent: 3.2, overspend: true },
