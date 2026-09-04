@@ -1,4 +1,4 @@
-import type { User } from "@finance-tracker/domain";
+import type { Expense, ExpenseCategory, LedgerSnapshot, Month, User } from "@finance-tracker/domain";
 import "./style.css";
 
 const form = document.querySelector<HTMLFormElement>("#sign-in");
@@ -6,25 +6,80 @@ const codeField = document.querySelector<HTMLLabelElement>("#code-field");
 const notice = document.querySelector<HTMLParagraphElement>("#status");
 const signedIn = document.querySelector<HTMLParagraphElement>("#session");
 const submit = form?.querySelector("button");
+const ledgerSection = document.querySelector<HTMLElement>("#ledger");
+const thisMonth = document.querySelector<HTMLHeadingElement>("#this-month");
+const ledgerStatus = document.querySelector<HTMLParagraphElement>("#ledger-status");
+const expensesList = document.querySelector<HTMLUListElement>("#expenses");
+const categoriesList = document.querySelector<HTMLUListElement>("#categories");
+const addExpenseForm = document.querySelector<HTMLFormElement>("#add-expense");
+const addCategoryForm = document.querySelector<HTMLFormElement>("#add-category");
 
-if (form && codeField && notice && signedIn && submit) {
-  void restoreSession(form, signedIn);
+if (
+  form &&
+  codeField &&
+  notice &&
+  signedIn &&
+  submit &&
+  ledgerSection &&
+  thisMonth &&
+  ledgerStatus &&
+  expensesList &&
+  categoriesList &&
+  addExpenseForm &&
+  addCategoryForm
+) {
+  const view: LedgerView = {
+    form,
+    signedIn,
+    ledgerSection,
+    thisMonth,
+    ledgerStatus,
+    expensesList,
+    categoriesList,
+    addExpenseForm,
+    timezone: "UTC",
+  };
+  void restoreSession(view);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    void onSubmit(form, codeField, notice, signedIn, submit).catch(() => {
+    void onSubmit(form, codeField, notice, view, submit).catch(() => {
       notice.textContent = "Could not reach the tracker.";
+    });
+  });
+  addCategoryForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void onAddCategory(addCategoryForm, view).catch(() => {
+      view.ledgerStatus.textContent = "Could not reach the tracker.";
+    });
+  });
+  addExpenseForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void onAddExpense(addExpenseForm, view).catch(() => {
+      view.ledgerStatus.textContent = "Could not reach the tracker.";
     });
   });
 }
 
-async function restoreSession(form: HTMLFormElement, signedIn: HTMLParagraphElement): Promise<void> {
+type LedgerView = {
+  form: HTMLFormElement;
+  signedIn: HTMLParagraphElement;
+  ledgerSection: HTMLElement;
+  thisMonth: HTMLHeadingElement;
+  ledgerStatus: HTMLParagraphElement;
+  expensesList: HTMLUListElement;
+  categoriesList: HTMLUListElement;
+  addExpenseForm: HTMLFormElement;
+  timezone: string;
+};
+
+async function restoreSession(view: LedgerView): Promise<void> {
   try {
     const response = await fetch("/me", { credentials: "include" });
     if (!response.ok) {
       return;
     }
     const body = (await response.json()) as { user: User };
-    showSignedIn(form, signedIn, body.user);
+    await showSignedIn(view, body.user);
   } catch {
     return;
   }
@@ -34,7 +89,7 @@ async function onSubmit(
   form: HTMLFormElement,
   codeField: HTMLLabelElement,
   notice: HTMLParagraphElement,
-  signedIn: HTMLParagraphElement,
+  view: LedgerView,
   submit: HTMLButtonElement,
 ): Promise<void> {
   const data = new FormData(form);
@@ -76,12 +131,220 @@ async function onSubmit(
     return;
   }
   const body = (await response.json()) as { user: User };
-  showSignedIn(form, signedIn, body.user);
+  await showSignedIn(view, body.user);
 }
 
-function showSignedIn(form: HTMLFormElement, signedIn: HTMLParagraphElement, user: User): void {
-  form.hidden = true;
-  form.setAttribute("aria-hidden", "true");
-  signedIn.hidden = false;
-  signedIn.textContent = `Signed in as ${user.email}`;
+async function showSignedIn(view: LedgerView, user: User): Promise<void> {
+  view.form.hidden = true;
+  view.form.setAttribute("aria-hidden", "true");
+  view.signedIn.hidden = false;
+  view.signedIn.textContent = `Signed in as ${user.email}`;
+  view.ledgerSection.hidden = false;
+  view.timezone = user.timezone;
+  const dateInput = view.addExpenseForm.querySelector<HTMLInputElement>('input[name="date"]');
+  if (dateInput && !dateInput.value) {
+    dateInput.value = todayStamp(user.timezone);
+  }
+  await refreshLedger(view);
+}
+
+async function onAddCategory(form: HTMLFormElement, view: LedgerView): Promise<void> {
+  const name = String(new FormData(form).get("name") ?? "");
+  if (await mutate("/expense-categories", { method: "POST", body: { name } }, view)) {
+    form.reset();
+  }
+}
+
+async function onAddExpense(form: HTMLFormElement, view: LedgerView): Promise<void> {
+  if (await mutate("/expenses", { method: "POST", body: expenseBody(new FormData(form)) }, view)) {
+    const date = String(new FormData(form).get("date") ?? todayStamp(view.timezone));
+    form.reset();
+    const dateInput = form.querySelector<HTMLInputElement>('input[name="date"]');
+    if (dateInput) {
+      dateInput.value = date;
+    }
+  }
+}
+
+function expenseBody(data: FormData): Record<string, unknown> {
+  return {
+    categoryId: String(data.get("categoryId") ?? ""),
+    amount: Number(data.get("amount")),
+    date: String(data.get("date") ?? ""),
+    description: String(data.get("description") ?? ""),
+  };
+}
+
+async function refreshLedger(view: LedgerView): Promise<void> {
+  const response = await fetch("/ledger", { credentials: "include" });
+  if (!response.ok) {
+    view.ledgerStatus.textContent = "Could not load this Month.";
+    return;
+  }
+  renderLedger(view, (await response.json()) as LedgerSnapshot);
+}
+
+async function mutate(
+  url: string,
+  request: { method: string; body?: Record<string, unknown> },
+  view: LedgerView,
+): Promise<boolean> {
+  view.ledgerStatus.textContent = "";
+  const response = await fetch(url, {
+    method: request.method,
+    credentials: "include",
+    headers: request.body ? { "content-type": "application/json" } : undefined,
+    body: request.body ? JSON.stringify(request.body) : undefined,
+  });
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => ({}))) as { error?: string };
+    view.ledgerStatus.textContent = payload.error ?? "Could not save.";
+    return false;
+  }
+  renderLedger(view, (await response.json()) as LedgerSnapshot);
+  return true;
+}
+
+function renderLedger(view: LedgerView, snapshot: LedgerSnapshot): void {
+  view.thisMonth.textContent = `This Month — ${formatMonth(snapshot.month)}`;
+  view.expensesList.replaceChildren(
+    ...snapshot.expenses.map((expense) => expenseItem(expense, snapshot.categories, view)),
+  );
+  view.categoriesList.replaceChildren(
+    ...snapshot.categories.map((category) => categoryItem(category, view)),
+  );
+  const select = view.addExpenseForm.querySelector("select");
+  if (select) {
+    const previous = select.value;
+    select.replaceChildren(
+      ...snapshot.categories.map((category) => {
+        const option = document.createElement("option");
+        option.value = category.id;
+        option.textContent = category.name;
+        return option;
+      }),
+    );
+    if (Array.from(select.options).some((option) => option.value === previous)) {
+      select.value = previous;
+    }
+  }
+}
+
+function expenseItem(
+  expense: Expense,
+  categories: ExpenseCategory[],
+  view: LedgerView,
+): HTMLLIElement {
+  const item = document.createElement("li");
+  const row = document.createElement("form");
+  row.append(
+    labeled("Category", categorySelect(expense.categoryId, categories)),
+    labeled("Amount", numberInput("amount", expense.amount)),
+    labeled("Date", dateInput(expense.date)),
+    labeled("Description", textInput("description", expense.description)),
+  );
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.textContent = "Save expense";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.textContent = "Delete expense";
+  row.append(save, remove);
+  row.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void mutate(
+      `/expenses/${expense.id}`,
+      { method: "PATCH", body: expenseBody(new FormData(row)) },
+      view,
+    );
+  });
+  remove.addEventListener("click", () => {
+    void mutate(`/expenses/${expense.id}`, { method: "DELETE" }, view);
+  });
+  item.append(row);
+  return item;
+}
+
+function categoryItem(category: ExpenseCategory, view: LedgerView): HTMLLIElement {
+  const item = document.createElement("li");
+  const row = document.createElement("form");
+  row.append(labeled("Name", textInput("name", category.name)));
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.textContent = "Save category";
+  row.append(save);
+  row.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void mutate(
+      `/expense-categories/${category.id}`,
+      { method: "PATCH", body: { name: String(new FormData(row).get("name") ?? "") } },
+      view,
+    );
+  });
+  item.append(row);
+  return item;
+}
+
+function categorySelect(selected: string, categories: ExpenseCategory[]): HTMLSelectElement {
+  const select = document.createElement("select");
+  select.name = "categoryId";
+  select.required = true;
+  for (const category of categories) {
+    const option = document.createElement("option");
+    option.value = category.id;
+    option.textContent = category.name;
+    option.selected = category.id === selected;
+    select.append(option);
+  }
+  return select;
+}
+
+function labeled(text: string, control: HTMLElement): HTMLLabelElement {
+  const label = document.createElement("label");
+  label.append(text, control);
+  return label;
+}
+
+function textInput(name: string, value: string): HTMLInputElement {
+  const input = document.createElement("input");
+  input.type = "text";
+  input.name = name;
+  input.value = value;
+  return input;
+}
+
+function numberInput(name: string, value: number): HTMLInputElement {
+  const input = document.createElement("input");
+  input.type = "number";
+  input.name = name;
+  input.step = "0.01";
+  input.required = true;
+  input.value = String(value);
+  return input;
+}
+
+function dateInput(value: string): HTMLInputElement {
+  const input = document.createElement("input");
+  input.type = "date";
+  input.name = "date";
+  input.required = true;
+  input.value = value;
+  return input;
+}
+
+function formatMonth(month: Month): string {
+  return new Date(Date.UTC(month.year, month.month - 1, 1)).toLocaleString("en-US", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function todayStamp(timezone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }

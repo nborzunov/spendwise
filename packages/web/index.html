@@ -21,7 +21,41 @@
         <button type="submit">Send code</button>
         <p id="status" role="status"></p>
       </form>
-      <p id="session" hidden></p>
+      <section id="ledger" hidden>
+        <p id="session"></p>
+        <h2 id="this-month">This Month</h2>
+        <p id="ledger-status" role="status"></p>
+        <ul id="expenses" aria-label="Expenses this month"></ul>
+        <form id="add-expense">
+          <h3>Add Expense</h3>
+          <label>
+            Category
+            <select name="categoryId" required></select>
+          </label>
+          <label>
+            Amount
+            <input type="number" name="amount" step="0.01" required />
+          </label>
+          <label>
+            Date
+            <input type="date" name="date" required />
+          </label>
+          <label>
+            Description
+            <input type="text" name="description" />
+          </label>
+          <button type="submit">Add Expense</button>
+        </form>
+        <h2>Expense Categories</h2>
+        <ul id="categories" aria-label="Expense Categories"></ul>
+        <form id="add-category">
+          <label>
+            Name
+            <input type="text" name="name" required />
+          </label>
+          <button type="submit">Add Category</button>
+        </form>
+      </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

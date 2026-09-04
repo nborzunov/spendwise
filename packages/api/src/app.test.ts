@@ -147,6 +147,144 @@ test("signup can take the User timezone from the client", async () => {
   );
 });
 
+test("a signed-in User can create an Expense Category, add an Expense, and see it in this Month", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  expect((await app.request("/ledger")).status).toBe(401);
+
+  const created = await app.request("/expense-categories", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ name: "Groceries" }),
+  });
+  expect(created.status).toBe(200);
+  const category = ((await created.json()) as { categories: { id: string; name: string }[] })
+    .categories[0];
+  expect(category).toEqual({ id: expect.any(String), name: "Groceries" });
+
+  const added = await app.request("/expenses", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: category.id,
+      amount: 12.5,
+      date: "2026-09-04",
+      description: "market",
+    }),
+  });
+  expect(added.status).toBe(200);
+  const ledger = (await added.json()) as {
+    month: { year: number; month: number };
+    expenses: { amount: number; description: string; categoryId: string }[];
+  };
+  expect(ledger.month).toEqual({ year: 2026, month: 9 });
+  expect(ledger.expenses).toEqual([
+    {
+      id: expect.any(String),
+      categoryId: category.id,
+      amount: 12.5,
+      date: "2026-09-04",
+      description: "market",
+    },
+  ]);
+
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(listed.status).toBe(200);
+  expect(await listed.json()).toEqual(ledger);
+});
+
+test("a signed-in User can edit Categories and Expenses and delete an Expense", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const groceries = await createCategory(app, cookie, "Groceries");
+  const transit = await createCategory(app, cookie, "Transit");
+  const created = await app.request("/expenses", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: groceries,
+      amount: 12.5,
+      date: "2026-09-04",
+      description: "market",
+    }),
+  });
+  const expenseId = ((await created.json()) as { expenses: { id: string }[] }).expenses[0].id;
+
+  const renamed = await app.request(`/expense-categories/${groceries}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ name: "Food" }),
+  });
+  expect(renamed.status).toBe(200);
+  expect(((await renamed.json()) as { categories: { name: string }[] }).categories.map((c) => c.name)).toEqual(
+    ["Food", "Transit"],
+  );
+
+  const edited = await app.request(`/expenses/${expenseId}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: transit,
+      amount: 3.2,
+      date: "2026-09-05",
+      description: "tram",
+    }),
+  });
+  expect(edited.status).toBe(200);
+  expect(((await edited.json()) as { expenses: { description: string; amount: number }[] }).expenses).toEqual([
+    expect.objectContaining({ description: "tram", amount: 3.2, categoryId: transit }),
+  ]);
+
+  const deleted = await app.request(`/expenses/${expenseId}`, {
+    method: "DELETE",
+    headers: { cookie },
+  });
+  expect(deleted.status).toBe(200);
+  expect(((await deleted.json()) as { expenses: unknown[] }).expenses).toEqual([]);
+});
+
+test("a zero-amount Expense is refused and does not appear in this Month", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const groceries = await createCategory(app, cookie, "Groceries");
+  const refused = await app.request("/expenses", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: groceries,
+      amount: 0,
+      date: "2026-09-04",
+      description: "zero",
+    }),
+  });
+  expect(refused.status).toBe(400);
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(((await listed.json()) as { expenses: unknown[] }).expenses).toEqual([]);
+});
+
+async function signedInApp(email: string, now: string) {
+  const mailer = recordingMailer();
+  const app = createApp({ mailer, now: () => new Date(now) });
+  const { code } = await requestCode(app, mailer, email);
+  const verify = await app.request("/auth/email/verify", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, code, timezone: "UTC" }),
+  });
+  return { app, cookie: sessionCookie(verify) };
+}
+
+async function createCategory(
+  app: ReturnType<typeof createApp>,
+  cookie: string,
+  name: string,
+): Promise<string> {
+  const response = await app.request("/expense-categories", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ name }),
+  });
+  const body = (await response.json()) as { categories: { id: string; name: string }[] };
+  return body.categories.find((category) => category.name === name)?.id ?? "";
+}
+
 async function requestCode(
   app: ReturnType<typeof createApp>,
   mailer: ReturnType<typeof recordingMailer>,
