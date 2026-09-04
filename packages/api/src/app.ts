@@ -1,6 +1,16 @@
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { cors } from "hono/cors";
 import { getCookie, setCookie } from "hono/cookie";
+import {
+  createLedger,
+  DuplicateCategoryError,
+  InvalidAmountError,
+  InvalidNameError,
+  UnknownCategoryError,
+  UnknownExpenseError,
+} from "@finance-tracker/domain";
+import type { User } from "@finance-tracker/domain";
 import {
   createAuth,
   InvalidCodeError,
@@ -27,6 +37,7 @@ export function createApp(options: AppOptions = {}): Hono {
     now: options.now,
     sessionSecret: options.sessionSecret ?? DEV_SESSION_SECRET,
   });
+  const ledger = createLedger({ now: options.now });
   const app = new Hono();
 
   if (options.corsOrigin) {
@@ -83,15 +94,104 @@ export function createApp(options: AppOptions = {}): Hono {
   });
 
   app.get("/me", (context) => {
-    const token = getCookie(context, SESSION_COOKIE);
-    const user = token ? auth.userForSession(token) : undefined;
+    const user = sessionUser(context);
     if (!user) {
       return context.json({ error: "signed out" }, 401);
     }
     return context.json({ user });
   });
 
+  app.get("/ledger", (context) => {
+    const user = sessionUser(context);
+    if (!user) {
+      return context.json({ error: "signed out" }, 401);
+    }
+    return context.json(ledger.snapshot(user));
+  });
+
+  app.post("/expense-categories", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.createExpenseCategory(user, { name: stringField(body, "name") });
+    }),
+  );
+
+  app.patch("/expense-categories/:id", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.editExpenseCategory(user, context.req.param("id"), {
+        name: stringField(body, "name"),
+      });
+    }),
+  );
+
+  app.post("/expenses", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.addExpense(user, expenseFields(body));
+    }),
+  );
+
+  app.patch("/expenses/:id", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.editExpense(user, context.req.param("id"), expenseFields(body));
+    }),
+  );
+
+  app.delete("/expenses/:id", (context) =>
+    mutateLedger(context, (user) => {
+      ledger.deleteExpense(user, context.req.param("id"));
+    }),
+  );
+
+  async function mutateLedger(context: Context, run: (user: User, body: Record<string, unknown>) => void) {
+    const user = sessionUser(context);
+    if (!user) {
+      return context.json({ error: "signed out" }, 401);
+    }
+    const body = await readBody(context);
+    try {
+      run(user, body);
+    } catch (error) {
+      return ledgerFailure(context, error);
+    }
+    return context.json(ledger.snapshot(user));
+  }
+
+  function sessionUser(context: Parameters<typeof getCookie>[0]): User | undefined {
+    const token = getCookie(context, SESSION_COOKIE);
+    return token ? auth.userForSession(token) : undefined;
+  }
+
   return app;
+}
+
+function expenseFields(body: Record<string, unknown>): {
+  categoryId: string;
+  amount: number;
+  date: string;
+  description: string;
+} {
+  return {
+    categoryId: stringField(body, "categoryId"),
+    amount: numberField(body, "amount"),
+    date: stringField(body, "date"),
+    description: stringField(body, "description"),
+  };
+}
+
+function ledgerFailure(
+  context: { json: (body: { error: string }, status: 400 | 404) => Response },
+  error: unknown,
+) {
+  if (
+    error instanceof InvalidAmountError ||
+    error instanceof InvalidNameError ||
+    error instanceof DuplicateCategoryError
+  ) {
+    return context.json({ error: error.message }, 400);
+  }
+  if (error instanceof UnknownCategoryError || error instanceof UnknownExpenseError) {
+    return context.json({ error: error.message }, 404);
+  }
+  throw error;
 }
 
 function authFailure(context: { json: (body: { error: string }, status: 400 | 401) => Response }, error: unknown) {
@@ -115,4 +215,9 @@ async function readBody(context: { req: { json: () => Promise<unknown> } }): Pro
 function stringField(body: Record<string, unknown>, key: string): string {
   const value = body[key];
   return typeof value === "string" ? value : "";
+}
+
+function numberField(body: Record<string, unknown>, key: string): number {
+  const value = body[key];
+  return typeof value === "number" ? value : Number.NaN;
 }

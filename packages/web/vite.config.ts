@@ -6,6 +6,9 @@ const apiProxy = {
   "/auth": apiOrigin,
   "/me": apiOrigin,
   "/health": apiOrigin,
+  "/ledger": apiOrigin,
+  "/expense-categories": apiOrigin,
+  "/expenses": apiOrigin,
 };
 
 export default defineConfig({
