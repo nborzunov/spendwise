@@ -70,6 +70,36 @@ test("an invalid code does not sign them in", async () => {
   expect((await app.request("/me")).status).toBe(401);
 });
 
+test("a fifth wrong guess burns the code", async () => {
+  const mailer = recordingMailer();
+  const app = createApp({ mailer });
+  const { code } = await requestCode(app, mailer, "ada@example.com");
+  for (let i = 0; i < 5; i += 1) {
+    const wrong = await app.request("/auth/email/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "ada@example.com", code: "nope" }),
+    });
+    expect(wrong.status).toBe(401);
+  }
+  const late = await app.request("/auth/email/verify", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "ada@example.com", code }),
+  });
+  expect(late.status).toBe(401);
+  expect(sessionCookie(late)).toBe("");
+});
+
+test("a second request within a minute does not send another code", async () => {
+  const mailer = recordingMailer();
+  const app = createApp({ mailer });
+  await requestCode(app, mailer, "ada@example.com");
+  const second = await requestCode(app, mailer, "ada@example.com");
+  expect(second.response.status).toBe(200);
+  expect(mailer.sent).toHaveLength(1);
+});
+
 test("an expired code does not sign them in", async () => {
   const mailer = recordingMailer();
   let now = new Date("2026-09-04T10:00:00Z");

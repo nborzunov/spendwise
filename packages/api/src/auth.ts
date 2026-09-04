@@ -3,6 +3,8 @@ import type { User } from "@finance-tracker/domain";
 import type { Mailer } from "./mailer";
 
 const CODE_LIFETIME_MS = 10 * 60 * 1000;
+const MIN_RESEND_MS = 60 * 1000;
+const MAX_VERIFY_ATTEMPTS = 5;
 export const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 const DEFAULT_TIMEZONE = "UTC";
 
@@ -18,16 +20,22 @@ export function createAuth(options: {
   sessionSecret: string;
 }): Auth {
   const now = options.now ?? (() => new Date());
-  const codes = new Map<string, { hash: Buffer; expiresAt: number }>();
+  const codes = new Map<string, { hash: Buffer; expiresAt: number; sentAt: number; attempts: number }>();
   const usersByEmail = new Map<string, User>();
 
   return {
     async requestCode(email) {
       const normalized = normalizeEmail(email);
+      const pending = codes.get(normalized);
+      if (pending && now().getTime() - pending.sentAt < MIN_RESEND_MS) {
+        return;
+      }
       const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
       codes.set(normalized, {
         hash: hashCode(normalized, code),
         expiresAt: now().getTime() + CODE_LIFETIME_MS,
+        sentAt: now().getTime(),
+        attempts: 0,
       });
       await options.mailer.sendSignInCode({ to: normalized, code });
     },
@@ -35,7 +43,14 @@ export function createAuth(options: {
     verifyCode(email, code, timezone = DEFAULT_TIMEZONE) {
       const normalized = normalizeEmail(email);
       const pending = codes.get(normalized);
-      if (!pending || pending.expiresAt <= now().getTime() || !codeMatches(pending.hash, normalized, code)) {
+      if (!pending || pending.expiresAt <= now().getTime()) {
+        throw new InvalidCodeError();
+      }
+      if (!codeMatches(pending.hash, normalized, code)) {
+        pending.attempts += 1;
+        if (pending.attempts >= MAX_VERIFY_ATTEMPTS) {
+          codes.delete(normalized);
+        }
         throw new InvalidCodeError();
       }
       codes.delete(normalized);
