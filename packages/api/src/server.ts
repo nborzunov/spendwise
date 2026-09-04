@@ -1,8 +1,9 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app";
-import { mailerFromEnv } from "./mailer";
+import { mailerFromEnv, memoryMailer } from "./mailer";
 
 const port = Number(process.env.PORT ?? 3000);
+const e2eInbox = process.env.E2E_MAILER === "1" && process.env.NODE_ENV !== "production";
 
 if (process.env.NODE_ENV === "production") {
   if (!process.env.RESEND_API_KEY || !process.env.MAIL_FROM) {
@@ -13,9 +14,12 @@ if (process.env.NODE_ENV === "production") {
   }
 }
 
+const testInbox = e2eInbox ? memoryMailer() : undefined;
+
 serve({
   fetch: createApp({
-    mailer: mailerFromEnv(),
+    mailer: testInbox ?? mailerFromEnv(),
+    testInbox,
     corsOrigin: process.env.APP_ORIGIN,
     secureCookie: process.env.NODE_ENV === "production",
     sessionSecret: process.env.SESSION_SECRET,

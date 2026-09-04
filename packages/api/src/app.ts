@@ -7,7 +7,7 @@ import {
   InvalidEmailError,
   SESSION_MAX_AGE_SECONDS,
 } from "./auth";
-import type { Mailer } from "./mailer";
+import type { Mailer, MemoryMailer } from "./mailer";
 
 const SESSION_COOKIE = "session";
 const DEV_SESSION_SECRET = "dev-insecure-session-secret";
@@ -18,6 +18,7 @@ export type AppOptions = {
   secureCookie?: boolean;
   corsOrigin?: string;
   sessionSecret?: string;
+  testInbox?: MemoryMailer;
 };
 
 export function createApp(options: AppOptions = {}): Hono {
@@ -39,6 +40,17 @@ export function createApp(options: AppOptions = {}): Hono {
   }
 
   app.get("/health", (context) => context.json({ ok: true }));
+
+  if (options.testInbox) {
+    app.get("/__test__/inbox", (context) => {
+      const email = context.req.query("email") ?? "";
+      const code = options.testInbox?.lastCode(email);
+      if (!code) {
+        return context.json({ error: "empty" }, 404);
+      }
+      return context.json({ code });
+    });
+  }
 
   app.post("/auth/email/request", async (context) => {
     try {

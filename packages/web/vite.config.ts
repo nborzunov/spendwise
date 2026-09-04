@@ -1,13 +1,19 @@
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+const apiOrigin = process.env.API_ORIGIN ?? "http://127.0.0.1:3000";
+const apiProxy = {
+  "/auth": apiOrigin,
+  "/me": apiOrigin,
+  "/health": apiOrigin,
+};
+
 export default defineConfig({
   server: {
-    proxy: {
-      "/auth": "http://127.0.0.1:3000",
-      "/me": "http://127.0.0.1:3000",
-      "/health": "http://127.0.0.1:3000",
-    },
+    proxy: apiProxy,
+  },
+  preview: {
+    proxy: apiProxy,
   },
   plugins: [
     VitePWA({

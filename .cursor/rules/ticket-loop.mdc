@@ -8,7 +8,7 @@ alwaysApply: true
 Work only the frontier: `ready-for-agent`, no open blockers. Claim with `gh issue edit <n> --add-assignee @me`.
 
 1. `/implement` the issue. Use `/tdd` at seams the user confirmed. No tests on unconfirmed seams.
-2. Run tests locally; typecheck; full suite before the PR.
+2. Run tests locally; typecheck; Playwright e2e for the issue's essential user-visible flow; full suite before the PR.
 3. `/code-review` against that issue (standards + spec).
 4. Branch, commit, PR with `Fixes #<n>`. Do not merge.
 5. Request Copilot review on the PR. Run `/review-bugbot` on the branch. Fix real bot findings.

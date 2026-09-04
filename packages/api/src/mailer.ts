@@ -2,6 +2,22 @@ export type Mailer = {
   sendSignInCode(message: { to: string; code: string }): Promise<void>;
 };
 
+export type MemoryMailer = Mailer & {
+  lastCode(email: string): string | undefined;
+};
+
+export function memoryMailer(): MemoryMailer {
+  const inbox = new Map<string, string>();
+  return {
+    async sendSignInCode({ to, code }) {
+      inbox.set(to, code);
+    },
+    lastCode(email) {
+      return inbox.get(email.trim().toLowerCase());
+    },
+  };
+}
+
 export function resendMailer(config: { apiKey: string; from: string }): Mailer {
   return {
     async sendSignInCode({ to, code }) {
