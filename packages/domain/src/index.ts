@@ -7,6 +7,7 @@ export type User = {
 export type ExpenseCategory = {
   id: string;
   name: string;
+  defaultLimit: number;
 };
 
 export type Expense = {
@@ -22,15 +23,28 @@ export type Month = {
   month: number;
 };
 
+export type MonthLimit = {
+  categoryId: string;
+  limit: number;
+  spent: number;
+  overspend: boolean;
+};
+
 export type LedgerSnapshot = {
   month: Month;
   categories: ExpenseCategory[];
   expenses: Expense[];
+  limits: MonthLimit[];
+};
+
+export type CategoryInput = {
+  name: string;
+  defaultLimit?: number;
 };
 
 export type Ledger = {
-  createExpenseCategory(user: User, input: { name: string }): ExpenseCategory;
-  editExpenseCategory(user: User, id: string, input: { name: string }): ExpenseCategory;
+  createExpenseCategory(user: User, input: CategoryInput): ExpenseCategory;
+  editExpenseCategory(user: User, id: string, input: CategoryInput): ExpenseCategory;
   addExpense(
     user: User,
     input: { categoryId: string; amount: number; date: string; description: string },
@@ -41,6 +55,7 @@ export type Ledger = {
     input: { categoryId: string; amount: number; date: string; description: string },
   ): Expense;
   deleteExpense(user: User, id: string): void;
+  setMonthLimit(user: User, categoryId: string, limit: number): void;
   snapshot(user: User): LedgerSnapshot;
 };
 
@@ -65,6 +80,13 @@ export class InvalidAmountError extends Error {
   }
 }
 
+export class InvalidLimitError extends Error {
+  constructor() {
+    super("limit must not be negative");
+    this.name = "InvalidLimitError";
+  }
+}
+
 export class InvalidNameError extends Error {
   constructor() {
     super("category name is required");
@@ -83,14 +105,13 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
   const now = options.now ?? (() => new Date());
   const categoriesByUser = new Map<string, ExpenseCategory[]>();
   const expensesByUser = new Map<string, Expense[]>();
+  const limitsByUser = new Map<string, Map<string, Map<string, number>>>();
   let nextId = 1;
 
   return {
     createExpenseCategory(user, input) {
-      const name = requireName(input.name);
       const owned = categoriesByUser.get(user.id) ?? [];
-      requireUniqueName(owned, name);
-      const category = { id: String(nextId++), name };
+      const category = { id: String(nextId++), ...requireCategoryFields(owned, input) };
       categoriesByUser.set(user.id, [...owned, category]);
       return category;
     },
@@ -101,9 +122,13 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       if (index < 0) {
         throw new UnknownCategoryError();
       }
-      const name = requireName(input.name);
-      requireUniqueName(owned.filter((category) => category.id !== id), name);
-      const updated = { ...owned[index], name };
+      const updated = {
+        id,
+        ...requireCategoryFields(owned.filter((category) => category.id !== id), {
+          name: input.name,
+          defaultLimit: input.defaultLimit ?? owned[index].defaultLimit,
+        }),
+      };
       const next = owned.slice();
       next.splice(index, 1, updated);
       categoriesByUser.set(user.id, next);
@@ -140,17 +165,67 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       expensesByUser.set(user.id, next);
     },
 
+    setMonthLimit(user, categoryId, limit) {
+      requireCategory(categoriesByUser, user.id, categoryId);
+      const month = monthInTimezone(now(), user.timezone);
+      const categories = categoriesByUser.get(user.id) ?? [];
+      ensureMonthLimits(limitsByUser, user.id, month, categories);
+      monthLimits(limitsByUser, user.id, month).set(categoryId, requireLimit(limit));
+    },
+
     snapshot(user) {
       const month = monthInTimezone(now(), user.timezone);
+      const categories = categoriesByUser.get(user.id) ?? [];
+      const expenses = (expensesByUser.get(user.id) ?? []).filter((expense) =>
+        inMonth(expense.date, month),
+      );
       return {
         month,
-        categories: categoriesByUser.get(user.id) ?? [],
-        expenses: (expensesByUser.get(user.id) ?? []).filter((expense) =>
-          inMonth(expense.date, month),
-        ),
+        categories,
+        expenses,
+        limits: ensureMonthLimits(limitsByUser, user.id, month, categories).map((entry) => {
+          const spent = expenses
+            .filter((expense) => expense.categoryId === entry.categoryId)
+            .reduce((sum, expense) => sum + expense.amount, 0);
+          return { ...entry, spent, overspend: spent > entry.limit };
+        }),
       };
     },
   };
+}
+
+function monthKey(month: Month): string {
+  return `${month.year}-${String(month.month).padStart(2, "0")}`;
+}
+
+function monthLimits(
+  limitsByUser: Map<string, Map<string, Map<string, number>>>,
+  userId: string,
+  month: Month,
+): Map<string, number> {
+  const byUser = limitsByUser.get(userId) ?? new Map<string, Map<string, number>>();
+  const byMonth = byUser.get(monthKey(month)) ?? new Map<string, number>();
+  byUser.set(monthKey(month), byMonth);
+  limitsByUser.set(userId, byUser);
+  return byMonth;
+}
+
+function ensureMonthLimits(
+  limitsByUser: Map<string, Map<string, Map<string, number>>>,
+  userId: string,
+  month: Month,
+  categories: ExpenseCategory[],
+): Pick<MonthLimit, "categoryId" | "limit">[] {
+  const byMonth = monthLimits(limitsByUser, userId, month);
+  for (const category of categories) {
+    if (!byMonth.has(category.id)) {
+      byMonth.set(category.id, category.defaultLimit);
+    }
+  }
+  return categories.map((category) => ({
+    categoryId: category.id,
+    limit: byMonth.get(category.id) ?? category.defaultLimit,
+  }));
 }
 
 function makeExpense(
@@ -180,6 +255,22 @@ function requireCategory(
   if (!(categoriesByUser.get(userId) ?? []).some((category) => category.id === categoryId)) {
     throw new UnknownCategoryError();
   }
+}
+
+function requireCategoryFields(
+  siblings: ExpenseCategory[],
+  input: CategoryInput,
+): { name: string; defaultLimit: number } {
+  const name = requireName(input.name);
+  requireUniqueName(siblings, name);
+  return { name, defaultLimit: requireLimit(input.defaultLimit ?? 0) };
+}
+
+function requireLimit(value: number): number {
+  if (!(value >= 0) || !Number.isFinite(value)) {
+    throw new InvalidLimitError();
+  }
+  return value;
 }
 
 function requireName(value: string): string {

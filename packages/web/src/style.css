@@ -86,3 +86,7 @@ ul {
   display: grid;
   gap: 0.9rem;
 }
+
+#limits p {
+  margin: 0;
+}

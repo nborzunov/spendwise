@@ -159,7 +159,7 @@ test("a signed-in User can create an Expense Category, add an Expense, and see i
   expect(created.status).toBe(200);
   const category = ((await created.json()) as { categories: { id: string; name: string }[] })
     .categories[0];
-  expect(category).toEqual({ id: expect.any(String), name: "Groceries" });
+  expect(category).toEqual({ id: expect.any(String), name: "Groceries", defaultLimit: 0 });
 
   const added = await app.request("/expenses", {
     method: "POST",
@@ -190,6 +190,58 @@ test("a signed-in User can create an Expense Category, add an Expense, and see i
   const listed = await app.request("/ledger", { headers: { cookie } });
   expect(listed.status).toBe(200);
   expect(await listed.json()).toEqual(ledger);
+});
+
+test("a signed-in User can set a default Limit, override this Month's Limit, and see overspend", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const created = await app.request("/expense-categories", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ name: "Groceries", defaultLimit: 400 }),
+  });
+  expect(created.status).toBe(200);
+  const category = ((await created.json()) as { categories: { id: string; defaultLimit: number }[] })
+    .categories[0];
+  expect(category.defaultLimit).toBe(400);
+
+  const spent = await app.request("/expenses", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: category.id,
+      amount: 450,
+      date: "2026-09-04",
+      description: "market",
+    }),
+  });
+  expect(((await spent.json()) as { limits: { overspend: boolean; spent: number; limit: number }[] }).limits).toEqual(
+    [{ categoryId: category.id, limit: 400, spent: 450, overspend: true }],
+  );
+
+  const overridden = await app.request(`/month-limits/${category.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ limit: 500 }),
+  });
+  const body = (await overridden.json()) as {
+    categories: { defaultLimit: number }[];
+    limits: { limit: number; overspend: boolean }[];
+  };
+  expect(overridden.status).toBe(200);
+  expect(body.categories[0]?.defaultLimit).toBe(400);
+  expect(body.limits).toEqual([{ categoryId: category.id, limit: 500, spent: 450, overspend: false }]);
+});
+
+test("a negative Limit is refused", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const refused = await app.request("/expense-categories", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ name: "Groceries", defaultLimit: -1 }),
+  });
+  expect(refused.status).toBe(400);
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(((await listed.json()) as { categories: unknown[] }).categories).toEqual([]);
 });
 
 test("a signed-in User can edit Categories and Expenses and delete an Expense", async () => {

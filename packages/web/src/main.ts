@@ -1,4 +1,11 @@
-import type { Expense, ExpenseCategory, LedgerSnapshot, Month, User } from "@finance-tracker/domain";
+import type {
+  Expense,
+  ExpenseCategory,
+  LedgerSnapshot,
+  Month,
+  MonthLimit,
+  User,
+} from "@finance-tracker/domain";
 import "./style.css";
 
 const form = document.querySelector<HTMLFormElement>("#sign-in");
@@ -10,6 +17,7 @@ const ledgerSection = document.querySelector<HTMLElement>("#ledger");
 const thisMonth = document.querySelector<HTMLHeadingElement>("#this-month");
 const ledgerStatus = document.querySelector<HTMLParagraphElement>("#ledger-status");
 const expensesList = document.querySelector<HTMLUListElement>("#expenses");
+const limitsList = document.querySelector<HTMLUListElement>("#limits");
 const categoriesList = document.querySelector<HTMLUListElement>("#categories");
 const addExpenseForm = document.querySelector<HTMLFormElement>("#add-expense");
 const addCategoryForm = document.querySelector<HTMLFormElement>("#add-category");
@@ -24,6 +32,7 @@ if (
   thisMonth &&
   ledgerStatus &&
   expensesList &&
+  limitsList &&
   categoriesList &&
   addExpenseForm &&
   addCategoryForm
@@ -35,6 +44,7 @@ if (
     thisMonth,
     ledgerStatus,
     expensesList,
+    limitsList,
     categoriesList,
     addExpenseForm,
     timezone: "UTC",
@@ -67,6 +77,7 @@ type LedgerView = {
   thisMonth: HTMLHeadingElement;
   ledgerStatus: HTMLParagraphElement;
   expensesList: HTMLUListElement;
+  limitsList: HTMLUListElement;
   categoriesList: HTMLUListElement;
   addExpenseForm: HTMLFormElement;
   timezone: string;
@@ -149,8 +160,14 @@ async function showSignedIn(view: LedgerView, user: User): Promise<void> {
 }
 
 async function onAddCategory(form: HTMLFormElement, view: LedgerView): Promise<void> {
-  const name = String(new FormData(form).get("name") ?? "");
-  if (await mutate("/expense-categories", { method: "POST", body: { name } }, view)) {
+  const data = new FormData(form);
+  if (
+    await mutate(
+      "/expense-categories",
+      { method: "POST", body: categoryBody(data) },
+      view,
+    )
+  ) {
     form.reset();
   }
 }
@@ -164,6 +181,13 @@ async function onAddExpense(form: HTMLFormElement, view: LedgerView): Promise<vo
       dateInput.value = date;
     }
   }
+}
+
+function categoryBody(data: FormData): Record<string, unknown> {
+  return {
+    name: String(data.get("name") ?? ""),
+    defaultLimit: Number(data.get("defaultLimit")),
+  };
 }
 
 function expenseBody(data: FormData): Record<string, unknown> {
@@ -207,6 +231,9 @@ async function mutate(
 
 function renderLedger(view: LedgerView, snapshot: LedgerSnapshot): void {
   view.thisMonth.textContent = `This Month — ${formatMonth(snapshot.month)}`;
+  view.limitsList.replaceChildren(
+    ...snapshot.limits.map((entry) => limitItem(entry, snapshot.categories, view)),
+  );
   view.expensesList.replaceChildren(
     ...snapshot.expenses.map((expense) => expenseItem(expense, snapshot.categories, view)),
   );
@@ -228,6 +255,44 @@ function renderLedger(view: LedgerView, snapshot: LedgerSnapshot): void {
       select.value = previous;
     }
   }
+}
+
+function limitItem(entry: MonthLimit, categories: ExpenseCategory[], view: LedgerView): HTMLLIElement {
+  const item = document.createElement("li");
+  const category = categories.find((candidate) => candidate.id === entry.categoryId);
+  const row = document.createElement("form");
+  const name = document.createElement("p");
+  name.textContent = category?.name ?? "Category";
+  row.append(
+    name,
+    labeled("This Month's Limit", numberInput("limit", entry.limit)),
+    spentLine(entry.spent),
+  );
+  if (entry.overspend) {
+    const flag = document.createElement("p");
+    flag.textContent = "overspend";
+    row.append(flag);
+  }
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.textContent = "Save this Month's Limit";
+  row.append(save);
+  row.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void mutate(
+      `/month-limits/${entry.categoryId}`,
+      { method: "PATCH", body: { limit: Number(new FormData(row).get("limit")) } },
+      view,
+    );
+  });
+  item.append(row);
+  return item;
+}
+
+function spentLine(spent: number): HTMLParagraphElement {
+  const line = document.createElement("p");
+  line.textContent = `Spent ${spent}`;
+  return line;
 }
 
 function expenseItem(
@@ -268,16 +333,20 @@ function expenseItem(
 function categoryItem(category: ExpenseCategory, view: LedgerView): HTMLLIElement {
   const item = document.createElement("li");
   const row = document.createElement("form");
-  row.append(labeled("Name", textInput("name", category.name)));
+  row.append(
+    labeled("Name", textInput("name", category.name)),
+    labeled("Default Limit", numberInput("defaultLimit", category.defaultLimit)),
+  );
   const save = document.createElement("button");
   save.type = "submit";
   save.textContent = "Save category";
   row.append(save);
   row.addEventListener("submit", (event) => {
     event.preventDefault();
+    const data = new FormData(row);
     void mutate(
       `/expense-categories/${category.id}`,
-      { method: "PATCH", body: { name: String(new FormData(row).get("name") ?? "") } },
+      { method: "PATCH", body: categoryBody(data) },
       view,
     );
   });

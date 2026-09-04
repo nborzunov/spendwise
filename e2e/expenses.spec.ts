@@ -10,6 +10,7 @@ test("a signed-in User can add an Expense to a Category and see it in this Month
   await expect(page.getByRole("heading", { name: /this month/i })).toBeVisible();
 
   await page.getByRole("textbox", { name: "Name" }).fill("Groceries");
+  await page.getByLabel("Default Limit").fill("400");
   await page.getByRole("button", { name: "Add Category" }).click();
   const categories = page.getByRole("list", { name: "Expense Categories" });
   await expect(categories.getByLabel("Name")).toHaveValue("Groceries");
@@ -40,6 +41,7 @@ test("a zero-amount Expense is refused and does not appear in this Month", async
 }) => {
   await signIn(page, request, "zero@example.com");
   await page.getByRole("textbox", { name: "Name" }).fill("Groceries");
+  await page.getByLabel("Default Limit").fill("400");
   await page.getByRole("button", { name: "Add Category" }).click();
   await expect(page.getByRole("list", { name: "Expense Categories" }).getByLabel("Name")).toHaveValue(
     "Groceries",
