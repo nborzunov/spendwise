@@ -27,6 +27,7 @@
         <p id="ledger-status" role="status"></p>
         <p id="remainder">Remainder 0</p>
         <ul id="limits" aria-label="Limits this month"></ul>
+        <ul id="targets" aria-label="Targets this month"></ul>
         <ul id="incomes" aria-label="Income this month"></ul>
         <form id="add-income" aria-label="Add Income">
           <h3>Add Income</h3>
@@ -43,6 +44,27 @@
             <input type="text" name="description" />
           </label>
           <button type="submit">Add Income</button>
+        </form>
+        <ul id="investments" aria-label="Investments this month"></ul>
+        <form id="add-investment" aria-label="Add Investment">
+          <h3>Add Investment</h3>
+          <label>
+            Category
+            <select name="categoryId" required></select>
+          </label>
+          <label>
+            Amount
+            <input type="number" name="amount" step="0.01" required />
+          </label>
+          <label>
+            Date
+            <input type="date" name="date" required />
+          </label>
+          <label>
+            Description
+            <input type="text" name="description" />
+          </label>
+          <button type="submit">Add Investment</button>
         </form>
         <ul id="expenses" aria-label="Expenses this month"></ul>
         <form id="add-expense" aria-label="Add Expense">
@@ -77,6 +99,19 @@
             <input type="number" name="defaultLimit" step="0.01" required />
           </label>
           <button type="submit">Add Category</button>
+        </form>
+        <h2>Investment Categories</h2>
+        <ul id="investment-categories" aria-label="Investment Categories"></ul>
+        <form id="add-investment-category" aria-label="New Investment Category">
+          <label>
+            Investment category
+            <input type="text" name="name" required />
+          </label>
+          <label>
+            Default Target
+            <input type="number" name="defaultTarget" step="0.01" required />
+          </label>
+          <button type="submit">Save Investment Category</button>
         </form>
       </section>
     </main>

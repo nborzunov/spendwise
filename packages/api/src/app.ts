@@ -8,9 +8,11 @@ import {
   InvalidAmountError,
   InvalidLimitError,
   InvalidNameError,
+  InvalidTargetError,
   UnknownCategoryError,
   UnknownExpenseError,
   UnknownIncomeError,
+  UnknownInvestmentError,
 } from "@finance-tracker/domain";
 import type { User } from "@finance-tracker/domain";
 import {
@@ -123,9 +125,27 @@ export function createApp(options: AppOptions = {}): Hono {
     }),
   );
 
+  app.post("/investment-categories", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.createInvestmentCategory(user, investmentCategoryFields(body));
+    }),
+  );
+
+  app.patch("/investment-categories/:id", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.editInvestmentCategory(user, context.req.param("id"), investmentCategoryFields(body));
+    }),
+  );
+
   app.patch("/month-limits/:categoryId", (context) =>
     mutateLedger(context, (user, body) => {
       ledger.setMonthLimit(user, context.req.param("categoryId"), numberField(body, "limit"));
+    }),
+  );
+
+  app.patch("/month-targets/:categoryId", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.setMonthTarget(user, context.req.param("categoryId"), numberField(body, "target"));
     }),
   );
 
@@ -144,6 +164,24 @@ export function createApp(options: AppOptions = {}): Hono {
   app.delete("/expenses/:id", (context) =>
     mutateLedger(context, (user) => {
       ledger.deleteExpense(user, context.req.param("id"));
+    }),
+  );
+
+  app.post("/investments", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.addInvestment(user, expenseFields(body));
+    }),
+  );
+
+  app.patch("/investments/:id", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.editInvestment(user, context.req.param("id"), expenseFields(body));
+    }),
+  );
+
+  app.delete("/investments/:id", (context) =>
+    mutateLedger(context, (user) => {
+      ledger.deleteInvestment(user, context.req.param("id"));
     }),
   );
 
@@ -194,6 +232,16 @@ function categoryFields(body: Record<string, unknown>): { name: string; defaultL
   };
 }
 
+function investmentCategoryFields(body: Record<string, unknown>): {
+  name: string;
+  defaultTarget?: number;
+} {
+  return {
+    name: stringField(body, "name"),
+    defaultTarget: "defaultTarget" in body ? numberField(body, "defaultTarget") : undefined,
+  };
+}
+
 function expenseFields(body: Record<string, unknown>): {
   categoryId: string;
   amount: number;
@@ -227,12 +275,18 @@ function ledgerFailure(
   if (
     error instanceof InvalidAmountError ||
     error instanceof InvalidLimitError ||
+    error instanceof InvalidTargetError ||
     error instanceof InvalidNameError ||
     error instanceof DuplicateCategoryError
   ) {
     return context.json({ error: error.message }, 400);
   }
-  if (error instanceof UnknownCategoryError || error instanceof UnknownExpenseError || error instanceof UnknownIncomeError) {
+  if (
+    error instanceof UnknownCategoryError ||
+    error instanceof UnknownExpenseError ||
+    error instanceof UnknownIncomeError ||
+    error instanceof UnknownInvestmentError
+  ) {
     return context.json({ error: error.message }, 404);
   }
   throw error;
