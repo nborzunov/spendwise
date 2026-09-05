@@ -18,8 +18,8 @@ test("a signed-in User can add an Expense to a Category and see it in this Month
   await categories.getByRole("button", { name: "Save category" }).click();
   await expect(categories.getByLabel("Name")).toHaveValue("Food");
 
-  await page.getByLabel("Amount").fill("12.5");
-  await page.getByLabel("Description").fill("market");
+  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Amount").fill("12.5");
+  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Description").fill("market");
   await page.getByRole("button", { name: "Add Expense" }).click();
 
   const thisMonth = page.getByRole("list", { name: "Expenses this month" });
@@ -47,8 +47,8 @@ test("a zero-amount Expense is refused and does not appear in this Month", async
     "Groceries",
   );
 
-  await page.getByLabel("Amount").fill("0");
-  await page.getByLabel("Description").fill("ghost");
+  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Amount").fill("0");
+  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Description").fill("ghost");
   await page.getByRole("button", { name: "Add Expense" }).click();
 
   await expect(page.getByRole("status").last()).toContainText("greater than zero");

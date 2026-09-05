@@ -9,6 +9,7 @@ const apiProxy = {
   "/ledger": apiOrigin,
   "/expense-categories": apiOrigin,
   "/expenses": apiOrigin,
+  "/incomes": apiOrigin,
   "/month-limits": apiOrigin,
 };
 

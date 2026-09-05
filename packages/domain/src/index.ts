@@ -18,6 +18,13 @@ export type Expense = {
   description: string;
 };
 
+export type Income = {
+  id: string;
+  amount: number;
+  date: string;
+  description: string;
+};
+
 export type Month = {
   year: number;
   month: number;
@@ -34,6 +41,8 @@ export type LedgerSnapshot = {
   month: Month;
   categories: ExpenseCategory[];
   expenses: Expense[];
+  incomes: Income[];
+  remainder: number;
   limits: MonthLimit[];
 };
 
@@ -55,6 +64,16 @@ export type Ledger = {
     input: { categoryId: string; amount: number; date: string; description: string },
   ): Expense;
   deleteExpense(user: User, id: string): void;
+  addIncome(
+    user: User,
+    input: { amount: number; date: string; description: string },
+  ): Income;
+  editIncome(
+    user: User,
+    id: string,
+    input: { amount: number; date: string; description: string },
+  ): Income;
+  deleteIncome(user: User, id: string): void;
   setMonthLimit(user: User, categoryId: string, limit: number): void;
   snapshot(user: User): LedgerSnapshot;
 };
@@ -70,6 +89,13 @@ export class UnknownExpenseError extends Error {
   constructor() {
     super("unknown expense");
     this.name = "UnknownExpenseError";
+  }
+}
+
+export class UnknownIncomeError extends Error {
+  constructor() {
+    super("unknown income");
+    this.name = "UnknownIncomeError";
   }
 }
 
@@ -105,6 +131,7 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
   const now = options.now ?? (() => new Date());
   const categoriesByUser = new Map<string, ExpenseCategory[]>();
   const expensesByUser = new Map<string, Expense[]>();
+  const incomesByUser = new Map<string, Income[]>();
   const limitsByUser = new Map<string, Map<string, Map<string, number>>>();
   let nextId = 1;
 
@@ -165,6 +192,36 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       expensesByUser.set(user.id, next);
     },
 
+    addIncome(user, input) {
+      const income = makeIncome(String(nextId++), input);
+      incomesByUser.set(user.id, [...(incomesByUser.get(user.id) ?? []), income]);
+      return income;
+    },
+
+    editIncome(user, id, input) {
+      const owned = incomesByUser.get(user.id) ?? [];
+      const index = owned.findIndex((income) => income.id === id);
+      if (index < 0) {
+        throw new UnknownIncomeError();
+      }
+      const updated = makeIncome(id, input);
+      const next = owned.slice();
+      next.splice(index, 1, updated);
+      incomesByUser.set(user.id, next);
+      return updated;
+    },
+
+    deleteIncome(user, id) {
+      const owned = incomesByUser.get(user.id) ?? [];
+      const index = owned.findIndex((income) => income.id === id);
+      if (index < 0) {
+        throw new UnknownIncomeError();
+      }
+      const next = owned.slice();
+      next.splice(index, 1);
+      incomesByUser.set(user.id, next);
+    },
+
     setMonthLimit(user, categoryId, limit) {
       requireCategory(categoriesByUser, user.id, categoryId);
       const month = monthInTimezone(now(), user.timezone);
@@ -179,10 +236,17 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       const expenses = (expensesByUser.get(user.id) ?? []).filter((expense) =>
         inMonth(expense.date, month),
       );
+      const incomes = (incomesByUser.get(user.id) ?? []).filter((income) =>
+        inMonth(income.date, month),
+      );
+      const incomeTotal = incomes.reduce((sum, income) => sum + income.amount, 0);
+      const expenseTotal = expenses.reduce((sum, expense) => sum + expense.amount, 0);
       return {
         month,
         categories,
         expenses,
+        incomes,
+        remainder: incomeTotal - expenseTotal,
         limits: ensureMonthLimits(limitsByUser, user.id, month, categories).map((entry) => {
           const spent = expenses
             .filter((expense) => expense.categoryId === entry.categoryId)
@@ -235,16 +299,32 @@ function makeExpense(
   input: { categoryId: string; amount: number; date: string; description: string },
 ): Expense {
   requireCategory(categoriesByUser, userId, input.categoryId);
-  if (!(input.amount > 0) || !Number.isFinite(input.amount)) {
-    throw new InvalidAmountError();
-  }
   return {
     id,
     categoryId: input.categoryId,
-    amount: input.amount,
+    amount: requireAmount(input.amount),
     date: input.date,
     description: input.description,
   };
+}
+
+function makeIncome(
+  id: string,
+  input: { amount: number; date: string; description: string },
+): Income {
+  return {
+    id,
+    amount: requireAmount(input.amount),
+    date: input.date,
+    description: input.description,
+  };
+}
+
+function requireAmount(amount: number): number {
+  if (!(amount > 0) || !Number.isFinite(amount)) {
+    throw new InvalidAmountError();
+  }
+  return amount;
 }
 
 function requireCategory(

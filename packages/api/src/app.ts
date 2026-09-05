@@ -10,6 +10,7 @@ import {
   InvalidNameError,
   UnknownCategoryError,
   UnknownExpenseError,
+  UnknownIncomeError,
 } from "@finance-tracker/domain";
 import type { User } from "@finance-tracker/domain";
 import {
@@ -146,6 +147,24 @@ export function createApp(options: AppOptions = {}): Hono {
     }),
   );
 
+  app.post("/incomes", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.addIncome(user, incomeFields(body));
+    }),
+  );
+
+  app.patch("/incomes/:id", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.editIncome(user, context.req.param("id"), incomeFields(body));
+    }),
+  );
+
+  app.delete("/incomes/:id", (context) =>
+    mutateLedger(context, (user) => {
+      ledger.deleteIncome(user, context.req.param("id"));
+    }),
+  );
+
   async function mutateLedger(context: Context, run: (user: User, body: Record<string, unknown>) => void) {
     const user = sessionUser(context);
     if (!user) {
@@ -189,6 +208,18 @@ function expenseFields(body: Record<string, unknown>): {
   };
 }
 
+function incomeFields(body: Record<string, unknown>): {
+  amount: number;
+  date: string;
+  description: string;
+} {
+  return {
+    amount: numberField(body, "amount"),
+    date: stringField(body, "date"),
+    description: stringField(body, "description"),
+  };
+}
+
 function ledgerFailure(
   context: { json: (body: { error: string }, status: 400 | 404) => Response },
   error: unknown,
@@ -201,7 +232,7 @@ function ledgerFailure(
   ) {
     return context.json({ error: error.message }, 400);
   }
-  if (error instanceof UnknownCategoryError || error instanceof UnknownExpenseError) {
+  if (error instanceof UnknownCategoryError || error instanceof UnknownExpenseError || error instanceof UnknownIncomeError) {
     return context.json({ error: error.message }, 404);
   }
   throw error;

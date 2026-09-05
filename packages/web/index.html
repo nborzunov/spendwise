@@ -25,9 +25,27 @@
         <p id="session"></p>
         <h2 id="this-month">This Month</h2>
         <p id="ledger-status" role="status"></p>
+        <p id="remainder">Remainder 0</p>
         <ul id="limits" aria-label="Limits this month"></ul>
+        <ul id="incomes" aria-label="Income this month"></ul>
+        <form id="add-income" aria-label="Add Income">
+          <h3>Add Income</h3>
+          <label>
+            Amount
+            <input type="number" name="amount" step="0.01" required />
+          </label>
+          <label>
+            Date
+            <input type="date" name="date" required />
+          </label>
+          <label>
+            Description
+            <input type="text" name="description" />
+          </label>
+          <button type="submit">Add Income</button>
+        </form>
         <ul id="expenses" aria-label="Expenses this month"></ul>
-        <form id="add-expense">
+        <form id="add-expense" aria-label="Add Expense">
           <h3>Add Expense</h3>
           <label>
             Category

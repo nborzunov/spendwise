@@ -311,6 +311,108 @@ test("a zero-amount Expense is refused and does not appear in this Month", async
   expect(((await listed.json()) as { expenses: unknown[] }).expenses).toEqual([]);
 });
 
+test("a signed-in User can add Income and see Remainder in this Month", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const groceries = await createCategory(app, cookie, "Groceries");
+  await app.request("/expenses", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: groceries,
+      amount: 2000,
+      date: "2026-09-04",
+      description: "rent",
+    }),
+  });
+
+  const added = await app.request("/incomes", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      amount: 3000,
+      date: "2026-09-04",
+      description: "salary",
+    }),
+  });
+  expect(added.status).toBe(200);
+  const ledger = (await added.json()) as {
+    remainder: number;
+    incomes: { amount: number; description: string; categoryId?: string }[];
+  };
+  expect(ledger.incomes).toEqual([
+    {
+      id: expect.any(String),
+      amount: 3000,
+      date: "2026-09-04",
+      description: "salary",
+    },
+  ]);
+  expect(ledger.incomes[0]).not.toHaveProperty("categoryId");
+  expect(ledger.remainder).toBe(1000);
+
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(listed.status).toBe(200);
+  expect(await listed.json()).toEqual(ledger);
+});
+
+test("a signed-in User can edit and delete Income", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const created = await app.request("/incomes", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      amount: 3000,
+      date: "2026-09-04",
+      description: "salary",
+    }),
+  });
+  const incomeId = ((await created.json()) as { incomes: { id: string }[] }).incomes[0].id;
+
+  const edited = await app.request(`/incomes/${incomeId}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      amount: 2500,
+      date: "2026-09-05",
+      description: "bonus",
+    }),
+  });
+  expect(edited.status).toBe(200);
+  const editedBody = (await edited.json()) as {
+    incomes: { description: string; amount: number }[];
+    remainder: number;
+  };
+  expect(editedBody.incomes).toEqual([expect.objectContaining({ description: "bonus", amount: 2500 })]);
+  expect(editedBody.remainder).toBe(2500);
+
+  const deleted = await app.request(`/incomes/${incomeId}`, {
+    method: "DELETE",
+    headers: { cookie },
+  });
+  expect(deleted.status).toBe(200);
+  const afterDelete = (await deleted.json()) as { incomes: unknown[]; remainder: number };
+  expect(afterDelete.incomes).toEqual([]);
+  expect(afterDelete.remainder).toBe(0);
+});
+
+test("a zero-amount Income is refused and does not appear in this Month", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const refused = await app.request("/incomes", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      amount: 0,
+      date: "2026-09-04",
+      description: "zero",
+    }),
+  });
+  expect(refused.status).toBe(400);
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  const body = (await listed.json()) as { incomes: unknown[]; remainder: number };
+  expect(body.incomes).toEqual([]);
+  expect(body.remainder).toBe(0);
+});
+
 async function signedInApp(email: string, now: string) {
   const mailer = recordingMailer();
   const app = createApp({ mailer, now: () => new Date(now) });

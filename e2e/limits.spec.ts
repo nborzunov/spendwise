@@ -15,8 +15,8 @@ test("Groceries Limit 400 and spend 450 shows overspend; overriding this Month d
     "400",
   );
 
-  await page.getByLabel("Amount").fill("450");
-  await page.getByLabel("Description").fill("market");
+  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Amount").fill("450");
+  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Description").fill("market");
   await page.getByRole("button", { name: "Add Expense" }).click();
 
   const thisMonthLimits = page.getByRole("list", { name: "Limits this month" });
