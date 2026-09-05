@@ -42,8 +42,9 @@ One issue at a time, frontier first (`ready-for-agent`, no open blockers).
 3. Run the relevant tests (and typecheck) locally; full suite before the PR.
 4. `/code-review` against the issue (standards + spec).
 5. Commit on a branch, push, open a PR with `Fixes #<n>`.
-6. Request Copilot code review on the PR and run `/review-bugbot` on the branch. Fix bot findings that are real.
-7. Stop. Do not merge. The operator reviews and merges.
+6. Run `/review-bugbot` on the branch. Fix bot findings that are real.
+7. Start (or restart) the local app so the operator can try the issue: stop anything on the API/web ports, then `npm run dev --workspace=@finance-tracker/api` and `npm run dev --workspace=@finance-tracker/web`. Tell them the PWA URL (`http://127.0.0.1:5173/`). Sign-in codes print on the API console unless Resend is configured.
+8. Stop. Do not merge. The operator reviews and merges.
 
 ## Wayfinding operations
 
