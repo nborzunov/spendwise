@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues and PRDs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
+Issues and PRDs for this repo live as GitHub issues. Use the `gh` CLI for all operations. What to type for research, planning, and implementation: `developer-flows.md`.
 
 ## Conventions
 
@@ -11,7 +11,7 @@ Issues and PRDs for this repo live as GitHub issues. Use the `gh` CLI for all op
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: `gh issue close <number> --comment "..."`
 
-Infer the repo from `git remote -v` — `gh` does this automatically when run inside a clone.
+The remote is `nborzunov/spendwise-bot`. `gh` infers the repo from the clone — do not `git remote -v` to discover it. First `gh` call in a session: request `full_network`. Do not retry the same view while escalating sandbox permissions.
 
 ## Pull requests as a triage surface
 
@@ -35,16 +35,15 @@ Run `gh issue view <number> --comments`.
 
 ## Ticket implementation loop
 
-One issue at a time, frontier first (`ready-for-agent`, no open blockers).
+One issue at a time, frontier first (`ready-for-agent`, no open blockers). Start protocol: `.cursor/rules/implement-brief.mdc`.
 
 1. Claim the issue (`gh issue edit <n> --add-assignee @me`).
-2. Implement with `/implement` and `/tdd` at seams agreed with the user. Confirm seams before the first test.
-3. Run the relevant tests (and typecheck) locally; full suite before the PR.
-4. `/code-review` against the issue (standards + spec).
-5. Commit on a branch, push, open a PR with `Fixes #<n>`.
-6. Run `/review-bugbot` on the branch. Fix bot findings that are real.
-7. Start (or restart) the local app so the operator can try the issue: stop anything on the API/web ports, then `npm run dev --workspace=@finance-tracker/api` and `npm run dev --workspace=@finance-tracker/web`. Tell them the PWA URL (`http://127.0.0.1:5173/`). Sign-in codes print on the API console unless Resend is configured.
-8. Stop. Do not merge. The operator reviews and merges.
+2. Implement with `/implement` and `/tdd` at seams agreed with the user. Confirm seams before the first test. During TDD, run only the file you expect to go red then green.
+3. Once before the PR: typecheck, Playwright for the essential flow, then the full suite.
+4. Commit on a branch, push, open a PR with `Fixes #<n>` and three click-path bullets in the body.
+5. Start (or restart) the local app so the operator can try the issue: stop anything on the API/web ports, then `npm run dev --workspace=@finance-tracker/api` and `npm run dev --workspace=@finance-tracker/web`. Tell them the PWA URL (`http://127.0.0.1:5173/`). Sign-in codes print on the API console unless Resend is configured.
+6. `/review-bugbot` on the branch. Fix bot findings that are real.
+7. Stop. Do not merge. The operator reviews and merges. Do not run `/code-review` unless the operator asks.
 
 ## Wayfinding operations
 

@@ -1,18 +1,18 @@
 ---
-description: One GitHub issue at a time — TDD, PR, bot review, then human merge
+description: One GitHub issue at a time — TDD, PR, Bugbot, then human merge
 alwaysApply: true
 ---
 
 # Ticket loop
 
-Work only the frontier: `ready-for-agent`, no open blockers. Claim with `gh issue edit <n> --add-assignee @me`.
+Work only the frontier: `ready-for-agent`, no open blockers. Follow `.cursor/rules/implement-brief.mdc` before exploring. How you got here (research / grill / tickets): `slovely-spec/agents/developer-flows.md`.
 
-1. `/implement` the issue. Use `/tdd` at seams the user confirmed. No tests on unconfirmed seams.
-2. Run tests locally; typecheck; Playwright e2e for the issue's essential user-visible flow; full suite before the PR.
-3. `/code-review` against that issue (standards + spec).
-4. Branch, commit, PR with `Fixes #<n>`. Do not merge.
-5. Run `/review-bugbot` on the branch. Fix real bot findings.
-6. Start (or restart) the local app so the operator can try the issue: stop anything on the API/web ports, then `npm run dev --workspace=@finance-tracker/api` and `npm run dev --workspace=@finance-tracker/web`. Tell them the PWA URL (`http://127.0.0.1:5173/`). Sign-in codes print on the API console unless Resend is configured.
+1. `/implement` the issue. Use `/tdd` (`.cursor/skills/tdd/SKILL.md`) at seams the user confirmed. No tests on unconfirmed seams.
+2. During TDD, run only the file you expect to go red then green. Do not rerun the full suite or Playwright after every edit.
+3. Once, before the PR: typecheck, Playwright for the essential user-visible flow, then the full suite.
+4. Branch, commit, PR with `Fixes #<n>`. In the PR body, three bullets the operator can click. Do not merge.
+5. Start (or restart) the local app: stop anything on the API/web ports, then `npm run dev --workspace=@finance-tracker/api` and `npm run dev --workspace=@finance-tracker/web`. Tell them the PWA URL (`http://127.0.0.1:5173/`). Sign-in codes print on the API console unless Resend is configured.
+6. `/review-bugbot` on the branch. Fix real findings.
 7. Stop for the operator's review.
 
-Read `CONTEXT.md` and relevant `slovely-spec/adr/` first. Tracker details: `slovely-spec/agents/issue-tracker.md`.
+Do not run `/code-review` unless the operator asks. Bugbot is required on every PR.

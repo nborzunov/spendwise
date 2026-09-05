@@ -33,3 +33,9 @@ playwright/.cache/
 .idea/
 .vscode/
 *.egg-info/
+
+# Nested clone of a different GitHub repo.
+/slovely/
+
+# Copied Cursor skills (Matt Pocock pack and extras). Keep local; do not commit.
+.cursor/skills/
