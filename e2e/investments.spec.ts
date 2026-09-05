@@ -44,7 +44,7 @@ test("Income 3000, Expenses 2000, and Investments 500 show Remainder 500; Target
   const thisMonthTargets = page.getByRole("list", { name: "Targets this month" });
   await expect(thisMonthTargets).toContainText("success");
   await expect(thisMonthTargets).not.toContainText("overspend");
-  await expect(thisMonthTargets.getByLabel("This Month's Target")).toHaveValue("500");
+  await expect(thisMonthTargets).toContainText("Target 500");
 
   const thisMonthInvestments = page.getByRole("list", { name: "Investments this month" });
   await expect(thisMonthInvestments.getByLabel("Description")).toHaveValue("index");

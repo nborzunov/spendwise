@@ -5,6 +5,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import {
   createLedger,
   DuplicateCategoryError,
+  DuplicateInvestmentCategoryError,
   InvalidAmountError,
   InvalidLimitError,
   InvalidNameError,
@@ -12,6 +13,7 @@ import {
   UnknownCategoryError,
   UnknownExpenseError,
   UnknownIncomeError,
+  UnknownInvestmentCategoryError,
   UnknownInvestmentError,
 } from "@finance-tracker/domain";
 import type { User } from "@finance-tracker/domain";
@@ -143,12 +145,6 @@ export function createApp(options: AppOptions = {}): Hono {
     }),
   );
 
-  app.patch("/month-targets/:categoryId", (context) =>
-    mutateLedger(context, (user, body) => {
-      ledger.setMonthTarget(user, context.req.param("categoryId"), numberField(body, "target"));
-    }),
-  );
-
   app.post("/expenses", (context) =>
     mutateLedger(context, (user, body) => {
       ledger.addExpense(user, expenseFields(body));
@@ -169,13 +165,13 @@ export function createApp(options: AppOptions = {}): Hono {
 
   app.post("/investments", (context) =>
     mutateLedger(context, (user, body) => {
-      ledger.addInvestment(user, expenseFields(body));
+      ledger.addInvestment(user, investmentFields(body));
     }),
   );
 
   app.patch("/investments/:id", (context) =>
     mutateLedger(context, (user, body) => {
-      ledger.editInvestment(user, context.req.param("id"), expenseFields(body));
+      ledger.editInvestment(user, context.req.param("id"), investmentFields(body));
     }),
   );
 
@@ -256,6 +252,20 @@ function expenseFields(body: Record<string, unknown>): {
   };
 }
 
+function investmentFields(body: Record<string, unknown>): {
+  categoryId: string;
+  amount: number;
+  date: string;
+  description: string;
+} {
+  return {
+    categoryId: stringField(body, "categoryId"),
+    amount: numberField(body, "amount"),
+    date: stringField(body, "date"),
+    description: stringField(body, "description"),
+  };
+}
+
 function incomeFields(body: Record<string, unknown>): {
   amount: number;
   date: string;
@@ -277,12 +287,14 @@ function ledgerFailure(
     error instanceof InvalidLimitError ||
     error instanceof InvalidTargetError ||
     error instanceof InvalidNameError ||
-    error instanceof DuplicateCategoryError
+    error instanceof DuplicateCategoryError ||
+    error instanceof DuplicateInvestmentCategoryError
   ) {
     return context.json({ error: error.message }, 400);
   }
   if (
     error instanceof UnknownCategoryError ||
+    error instanceof UnknownInvestmentCategoryError ||
     error instanceof UnknownExpenseError ||
     error instanceof UnknownIncomeError ||
     error instanceof UnknownInvestmentError

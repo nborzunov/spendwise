@@ -243,7 +243,7 @@ async function onAddExpense(form: HTMLFormElement, view: LedgerView): Promise<vo
 }
 
 async function onAddInvestment(form: HTMLFormElement, view: LedgerView): Promise<void> {
-  if (await mutate("/investments", { method: "POST", body: expenseBody(new FormData(form)) }, view)) {
+  if (await mutate("/investments", { method: "POST", body: investmentBody(new FormData(form)) }, view)) {
     resetKeepingDate(form, view.timezone);
   }
 }
@@ -269,6 +269,15 @@ function investmentCategoryBody(data: FormData): Record<string, unknown> {
 }
 
 function expenseBody(data: FormData): Record<string, unknown> {
+  return {
+    categoryId: String(data.get("categoryId") ?? ""),
+    amount: Number(data.get("amount")),
+    date: String(data.get("date") ?? ""),
+    description: String(data.get("description") ?? ""),
+  };
+}
+
+function investmentBody(data: FormData): Record<string, unknown> {
   return {
     categoryId: String(data.get("categoryId") ?? ""),
     amount: Number(data.get("amount")),
@@ -322,7 +331,7 @@ function renderLedger(view: LedgerView, snapshot: LedgerSnapshot): void {
     ...snapshot.limits.map((entry) => limitItem(entry, snapshot.categories, view)),
   );
   view.targetsList.replaceChildren(
-    ...snapshot.targets.map((entry) => targetItem(entry, snapshot.investmentCategories, view)),
+    ...snapshot.targets.map((entry) => targetItem(entry, snapshot.investmentCategories)),
   );
   view.incomesList.replaceChildren(...snapshot.incomes.map((income) => incomeItem(income, view)));
   view.investmentsList.replaceChildren(
@@ -397,39 +406,19 @@ function fillCategorySelect(
   }
 }
 
-function targetItem(
-  entry: MonthTarget,
-  categories: InvestmentCategory[],
-  view: LedgerView,
-): HTMLLIElement {
+function targetItem(entry: MonthTarget, categories: InvestmentCategory[]): HTMLLIElement {
   const item = document.createElement("li");
   const category = categories.find((candidate) => candidate.id === entry.categoryId);
-  const row = document.createElement("form");
   const name = document.createElement("p");
   name.textContent = category?.name ?? "Category";
-  row.append(
-    name,
-    labeled("This Month's Target", numberInput("target", entry.target)),
-    investedLine(entry.invested),
-  );
+  const target = document.createElement("p");
+  target.textContent = `Target ${entry.target}`;
+  item.append(name, target, investedLine(entry.invested));
   if (entry.success) {
     const flag = document.createElement("p");
     flag.textContent = "success";
-    row.append(flag);
+    item.append(flag);
   }
-  const save = document.createElement("button");
-  save.type = "submit";
-  save.textContent = "Save this Month's Target";
-  row.append(save);
-  row.addEventListener("submit", (event) => {
-    event.preventDefault();
-    void mutate(
-      `/month-targets/${entry.categoryId}`,
-      { method: "PATCH", body: { target: Number(new FormData(row).get("target")) } },
-      view,
-    );
-  });
-  item.append(row);
   return item;
 }
 
@@ -504,7 +493,7 @@ function investmentItem(
     event.preventDefault();
     void mutate(
       `/investments/${investment.id}`,
-      { method: "PATCH", body: expenseBody(new FormData(row)) },
+      { method: "PATCH", body: investmentBody(new FormData(row)) },
       view,
     );
   });

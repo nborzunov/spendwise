@@ -520,33 +520,6 @@ test("a signed-in User can edit and delete an Investment", async () => {
   expect(afterDelete.remainder).toBe(0);
 });
 
-test("a signed-in User can override this Month's Target without changing the default", async () => {
-  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
-  const created = await app.request("/investment-categories", {
-    method: "POST",
-    headers: { "content-type": "application/json", cookie },
-    body: JSON.stringify({ name: "ETFs", defaultTarget: 500 }),
-  });
-  const category = (
-    (await created.json()) as { investmentCategories: { id: string; defaultTarget: number }[] }
-  ).investmentCategories[0];
-
-  const overridden = await app.request(`/month-targets/${category.id}`, {
-    method: "PATCH",
-    headers: { "content-type": "application/json", cookie },
-    body: JSON.stringify({ target: 400 }),
-  });
-  const body = (await overridden.json()) as {
-    investmentCategories: { defaultTarget: number }[];
-    targets: { target: number; success: boolean }[];
-  };
-  expect(overridden.status).toBe(200);
-  expect(body.investmentCategories[0]?.defaultTarget).toBe(500);
-  expect(body.targets).toEqual([
-    { categoryId: category.id, target: 400, invested: 0, success: false },
-  ]);
-});
-
 test("a zero-amount Investment is refused and does not appear in this Month", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const etfs = await createInvestmentCategory(app, cookie, "ETFs");

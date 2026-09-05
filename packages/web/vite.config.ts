@@ -13,7 +13,6 @@ const apiProxy = {
   "/investments": apiOrigin,
   "/incomes": apiOrigin,
   "/month-limits": apiOrigin,
-  "/month-targets": apiOrigin,
 };
 
 export default defineConfig({

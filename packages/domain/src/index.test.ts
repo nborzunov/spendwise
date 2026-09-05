@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import {
   DuplicateCategoryError,
+  DuplicateInvestmentCategoryError,
   InvalidAmountError,
   InvalidLimitError,
   InvalidNameError,
@@ -11,6 +12,7 @@ import {
   UnknownCategoryError,
   UnknownExpenseError,
   UnknownIncomeError,
+  UnknownInvestmentCategoryError,
   UnknownInvestmentError,
   createLedger,
 } from "./index.ts";
@@ -176,23 +178,6 @@ test("the User can edit and delete an Investment", () => {
   expect(() => ledger.deleteInvestment(ada, investment.id)).toThrow(UnknownInvestmentError);
 });
 
-test("the User can override this Month's Target without changing the default", () => {
-  let now = new Date("2026-09-04T10:00:00Z");
-  const ledger = createLedger({ now: () => now });
-  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
-  ledger.setMonthTarget(ada, etfs.id, 400);
-
-  expect(ledger.snapshot(ada).targets).toEqual([
-    { categoryId: etfs.id, target: 400, invested: 0, success: false },
-  ]);
-  expect(ledger.snapshot(ada).investmentCategories[0]?.defaultTarget).toBe(500);
-
-  now = new Date("2026-10-04T10:00:00Z");
-  expect(ledger.snapshot(ada).targets).toEqual([
-    { categoryId: etfs.id, target: 500, invested: 0, success: false },
-  ]);
-});
-
 test("an Investment must belong to an existing Investment Category on that User's books", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const sam = { id: "sam", email: "sam@example.com", timezone: "UTC" };
@@ -206,7 +191,7 @@ test("an Investment must belong to an existing Investment Category on that User'
       date: "2026-09-04",
       description: "none",
     }),
-  ).toThrow(UnknownCategoryError);
+  ).toThrow(UnknownInvestmentCategoryError);
   expect(() =>
     ledger.addInvestment(ada, {
       categoryId: groceries.id,
@@ -214,7 +199,7 @@ test("an Investment must belong to an existing Investment Category on that User'
       date: "2026-09-04",
       description: "none",
     }),
-  ).toThrow(UnknownCategoryError);
+  ).toThrow(UnknownInvestmentCategoryError);
   expect(() =>
     ledger.addInvestment(ada, {
       categoryId: sams.id,
@@ -222,7 +207,7 @@ test("an Investment must belong to an existing Investment Category on that User'
       date: "2026-09-04",
       description: "none",
     }),
-  ).toThrow(UnknownCategoryError);
+  ).toThrow(UnknownInvestmentCategoryError);
   expect(ledger.snapshot(ada).investments).toEqual([]);
 });
 
@@ -261,7 +246,7 @@ test("a blank Investment Category name, duplicate name, or non-positive Investme
 
   expect(() => ledger.createInvestmentCategory(ada, { name: "  " })).toThrow(InvalidNameError);
   expect(() => ledger.createInvestmentCategory(ada, { name: "ETFs" })).toThrow(
-    DuplicateCategoryError,
+    DuplicateInvestmentCategoryError,
   );
   expect(() => ledger.editInvestmentCategory(ada, etfs.id, { name: "" })).toThrow(InvalidNameError);
   expect(() =>
@@ -293,7 +278,6 @@ test("a negative Target is refused", () => {
   expect(() =>
     ledger.editInvestmentCategory(ada, etfs.id, { name: "ETFs", defaultTarget: -1 }),
   ).toThrow(InvalidTargetError);
-  expect(() => ledger.setMonthTarget(ada, etfs.id, -1)).toThrow(InvalidTargetError);
   expect(ledger.snapshot(ada).investmentCategories[0]?.defaultTarget).toBe(500);
   expect(ledger.snapshot(ada).targets[0]?.target).toBe(500);
 });
