@@ -1,0 +1,24 @@
+---
+description: Start an implement chat without rediscovering the repo
+alwaysApply: true
+---
+
+# Implement brief
+
+GitHub repo is `nborzunov/spendwise-bot` (origin). `gh` infers it from the clone.
+
+**Tickets are GitHub issues.** `#N` is not `.scratch/statement-import/issues/0N-*.md`. Do not read `.scratch/`, `docs/research/`, or statement-import notes unless the issue body links them.
+
+**First `gh` / `git fetch`:** request `full_network` on that call. Do not retry the same command while escalating sandbox permissions.
+
+**rtk:** prefix with `rtk` (`~/.local/bin/rtk`, on PATH). If the shell says `command not found: rtk`, rerun that command without `rtk` once. Never `which rtk`, never glob or `ls` for it.
+
+**Skills — read these paths, do not glob other trees:**
+
+- TDD: `.cursor/skills/tdd/SKILL.md`
+- `/code-review`: only if the operator asks. Do not load it by default.
+- Bugbot: after the PR, via `/review-bugbot`. Not during implement.
+
+**Docs:** `CONTEXT.md` for terms. At most one file in `slovely-spec/adr/` if the issue names that decision. Skip the rest. Skip `slovely-spec/agents/issue-tracker.md` unless you are creating or labelling issues.
+
+Claim with `gh issue edit <n> --add-assignee @me`. Branch from `origin/main`.

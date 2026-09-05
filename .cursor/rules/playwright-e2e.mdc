@@ -7,4 +7,6 @@ alwaysApply: true
 
 Each issue that changes user-visible behavior needs Playwright coverage of that essential flow (happy path plus the failure that would silently break the product). Tests live under `e2e/` and run in CI via `npm run test:e2e`.
 
+Run that e2e once before the PR, not after every TDD edit. During the red-green loop, run only the file expected to change.
+
 Do not skip the e2e job. Use the test inbox (`E2E_MAILER=1`) or an equivalent test double — never a live mailer or production secrets. Keep workers at 1 while auth state is in-process.
