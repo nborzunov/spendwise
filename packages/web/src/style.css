@@ -91,3 +91,15 @@ ul {
 #limits p {
   margin: 0;
 }
+
+#features label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+#features input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+}

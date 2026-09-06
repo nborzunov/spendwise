@@ -1,6 +1,8 @@
 import type {
   Expense,
   ExpenseCategory,
+  Feature,
+  FeatureId,
   Income,
   Investment,
   InvestmentCategory,
@@ -37,6 +39,12 @@ const addInvestmentForm = document.querySelector<HTMLFormElement>("#add-investme
 const addIncomeForm = document.querySelector<HTMLFormElement>("#add-income");
 const addCategoryForm = document.querySelector<HTMLFormElement>("#add-category");
 const addInvestmentCategoryForm = document.querySelector<HTMLFormElement>("#add-investment-category");
+const cashFeature = document.querySelector<HTMLElement>("#cash-feature");
+const incomeFeature = document.querySelector<HTMLElement>("#income-feature");
+const investmentsFeature = document.querySelector<HTMLElement>("#investments-feature");
+const investmentCategoriesFeature = document.querySelector<HTMLElement>("#investment-categories-feature");
+const defaultLimitField = document.querySelector<HTMLLabelElement>("#default-limit-field");
+const featuresList = document.querySelector<HTMLUListElement>("#features");
 
 if (
   form &&
@@ -63,7 +71,13 @@ if (
   addInvestmentForm &&
   addIncomeForm &&
   addCategoryForm &&
-  addInvestmentCategoryForm
+  addInvestmentCategoryForm &&
+  cashFeature &&
+  incomeFeature &&
+  investmentsFeature &&
+  investmentCategoriesFeature &&
+  defaultLimitField &&
+  featuresList
 ) {
   const view: LedgerView = {
     form,
@@ -85,6 +99,12 @@ if (
     addExpenseForm,
     addInvestmentForm,
     addIncomeForm,
+    cashFeature,
+    incomeFeature,
+    investmentsFeature,
+    investmentCategoriesFeature,
+    defaultLimitField,
+    featuresList,
     timezone: "UTC",
   };
   void restoreSession(view);
@@ -157,6 +177,12 @@ type LedgerView = {
   addExpenseForm: HTMLFormElement;
   addInvestmentForm: HTMLFormElement;
   addIncomeForm: HTMLFormElement;
+  cashFeature: HTMLElement;
+  incomeFeature: HTMLElement;
+  investmentsFeature: HTMLElement;
+  investmentCategoriesFeature: HTMLElement;
+  defaultLimitField: HTMLLabelElement;
+  featuresList: HTMLUListElement;
   timezone: string;
 };
 
@@ -292,9 +318,10 @@ async function onSkipOpening(view: LedgerView): Promise<void> {
 }
 
 function categoryBody(data: FormData): Record<string, unknown> {
+  const defaultLimit = data.get("defaultLimit");
   return {
     name: String(data.get("name") ?? ""),
-    defaultLimit: Number(data.get("defaultLimit")),
+    ...(defaultLimit === null ? {} : { defaultLimit: Number(defaultLimit) }),
   };
 }
 
@@ -362,14 +389,38 @@ async function mutate(
 }
 
 function renderLedger(view: LedgerView, snapshot: LedgerSnapshot): void {
+  const limitsOn = featureOn(snapshot, "limits");
+  const incomeOn = featureOn(snapshot, "income");
+  const investmentsOn = featureOn(snapshot, "investments");
+  const cashOn = featureOn(snapshot, "cash");
+
   view.thisMonth.textContent = `This Month — ${formatMonth(snapshot.month)}`;
-  view.opening.textContent = `Opening ${snapshot.opening}`;
-  view.remainder.textContent = `Remainder ${snapshot.remainder}`;
-  view.closing.textContent = `Closing ${snapshot.closing}`;
-  view.setOpeningForm.hidden = !snapshot.canSetOpening;
-  const openingInput = view.setOpeningForm.querySelector<HTMLInputElement>('input[name="opening"]');
-  if (openingInput && snapshot.canSetOpening) {
-    openingInput.value = String(snapshot.opening);
+  view.cashFeature.hidden = !cashOn;
+  if (cashOn) {
+    view.opening.textContent = `Opening ${snapshot.opening}`;
+    view.closing.textContent = `Closing ${snapshot.closing}`;
+    view.setOpeningForm.hidden = !snapshot.canSetOpening;
+    const openingInput = view.setOpeningForm.querySelector<HTMLInputElement>('input[name="opening"]');
+    if (openingInput && snapshot.canSetOpening) {
+      openingInput.value = String(snapshot.opening);
+    }
+  }
+  if (incomeOn) {
+    view.remainder.hidden = false;
+    view.remainder.textContent = `Remainder ${snapshot.remainder}`;
+  } else {
+    view.remainder.hidden = true;
+    view.remainder.textContent = "";
+  }
+  view.incomeFeature.hidden = !incomeOn;
+  view.limitsList.hidden = !limitsOn;
+  view.targetsList.hidden = !investmentsOn;
+  view.investmentsFeature.hidden = !investmentsOn;
+  view.investmentCategoriesFeature.hidden = !investmentsOn;
+  view.defaultLimitField.hidden = !limitsOn;
+  const defaultLimitInput = view.defaultLimitField.querySelector("input");
+  if (defaultLimitInput) {
+    defaultLimitInput.required = limitsOn;
   }
   view.limitsList.replaceChildren(
     ...snapshot.limits.map((entry) => limitItem(entry, snapshot.categories, view)),
@@ -387,13 +438,38 @@ function renderLedger(view: LedgerView, snapshot: LedgerSnapshot): void {
     ...snapshot.expenses.map((expense) => expenseItem(expense, snapshot.categories, view)),
   );
   view.categoriesList.replaceChildren(
-    ...snapshot.categories.map((category) => categoryItem(category, view)),
+    ...snapshot.categories.map((category) => categoryItem(category, limitsOn, view)),
   );
   view.investmentCategoriesList.replaceChildren(
     ...snapshot.investmentCategories.map((category) => investmentCategoryItem(category, view)),
   );
+  view.featuresList.replaceChildren(
+    ...snapshot.features.map((feature) => featureItem(feature, view)),
+  );
   fillCategorySelect(view.addExpenseForm, snapshot.categories);
   fillCategorySelect(view.addInvestmentForm, snapshot.investmentCategories);
+}
+
+function featureOn(snapshot: LedgerSnapshot, id: FeatureId): boolean {
+  return snapshot.features.find((feature) => feature.id === id)?.enabled !== false;
+}
+
+function featureItem(feature: Feature, view: LedgerView): HTMLLIElement {
+  const item = document.createElement("li");
+  const row = document.createElement("label");
+  const toggle = document.createElement("input");
+  toggle.type = "checkbox";
+  toggle.checked = feature.enabled;
+  toggle.addEventListener("change", () => {
+    void mutate(
+      `/features/${feature.id}`,
+      { method: "PATCH", body: { enabled: toggle.checked } },
+      view,
+    );
+  });
+  row.append(feature.name, toggle);
+  item.append(row);
+  return item;
 }
 
 function limitItem(entry: MonthLimit, categories: ExpenseCategory[], view: LedgerView): HTMLLIElement {
@@ -574,13 +650,13 @@ function incomeItem(income: Income, view: LedgerView): HTMLLIElement {
   return item;
 }
 
-function categoryItem(category: ExpenseCategory, view: LedgerView): HTMLLIElement {
+function categoryItem(category: ExpenseCategory, limitsOn: boolean, view: LedgerView): HTMLLIElement {
   const item = document.createElement("li");
   const row = document.createElement("form");
-  row.append(
-    labeled("Name", textInput("name", category.name)),
-    labeled("Default Limit", numberInput("defaultLimit", category.defaultLimit)),
-  );
+  row.append(labeled("Name", textInput("name", category.name)));
+  if (limitsOn) {
+    row.append(labeled("Default Limit", numberInput("defaultLimit", category.defaultLimit)));
+  }
   const save = document.createElement("button");
   save.type = "submit";
   save.textContent = "Save category";
