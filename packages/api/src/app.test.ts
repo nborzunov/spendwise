@@ -623,6 +623,78 @@ test("a negative Opening is refused and Cash stays 0", async () => {
   expect(await listed.json()).toMatchObject({ opening: 0, closing: 0 });
 });
 
+test("a signed-in User can turn Limits off so overspend does not apply", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const created = await app.request("/expense-categories", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ name: "Groceries", defaultLimit: 400 }),
+  });
+  const groceries =
+    (
+      (await created.json()) as { categories: { id: string; name: string }[] }
+    ).categories.find((category) => category.name === "Groceries")?.id ?? "";
+  await app.request("/expenses", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: groceries,
+      amount: 450,
+      date: "2026-09-04",
+      description: "market",
+    }),
+  });
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(await listed.json()).toMatchObject({
+    limits: [{ categoryId: groceries, limit: 400, spent: 450, overspend: true }],
+    features: [
+      { id: "limits", name: "Limits", enabled: true },
+      { id: "income", name: "Income", enabled: true },
+      { id: "investments", name: "Investments", enabled: true },
+      { id: "cash", name: "Cash", enabled: true },
+      { id: "recurrentIncome", name: "Recurrent Income", enabled: true },
+    ],
+  });
+
+  const off = await app.request("/features/limits", {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ enabled: false }),
+  });
+  expect(off.status).toBe(200);
+  expect(await off.json()).toMatchObject({
+    limits: [],
+    features: [
+      { id: "limits", name: "Limits", enabled: false },
+      { id: "income", name: "Income", enabled: true },
+      { id: "investments", name: "Investments", enabled: true },
+      { id: "cash", name: "Cash", enabled: true },
+      { id: "recurrentIncome", name: "Recurrent Income", enabled: true },
+    ],
+  });
+});
+
+test("Auth is not a Feature and cannot be turned off", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const refused = await app.request("/features/auth", {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ enabled: false }),
+  });
+  expect(refused.status).toBe(404);
+  expect(await refused.json()).toEqual({ error: "unknown feature" });
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(await listed.json()).toMatchObject({
+    features: [
+      { id: "limits", name: "Limits", enabled: true },
+      { id: "income", name: "Income", enabled: true },
+      { id: "investments", name: "Investments", enabled: true },
+      { id: "cash", name: "Cash", enabled: true },
+      { id: "recurrentIncome", name: "Recurrent Income", enabled: true },
+    ],
+  });
+});
+
 async function signedInApp(email: string, now: string) {
   const mailer = recordingMailer();
   const app = createApp({ mailer, now: () => new Date(now) });

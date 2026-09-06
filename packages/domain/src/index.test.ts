@@ -15,6 +15,7 @@ import {
   UnknownIncomeError,
   UnknownInvestmentCategoryError,
   UnknownInvestmentError,
+  UnknownFeatureError,
   createLedger,
 } from "./index.ts";
 
@@ -120,6 +121,174 @@ test("a negative Opening is refused", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   expect(() => ledger.setOpening(ada, -1)).toThrow(InvalidOpeningError);
   expect(ledger.snapshot(ada).opening).toBe(0);
+});
+
+test("Features are on by default: Limits, Income, Investments, Cash, and Recurrent Income", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  expect(ledger.snapshot(ada).features).toEqual([
+    { id: "limits", name: "Limits", enabled: true },
+    { id: "income", name: "Income", enabled: true },
+    { id: "investments", name: "Investments", enabled: true },
+    { id: "cash", name: "Cash", enabled: true },
+    { id: "recurrentIncome", name: "Recurrent Income", enabled: true },
+  ]);
+});
+
+test("turning Limits off means overspend does not apply until the Feature is on again", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
+  ledger.addExpense(ada, {
+    categoryId: groceries.id,
+    amount: 450,
+    date: "2026-09-04",
+    description: "market",
+  });
+  expect(ledger.snapshot(ada).limits).toEqual([
+    { categoryId: groceries.id, limit: 400, spent: 450, overspend: true },
+  ]);
+
+  ledger.setFeature(ada, "limits", false);
+  expect(ledger.snapshot(ada).features).toEqual([
+    { id: "limits", name: "Limits", enabled: false },
+    { id: "income", name: "Income", enabled: true },
+    { id: "investments", name: "Investments", enabled: true },
+    { id: "cash", name: "Cash", enabled: true },
+    { id: "recurrentIncome", name: "Recurrent Income", enabled: true },
+  ]);
+  expect(ledger.snapshot(ada).limits).toEqual([]);
+  expect(ledger.snapshot(ada).expenses).toHaveLength(1);
+
+  ledger.setFeature(ada, "limits", true);
+  expect(ledger.snapshot(ada).limits).toEqual([
+    { categoryId: groceries.id, limit: 400, spent: 450, overspend: true },
+  ]);
+});
+
+test("turning Income off means Income and Remainder do not apply until the Feature is on again", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+  ledger.addIncome(ada, {
+    amount: 3000,
+    date: "2026-09-04",
+    description: "salary",
+  });
+  ledger.addExpense(ada, {
+    categoryId: groceries.id,
+    amount: 2000,
+    date: "2026-09-04",
+    description: "rent",
+  });
+  expect(ledger.snapshot(ada)).toMatchObject({ remainder: 1000, closing: 1000 });
+  expect(ledger.snapshot(ada).incomes).toHaveLength(1);
+
+  ledger.setFeature(ada, "income", false);
+  expect(ledger.snapshot(ada).incomes).toEqual([]);
+  expect(ledger.snapshot(ada).expenses).toHaveLength(1);
+  expect(ledger.snapshot(ada)).toMatchObject({ remainder: -2000, closing: -2000 });
+
+  ledger.setFeature(ada, "income", true);
+  expect(ledger.snapshot(ada).incomes).toHaveLength(1);
+  expect(ledger.snapshot(ada)).toMatchObject({ remainder: 1000, closing: 1000 });
+});
+
+test("turning Investments off means they do not change Remainder until the Feature is on again", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
+  ledger.addIncome(ada, {
+    amount: 3000,
+    date: "2026-09-04",
+    description: "salary",
+  });
+  ledger.addExpense(ada, {
+    categoryId: groceries.id,
+    amount: 2000,
+    date: "2026-09-04",
+    description: "rent",
+  });
+  ledger.addInvestment(ada, {
+    categoryId: etfs.id,
+    amount: 500,
+    date: "2026-09-04",
+    description: "index",
+  });
+  expect(ledger.snapshot(ada).remainder).toBe(500);
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 500, invested: 500, success: true },
+  ]);
+
+  ledger.setFeature(ada, "investments", false);
+  expect(ledger.snapshot(ada).investments).toEqual([]);
+  expect(ledger.snapshot(ada).investmentCategories).toEqual([]);
+  expect(ledger.snapshot(ada).targets).toEqual([]);
+  expect(ledger.snapshot(ada).remainder).toBe(1000);
+
+  ledger.setFeature(ada, "investments", true);
+  expect(ledger.snapshot(ada).remainder).toBe(500);
+  expect(ledger.snapshot(ada).investments).toHaveLength(1);
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 500, invested: 500, success: true },
+  ]);
+});
+
+test("turning Cash off means Opening and Closing do not apply until the Feature is on again", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  ledger.setOpening(ada, 2000);
+  ledger.addIncome(ada, {
+    amount: 500,
+    date: "2026-09-04",
+    description: "salary",
+  });
+  expect(ledger.snapshot(ada)).toMatchObject({
+    opening: 2000,
+    remainder: 500,
+    closing: 2500,
+    canSetOpening: true,
+  });
+
+  ledger.setFeature(ada, "cash", false);
+  expect(ledger.snapshot(ada).features).toEqual([
+    { id: "limits", name: "Limits", enabled: true },
+    { id: "income", name: "Income", enabled: true },
+    { id: "investments", name: "Investments", enabled: true },
+    { id: "cash", name: "Cash", enabled: false },
+    { id: "recurrentIncome", name: "Recurrent Income", enabled: true },
+  ]);
+  expect(ledger.snapshot(ada).canSetOpening).toBe(false);
+
+  ledger.setFeature(ada, "cash", true);
+  expect(ledger.snapshot(ada)).toMatchObject({
+    opening: 2000,
+    remainder: 500,
+    closing: 2500,
+    canSetOpening: true,
+  });
+});
+
+test("Expense Categories, Expenses, Month, and Auth are not Features and cannot be turned off", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+  ledger.addExpense(ada, {
+    categoryId: groceries.id,
+    amount: 12,
+    date: "2026-09-04",
+    description: "market",
+  });
+
+  expect(ledger.snapshot(ada).features.map((feature) => feature.id)).toEqual([
+    "limits",
+    "income",
+    "investments",
+    "cash",
+    "recurrentIncome",
+  ]);
+  expect(() => ledger.setFeature(ada, "auth", false)).toThrow(UnknownFeatureError);
+  expect(() => ledger.setFeature(ada, "expenses", false)).toThrow(UnknownFeatureError);
+  expect(() => ledger.setFeature(ada, "expenseCategories", false)).toThrow(UnknownFeatureError);
+  expect(() => ledger.setFeature(ada, "month", false)).toThrow(UnknownFeatureError);
+  expect(ledger.snapshot(ada).categories).toHaveLength(1);
+  expect(ledger.snapshot(ada).expenses).toHaveLength(1);
+  expect(ledger.snapshot(ada).month).toEqual({ year: 2026, month: 9 });
 });
 
 test("Income 3000, Expenses 2000, and Investments 500 leave Remainder 500 in this Month", () => {
@@ -513,6 +682,13 @@ test("adding an Expense to a Category records it in this Month", () => {
     canSetOpening: true,
     limits: [{ categoryId: groceries.id, limit: 0, spent: 12.5, overspend: true }],
     targets: [],
+    features: [
+      { id: "limits", name: "Limits", enabled: true },
+      { id: "income", name: "Income", enabled: true },
+      { id: "investments", name: "Investments", enabled: true },
+      { id: "cash", name: "Cash", enabled: true },
+      { id: "recurrentIncome", name: "Recurrent Income", enabled: true },
+    ],
   });
 });
 
@@ -702,6 +878,13 @@ test("the User can edit an Expense Category and an Expense, and delete an Expens
       { categoryId: transit.id, limit: 0, spent: 3.2, overspend: true },
     ],
     targets: [],
+    features: [
+      { id: "limits", name: "Limits", enabled: true },
+      { id: "income", name: "Income", enabled: true },
+      { id: "investments", name: "Investments", enabled: true },
+      { id: "cash", name: "Cash", enabled: true },
+      { id: "recurrentIncome", name: "Recurrent Income", enabled: true },
+    ],
   });
 
   ledger.deleteExpense(ada, expense.id);

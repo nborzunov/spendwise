@@ -16,6 +16,7 @@ import {
   UnknownIncomeError,
   UnknownInvestmentCategoryError,
   UnknownInvestmentError,
+  UnknownFeatureError,
 } from "@finance-tracker/domain";
 import type { User } from "@finance-tracker/domain";
 import {
@@ -149,6 +150,12 @@ export function createApp(options: AppOptions = {}): Hono {
   app.put("/opening", (context) =>
     mutateLedger(context, (user, body) => {
       ledger.setOpening(user, numberField(body, "opening"));
+    }),
+  );
+
+  app.patch("/features/:id", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.setFeature(user, context.req.param("id"), body.enabled !== false);
     }),
   );
 
@@ -305,7 +312,8 @@ function ledgerFailure(
     error instanceof UnknownInvestmentCategoryError ||
     error instanceof UnknownExpenseError ||
     error instanceof UnknownIncomeError ||
-    error instanceof UnknownInvestmentError
+    error instanceof UnknownInvestmentError ||
+    error instanceof UnknownFeatureError
   ) {
     return context.json({ error: error.message }, 404);
   }

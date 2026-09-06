@@ -58,6 +58,14 @@ export type MonthTarget = {
   success: boolean;
 };
 
+export type FeatureId = "limits" | "income" | "investments" | "cash" | "recurrentIncome";
+
+export type Feature = {
+  id: FeatureId;
+  name: string;
+  enabled: boolean;
+};
+
 export type LedgerSnapshot = {
   month: Month;
   categories: ExpenseCategory[];
@@ -71,6 +79,7 @@ export type LedgerSnapshot = {
   canSetOpening: boolean;
   limits: MonthLimit[];
   targets: MonthTarget[];
+  features: Feature[];
 };
 
 export type CategoryInput = {
@@ -124,6 +133,7 @@ export type Ledger = {
   deleteIncome(user: User, id: string): void;
   setMonthLimit(user: User, categoryId: string, limit: number): void;
   setOpening(user: User, opening: number): void;
+  setFeature(user: User, id: string, enabled: boolean): void;
   snapshot(user: User): LedgerSnapshot;
 };
 
@@ -211,6 +221,13 @@ export class DuplicateInvestmentCategoryError extends Error {
   }
 }
 
+export class UnknownFeatureError extends Error {
+  constructor() {
+    super("unknown feature");
+    this.name = "UnknownFeatureError";
+  }
+}
+
 export function createLedger(options: { now?: () => Date } = {}): Ledger {
   const now = options.now ?? (() => new Date());
   const categoriesByUser = new Map<string, ExpenseCategory[]>();
@@ -221,6 +238,7 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
   const limitsByUser = new Map<string, Map<string, Map<string, number>>>();
   const targetsByUser = new Map<string, Map<string, Map<string, number>>>();
   const openingByUser = new Map<string, number>();
+  const disabledByUser = new Map<string, Set<FeatureId>>();
   let nextId = 1;
 
   return {
@@ -381,16 +399,34 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       openingByUser.set(user.id, requireOpening(opening));
     },
 
+    setFeature(user, id, enabled) {
+      requireFeature(id);
+      const disabled = new Set(disabledByUser.get(user.id) ?? []);
+      if (enabled) {
+        disabled.delete(id);
+      } else {
+        disabled.add(id);
+      }
+      disabledByUser.set(user.id, disabled);
+    },
+
     snapshot(user) {
       const month = monthInTimezone(now(), user.timezone);
+      const disabled = disabledByUser.get(user.id) ?? new Set<FeatureId>();
       const categories = categoriesByUser.get(user.id) ?? [];
-      const investmentCategories = investmentCategoriesByUser.get(user.id) ?? [];
+      const investmentCategories = featureOn(disabled, "investments")
+        ? (investmentCategoriesByUser.get(user.id) ?? [])
+        : [];
       const allExpenses = expensesByUser.get(user.id) ?? [];
       const allInvestments = investmentsByUser.get(user.id) ?? [];
       const allIncomes = incomesByUser.get(user.id) ?? [];
       const expenses = allExpenses.filter((expense) => inMonth(expense.date, month));
-      const investments = allInvestments.filter((investment) => inMonth(investment.date, month));
-      const incomes = allIncomes.filter((income) => inMonth(income.date, month));
+      const investments = featureOn(disabled, "investments")
+        ? allInvestments.filter((investment) => inMonth(investment.date, month))
+        : [];
+      const incomes = featureOn(disabled, "income")
+        ? allIncomes.filter((income) => inMonth(income.date, month))
+        : [];
       const remainder = monthRemainder(incomes, expenses, investments);
       const priorIncomes = allIncomes.filter((income) => beforeMonth(income.date, month));
       const priorExpenses = allExpenses.filter((expense) => beforeMonth(expense.date, month));
@@ -399,7 +435,11 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       );
       const opening =
         (openingByUser.get(user.id) ?? 0) +
-        monthRemainder(priorIncomes, priorExpenses, priorInvestments);
+        monthRemainder(
+          featureOn(disabled, "income") ? priorIncomes : [],
+          priorExpenses,
+          featureOn(disabled, "investments") ? priorInvestments : [],
+        );
       return {
         month,
         categories,
@@ -411,13 +451,16 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
         remainder,
         closing: opening + remainder,
         canSetOpening:
+          featureOn(disabled, "cash") &&
           priorIncomes.length + priorExpenses.length + priorInvestments.length === 0,
-        limits: ensureMonthLimits(limitsByUser, user.id, month, categories).map((entry) => {
-          const spent = expenses
-            .filter((expense) => expense.categoryId === entry.categoryId)
-            .reduce((sum, expense) => sum + expense.amount, 0);
-          return { ...entry, spent, overspend: spent > entry.limit };
-        }),
+        limits: featureOn(disabled, "limits")
+          ? ensureMonthLimits(limitsByUser, user.id, month, categories).map((entry) => {
+              const spent = expenses
+                .filter((expense) => expense.categoryId === entry.categoryId)
+                .reduce((sum, expense) => sum + expense.amount, 0);
+              return { ...entry, spent, overspend: spent > entry.limit };
+            })
+          : [],
         targets: ensureMonthTargets(targetsByUser, user.id, month, investmentCategories).map(
           (entry) => {
             const invested = investments
@@ -430,9 +473,35 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
             };
           },
         ),
+        features: featureCatalog(disabled),
       };
     },
   };
+}
+
+const FEATURES: { id: FeatureId; name: string }[] = [
+  { id: "limits", name: "Limits" },
+  { id: "income", name: "Income" },
+  { id: "investments", name: "Investments" },
+  { id: "cash", name: "Cash" },
+  { id: "recurrentIncome", name: "Recurrent Income" },
+];
+
+function featureCatalog(disabled: ReadonlySet<FeatureId> = new Set()): Feature[] {
+  return FEATURES.map((feature) => ({
+    ...feature,
+    enabled: featureOn(disabled, feature.id),
+  }));
+}
+
+function featureOn(disabled: ReadonlySet<FeatureId>, id: FeatureId): boolean {
+  return !disabled.has(id);
+}
+
+function requireFeature(id: string): asserts id is FeatureId {
+  if (!FEATURES.some((feature) => feature.id === id)) {
+    throw new UnknownFeatureError();
+  }
 }
 
 function monthKey(month: Month): string {
