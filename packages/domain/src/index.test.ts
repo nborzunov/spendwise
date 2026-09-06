@@ -8,6 +8,7 @@ import {
   InvalidAmountError,
   InvalidLimitError,
   InvalidNameError,
+  InvalidOpeningError,
   InvalidTargetError,
   UnknownCategoryError,
   UnknownExpenseError,
@@ -23,6 +24,102 @@ const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("domain loads without HTTP, UI, or database I/O", async () => {
   await expect(import("./index.ts")).resolves.toBeTypeOf("object");
+});
+
+test("Opening 2000 and Remainder 500 leave Closing 2500 in this Month", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
+  ledger.setOpening(ada, 2000);
+  ledger.addIncome(ada, {
+    amount: 3000,
+    date: "2026-09-04",
+    description: "salary",
+  });
+  ledger.addExpense(ada, {
+    categoryId: groceries.id,
+    amount: 2000,
+    date: "2026-09-04",
+    description: "rent",
+  });
+  ledger.addInvestment(ada, {
+    categoryId: etfs.id,
+    amount: 500,
+    date: "2026-09-04",
+    description: "index",
+  });
+
+  const snapshot = ledger.snapshot(ada);
+  expect(snapshot.opening).toBe(2000);
+  expect(snapshot.remainder).toBe(500);
+  expect(snapshot.closing).toBe(2500);
+});
+
+test("skipping the first Opening leaves Cash at 0", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+
+  expect(ledger.snapshot(ada)).toMatchObject({ opening: 0, remainder: 0, closing: 0 });
+});
+
+test("the next Month's Opening is this Month's Closing", () => {
+  let now = new Date("2026-09-04T10:00:00Z");
+  const ledger = createLedger({ now: () => now });
+  ledger.setOpening(ada, 2000);
+  ledger.addIncome(ada, {
+    amount: 500,
+    date: "2026-09-04",
+    description: "salary",
+  });
+  expect(ledger.snapshot(ada)).toMatchObject({ opening: 2000, remainder: 500, closing: 2500 });
+
+  now = new Date("2026-10-04T10:00:00Z");
+  expect(ledger.snapshot(ada)).toMatchObject({ opening: 2500, remainder: 0, closing: 2500 });
+});
+
+test("editing or deleting a Transaction in a past Month updates later Openings", () => {
+  let now = new Date("2026-09-04T10:00:00Z");
+  const ledger = createLedger({ now: () => now });
+  ledger.setOpening(ada, 2000);
+  const income = ledger.addIncome(ada, {
+    amount: 500,
+    date: "2026-09-04",
+    description: "salary",
+  });
+
+  now = new Date("2026-10-04T10:00:00Z");
+  expect(ledger.snapshot(ada).opening).toBe(2500);
+
+  ledger.editIncome(ada, income.id, {
+    amount: 100,
+    date: "2026-09-04",
+    description: "salary",
+  });
+  expect(ledger.snapshot(ada).opening).toBe(2100);
+
+  ledger.deleteIncome(ada, income.id);
+  expect(ledger.snapshot(ada).opening).toBe(2000);
+});
+
+test("the first Opening can be set only in a Month with no earlier Transactions", () => {
+  let now = new Date("2026-09-04T10:00:00Z");
+  const ledger = createLedger({ now: () => now });
+  expect(ledger.snapshot(ada).canSetOpening).toBe(true);
+  ledger.setOpening(ada, 2000);
+  ledger.addIncome(ada, {
+    amount: 500,
+    date: "2026-09-04",
+    description: "salary",
+  });
+  expect(ledger.snapshot(ada).canSetOpening).toBe(true);
+
+  now = new Date("2026-10-04T10:00:00Z");
+  expect(ledger.snapshot(ada).canSetOpening).toBe(false);
+});
+
+test("a negative Opening is refused", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  expect(() => ledger.setOpening(ada, -1)).toThrow(InvalidOpeningError);
+  expect(ledger.snapshot(ada).opening).toBe(0);
 });
 
 test("Income 3000, Expenses 2000, and Investments 500 leave Remainder 500 in this Month", () => {
@@ -410,7 +507,10 @@ test("adding an Expense to a Category records it in this Month", () => {
     ],
     investments: [],
     incomes: [],
+    opening: 0,
     remainder: -12.5,
+    closing: -12.5,
+    canSetOpening: true,
     limits: [{ categoryId: groceries.id, limit: 0, spent: 12.5, overspend: true }],
     targets: [],
   });
@@ -593,7 +693,10 @@ test("the User can edit an Expense Category and an Expense, and delete an Expens
     expenses: [edited],
     investments: [],
     incomes: [],
+    opening: 0,
     remainder: -3.2,
+    closing: -3.2,
+    canSetOpening: true,
     limits: [
       { categoryId: groceries.id, limit: 0, spent: 0, overspend: false },
       { categoryId: transit.id, limit: 0, spent: 3.2, overspend: true },

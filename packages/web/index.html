@@ -25,7 +25,17 @@
         <p id="session"></p>
         <h2 id="this-month">This Month</h2>
         <p id="ledger-status" role="status"></p>
+        <p id="opening">Opening 0</p>
         <p id="remainder">Remainder 0</p>
+        <p id="closing">Closing 0</p>
+        <form id="set-opening" aria-label="Set Opening">
+          <label>
+            Opening
+            <input type="number" name="opening" step="0.01" required />
+          </label>
+          <button type="submit">Set Opening</button>
+          <button type="button" id="skip-opening">Skip</button>
+        </form>
         <ul id="limits" aria-label="Limits this month"></ul>
         <ul id="targets" aria-label="Targets this month"></ul>
         <ul id="incomes" aria-label="Income this month"></ul>
