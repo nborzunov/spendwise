@@ -631,6 +631,105 @@ test("this Month lists only Income whose date falls in the User's calendar month
   expect(ledger.snapshot(berlin).remainder).toBe(900);
 });
 
+test("a recurrent Income of 3000 appears in this Month without a one-off capture", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
+
+  const snapshot = ledger.snapshot(ada);
+  expect(snapshot.recurrentIncome).toEqual({ amount: 3000, description: "salary" });
+  expect(snapshot.incomes).toEqual([
+    { id: expect.any(String), amount: 3000, date: "2026-09-01", description: "salary" },
+  ]);
+  expect(snapshot.remainder).toBe(3000);
+});
+
+test("the next Month shows the recurrent Income without setting it again", () => {
+  let now = new Date("2026-09-04T10:00:00Z");
+  const ledger = createLedger({ now: () => now });
+  ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
+
+  now = new Date("2026-10-04T10:00:00Z");
+  const snapshot = ledger.snapshot(ada);
+  expect(snapshot.incomes).toEqual([
+    { id: expect.any(String), amount: 3000, date: "2026-10-01", description: "salary" },
+  ]);
+  expect(snapshot).toMatchObject({ opening: 3000, remainder: 3000, closing: 6000 });
+});
+
+test("the User can change or stop a recurrent Income", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
+
+  expect(ledger.setRecurrentIncome(ada, { amount: 3500, description: "pay" })).toEqual({
+    amount: 3500,
+    description: "pay",
+  });
+  expect(ledger.snapshot(ada).incomes).toEqual([
+    { id: expect.any(String), amount: 3500, date: "2026-09-01", description: "pay" },
+  ]);
+  expect(ledger.snapshot(ada).remainder).toBe(3500);
+
+  ledger.clearRecurrentIncome(ada);
+  expect(ledger.snapshot(ada).recurrentIncome).toBeNull();
+  expect(ledger.snapshot(ada).incomes).toEqual([]);
+  expect(ledger.snapshot(ada).remainder).toBe(0);
+});
+
+test("turning Recurrent Income off means scheduled Income does not apply; one-off Income still works", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
+  const gift = ledger.addIncome(ada, {
+    amount: 200,
+    date: "2026-09-04",
+    description: "gift",
+  });
+  expect(ledger.snapshot(ada).remainder).toBe(3200);
+  expect(ledger.snapshot(ada).incomes).toHaveLength(2);
+
+  ledger.setFeature(ada, "recurrentIncome", false);
+  expect(ledger.snapshot(ada).recurrentIncome).toBeNull();
+  expect(ledger.snapshot(ada).incomes).toEqual([
+    {
+      id: gift.id,
+      amount: 200,
+      date: "2026-09-04",
+      description: "gift",
+    },
+  ]);
+  expect(ledger.snapshot(ada).remainder).toBe(200);
+
+  ledger.setFeature(ada, "recurrentIncome", true);
+  expect(ledger.snapshot(ada).recurrentIncome).toEqual({ amount: 3000, description: "salary" });
+  expect(ledger.snapshot(ada).incomes).toHaveLength(2);
+  expect(ledger.snapshot(ada).remainder).toBe(3200);
+});
+
+test("turning Income off does not clear the recurrent Income rule", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
+  ledger.setFeature(ada, "income", false);
+  expect(ledger.snapshot(ada).incomes).toEqual([]);
+  expect(ledger.snapshot(ada).remainder).toBe(0);
+  expect(ledger.snapshot(ada).recurrentIncome).toEqual({ amount: 3000, description: "salary" });
+
+  ledger.setFeature(ada, "income", true);
+  expect(ledger.snapshot(ada).remainder).toBe(3000);
+  expect(ledger.snapshot(ada).recurrentIncome).toEqual({ amount: 3000, description: "salary" });
+});
+
+test("a non-positive recurrent Income amount is refused", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  expect(() => ledger.setRecurrentIncome(ada, { amount: 0, description: "zero" })).toThrow(
+    InvalidAmountError,
+  );
+  expect(() => ledger.setRecurrentIncome(ada, { amount: -1, description: "negative" })).toThrow(
+    InvalidAmountError,
+  );
+  expect(ledger.snapshot(ada).recurrentIncome).toBeNull();
+  expect(ledger.snapshot(ada).incomes).toEqual([]);
+  expect(ledger.snapshot(ada).remainder).toBe(0);
+});
+
 test("a non-positive Income amount is refused", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   expect(() =>
@@ -676,6 +775,7 @@ test("adding an Expense to a Category records it in this Month", () => {
     ],
     investments: [],
     incomes: [],
+    recurrentIncome: null,
     opening: 0,
     remainder: -12.5,
     closing: -12.5,
@@ -869,6 +969,7 @@ test("the User can edit an Expense Category and an Expense, and delete an Expens
     expenses: [edited],
     investments: [],
     incomes: [],
+    recurrentIncome: null,
     opening: 0,
     remainder: -3.2,
     closing: -3.2,

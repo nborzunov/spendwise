@@ -12,6 +12,7 @@ const apiProxy = {
   "/expenses": apiOrigin,
   "/investments": apiOrigin,
   "/incomes": apiOrigin,
+  "/recurrent-income": apiOrigin,
   "/month-limits": apiOrigin,
   "/opening": apiOrigin,
   "/features": apiOrigin,

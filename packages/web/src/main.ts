@@ -10,6 +10,7 @@ import type {
   Month,
   MonthLimit,
   MonthTarget,
+  RecurrentIncome,
   User,
 } from "@finance-tracker/domain";
 import "./style.css";
@@ -444,7 +445,7 @@ function renderLedger(view: LedgerView, snapshot: LedgerSnapshot): void {
     ...snapshot.investmentCategories.map((category) => investmentCategoryItem(category, view)),
   );
   view.featuresList.replaceChildren(
-    ...snapshot.features.map((feature) => featureItem(feature, view)),
+    ...snapshot.features.map((feature) => featureItem(feature, snapshot.recurrentIncome, view)),
   );
   fillCategorySelect(view.addExpenseForm, snapshot.categories);
   fillCategorySelect(view.addInvestmentForm, snapshot.investmentCategories);
@@ -454,7 +455,11 @@ function featureOn(snapshot: LedgerSnapshot, id: FeatureId): boolean {
   return snapshot.features.find((feature) => feature.id === id)?.enabled !== false;
 }
 
-function featureItem(feature: Feature, view: LedgerView): HTMLLIElement {
+function featureItem(
+  feature: Feature,
+  recurrentIncome: RecurrentIncome | null,
+  view: LedgerView,
+): HTMLLIElement {
   const item = document.createElement("li");
   const row = document.createElement("label");
   const toggle = document.createElement("input");
@@ -477,7 +482,55 @@ function featureItem(feature: Feature, view: LedgerView): HTMLLIElement {
   });
   row.append(feature.name, toggle);
   item.append(row);
+  if (feature.id === "recurrentIncome" && feature.enabled) {
+    item.append(recurrentIncomeForm(recurrentIncome, view));
+  }
   return item;
+}
+
+function recurrentIncomeForm(
+  recurrent: RecurrentIncome | null,
+  view: LedgerView,
+): HTMLFormElement {
+  const form = document.createElement("form");
+  form.setAttribute("aria-label", "Recurrent Income");
+  form.append(
+    labeled("Amount", numberInput("amount", recurrent?.amount ?? 0)),
+    labeled("Description", textInput("description", recurrent?.description ?? "")),
+  );
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.textContent = "Save recurrent Income";
+  form.append(save);
+  if (recurrent) {
+    const stop = document.createElement("button");
+    stop.type = "button";
+    stop.textContent = "Stop recurrent Income";
+    stop.addEventListener("click", () => {
+      void mutate("/recurrent-income", { method: "DELETE" }, view).catch(() => {
+        view.ledgerStatus.textContent = "Could not reach the tracker.";
+      });
+    });
+    form.append(stop);
+  }
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    void mutate(
+      "/recurrent-income",
+      {
+        method: "PUT",
+        body: {
+          amount: Number(data.get("amount")),
+          description: String(data.get("description") ?? ""),
+        },
+      },
+      view,
+    ).catch(() => {
+      view.ledgerStatus.textContent = "Could not reach the tracker.";
+    });
+  });
+  return form;
 }
 
 function limitItem(entry: MonthLimit, categories: ExpenseCategory[], view: LedgerView): HTMLLIElement {
@@ -640,6 +693,13 @@ function incomeItem(income: Income, view: LedgerView): HTMLLIElement {
     labeled("Date", dateInput(income.date)),
     labeled("Description", textInput("description", income.description)),
   );
+  if (income.id.startsWith("recurrent:")) {
+    row.querySelectorAll("input").forEach((input) => {
+      input.disabled = true;
+    });
+    item.append(row);
+    return item;
+  }
   const save = document.createElement("button");
   save.type = "submit";
   save.textContent = "Save income";
