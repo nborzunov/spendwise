@@ -465,7 +465,15 @@ function featureItem(feature: Feature, view: LedgerView): HTMLLIElement {
       `/features/${feature.id}`,
       { method: "PATCH", body: { enabled: toggle.checked } },
       view,
-    );
+    )
+      .then((ok) => {
+        if (!ok) {
+          toggle.checked = feature.enabled;
+        }
+      })
+      .catch(() => {
+        toggle.checked = feature.enabled;
+      });
   });
   row.append(feature.name, toggle);
   item.append(row);

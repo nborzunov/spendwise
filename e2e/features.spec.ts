@@ -66,6 +66,22 @@ test("turning Income off hides Remainder; Expenses stay", async ({ page, request
   await expect(page.getByRole("form", { name: "Add Expense" })).toBeVisible();
 });
 
+test("a failed Feature toggle does not leave the switch off", async ({ page, request }) => {
+  await signIn(page, request, "features-fail@example.com");
+  await page.route("**/features/**", (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "Could not save." }),
+    }),
+  );
+
+  const limits = page.getByRole("list", { name: "Features" }).getByRole("checkbox", { name: "Limits" });
+  await limits.uncheck();
+  await expect(limits).toBeChecked();
+  await expect(page.getByRole("status").last()).toContainText("Could not save");
+});
+
 async function signIn(page: Page, request: APIRequestContext, email: string): Promise<void> {
   await page.goto("/");
   await page.getByLabel("Email").fill(email);
