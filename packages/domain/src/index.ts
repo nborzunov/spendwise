@@ -39,6 +39,11 @@ export type Income = {
   description: string;
 };
 
+export type RecurrentIncome = {
+  amount: number;
+  description: string;
+};
+
 export type Month = {
   year: number;
   month: number;
@@ -73,6 +78,7 @@ export type LedgerSnapshot = {
   expenses: Expense[];
   investments: Investment[];
   incomes: Income[];
+  recurrentIncome: RecurrentIncome | null;
   opening: number;
   remainder: number;
   closing: number;
@@ -131,6 +137,11 @@ export type Ledger = {
     input: { amount: number; date: string; description: string },
   ): Income;
   deleteIncome(user: User, id: string): void;
+  setRecurrentIncome(
+    user: User,
+    input: { amount: number; description: string },
+  ): RecurrentIncome;
+  clearRecurrentIncome(user: User): void;
   setMonthLimit(user: User, categoryId: string, limit: number): void;
   setOpening(user: User, opening: number): void;
   setFeature(user: User, id: string, enabled: boolean): void;
@@ -235,6 +246,7 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
   const expensesByUser = new Map<string, Expense[]>();
   const investmentsByUser = new Map<string, Investment[]>();
   const incomesByUser = new Map<string, Income[]>();
+  const recurrentByUser = new Map<string, StoredRecurrent[]>();
   const limitsByUser = new Map<string, Map<string, Map<string, number>>>();
   const targetsByUser = new Map<string, Map<string, Map<string, number>>>();
   const openingByUser = new Map<string, number>();
@@ -387,6 +399,34 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       incomesByUser.set(user.id, next);
     },
 
+    setRecurrentIncome(user, input) {
+      const amount = requireAmount(input.amount);
+      const description = input.description;
+      const current = monthInTimezone(now(), user.timezone);
+      const segments = (recurrentByUser.get(user.id) ?? []).map((segment) => ({ ...segment }));
+      const open = segments.find((segment) => !segment.end);
+      if (open && sameMonth(open.start, current)) {
+        open.amount = amount;
+        open.description = description;
+      } else {
+        if (open) {
+          open.end = current;
+        }
+        segments.push({ amount, description, start: current });
+      }
+      recurrentByUser.set(user.id, segments);
+      return { amount, description };
+    },
+
+    clearRecurrentIncome(user) {
+      const segments = (recurrentByUser.get(user.id) ?? []).map((segment) => ({ ...segment }));
+      const open = segments.find((segment) => !segment.end);
+      if (open) {
+        open.end = monthInTimezone(now(), user.timezone);
+        recurrentByUser.set(user.id, segments);
+      }
+    },
+
     setMonthLimit(user, categoryId, limit) {
       requireCategory(categoriesByUser, user.id, categoryId);
       const month = monthInTimezone(now(), user.timezone);
@@ -420,15 +460,23 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       const allExpenses = expensesByUser.get(user.id) ?? [];
       const allInvestments = investmentsByUser.get(user.id) ?? [];
       const allIncomes = incomesByUser.get(user.id) ?? [];
+      const segments = recurrentByUser.get(user.id) ?? [];
+      const openRecurrent = segments.find((segment) => !segment.end) ?? null;
+      const recurrentFeatureOn = featureOn(disabled, "recurrentIncome");
+      const applyRecurrent = featureOn(disabled, "income") && recurrentFeatureOn;
       const expenses = allExpenses.filter((expense) => inMonth(expense.date, month));
       const investments = featureOn(disabled, "investments")
         ? allInvestments.filter((investment) => inMonth(investment.date, month))
         : [];
+      const scheduled = applyRecurrent ? scheduledIncome(segments, month) : [];
       const incomes = featureOn(disabled, "income")
-        ? allIncomes.filter((income) => inMonth(income.date, month))
+        ? [...scheduled, ...allIncomes.filter((income) => inMonth(income.date, month))]
         : [];
       const remainder = monthRemainder(incomes, expenses, investments);
-      const priorIncomes = allIncomes.filter((income) => beforeMonth(income.date, month));
+      const priorIncomes = [
+        ...(applyRecurrent ? priorScheduledIncome(segments, month) : []),
+        ...allIncomes.filter((income) => beforeMonth(income.date, month)),
+      ];
       const priorExpenses = allExpenses.filter((expense) => beforeMonth(expense.date, month));
       const priorInvestments = allInvestments.filter((investment) =>
         beforeMonth(investment.date, month),
@@ -447,6 +495,10 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
         expenses,
         investments,
         incomes,
+        recurrentIncome:
+          recurrentFeatureOn && openRecurrent
+            ? { amount: openRecurrent.amount, description: openRecurrent.description }
+            : null,
         opening,
         remainder,
         closing: opening + remainder,
@@ -582,6 +634,58 @@ function makeIncome(
     date: input.date,
     description: input.description,
   };
+}
+
+function incomeFromRecurrent(recurrent: RecurrentIncome, month: Month): Income {
+  return {
+    id: `recurrent:${monthKey(month)}`,
+    amount: recurrent.amount,
+    date: `${monthKey(month)}-01`,
+    description: recurrent.description,
+  };
+}
+
+type StoredRecurrent = RecurrentIncome & { start: Month; end?: Month };
+
+function sameMonth(left: Month, right: Month): boolean {
+  return left.year === right.year && left.month === right.month;
+}
+
+function monthOnOrAfter(month: Month, start: Month): boolean {
+  return month.year > start.year || (month.year === start.year && month.month >= start.month);
+}
+
+function coversMonth(segment: StoredRecurrent, month: Month): boolean {
+  return monthOnOrAfter(month, segment.start) && (!segment.end || !monthOnOrAfter(month, segment.end));
+}
+
+function scheduledIncome(segments: StoredRecurrent[], month: Month): Income[] {
+  const segment = segments.find((entry) => coversMonth(entry, month));
+  return segment ? [incomeFromRecurrent(segment, month)] : [];
+}
+
+function priorScheduledIncome(segments: StoredRecurrent[], month: Month): Income[] {
+  const starts = segments.map((segment) => segment.start);
+  if (starts.length === 0) {
+    return [];
+  }
+  const earliest = starts.reduce((min, start) => (monthOnOrAfter(start, min) ? min : start));
+  return monthsBefore(earliest, month).flatMap((entry) => scheduledIncome(segments, entry));
+}
+
+function monthsBefore(start: Month, month: Month): Month[] {
+  const months: Month[] = [];
+  let year = start.year;
+  let monthNumber = start.month;
+  while (year < month.year || (year === month.year && monthNumber < month.month)) {
+    months.push({ year, month: monthNumber });
+    monthNumber += 1;
+    if (monthNumber > 12) {
+      monthNumber = 1;
+      year += 1;
+    }
+  }
+  return months;
 }
 
 function makeInvestment(

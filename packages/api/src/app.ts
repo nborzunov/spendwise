@@ -213,6 +213,21 @@ export function createApp(options: AppOptions = {}): Hono {
     }),
   );
 
+  app.put("/recurrent-income", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.setRecurrentIncome(user, {
+        amount: numberField(body, "amount"),
+        description: stringField(body, "description"),
+      });
+    }),
+  );
+
+  app.delete("/recurrent-income", (context) =>
+    mutateLedger(context, (user) => {
+      ledger.clearRecurrentIncome(user);
+    }),
+  );
+
   async function mutateLedger(context: Context, run: (user: User, body: Record<string, unknown>) => void) {
     const user = sessionUser(context);
     if (!user) {

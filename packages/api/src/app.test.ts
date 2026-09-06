@@ -413,6 +413,71 @@ test("a zero-amount Income is refused and does not appear in this Month", async 
   expect(body.remainder).toBe(0);
 });
 
+test("a signed-in User can set, change, and stop a recurrent Income", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const saved = await app.request("/recurrent-income", {
+    method: "PUT",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ amount: 3000, description: "salary" }),
+  });
+  expect(saved.status).toBe(200);
+  const ledger = (await saved.json()) as {
+    remainder: number;
+    recurrentIncome: { amount: number; description: string } | null;
+    incomes: { amount: number; date: string; description: string }[];
+  };
+  expect(ledger.recurrentIncome).toEqual({ amount: 3000, description: "salary" });
+  expect(ledger.incomes).toEqual([
+    { id: expect.any(String), amount: 3000, date: "2026-09-01", description: "salary" },
+  ]);
+  expect(ledger.remainder).toBe(3000);
+
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(listed.status).toBe(200);
+  expect(await listed.json()).toEqual(ledger);
+
+  const changed = await app.request("/recurrent-income", {
+    method: "PUT",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ amount: 3500, description: "pay" }),
+  });
+  expect(changed.status).toBe(200);
+  expect(await changed.json()).toMatchObject({
+    recurrentIncome: { amount: 3500, description: "pay" },
+    remainder: 3500,
+  });
+
+  const stopped = await app.request("/recurrent-income", {
+    method: "DELETE",
+    headers: { cookie },
+  });
+  expect(stopped.status).toBe(200);
+  expect(await stopped.json()).toMatchObject({
+    recurrentIncome: null,
+    remainder: 0,
+    incomes: [],
+  });
+});
+
+test("a zero-amount recurrent Income is refused and does not appear in this Month", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const refused = await app.request("/recurrent-income", {
+    method: "PUT",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ amount: 0, description: "zero" }),
+  });
+  expect(refused.status).toBe(400);
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  const body = (await listed.json()) as {
+    incomes: unknown[];
+    remainder: number;
+    recurrentIncome: unknown;
+  };
+  expect(body.recurrentIncome).toBeNull();
+  expect(body.incomes).toEqual([]);
+  expect(body.remainder).toBe(0);
+});
+
 test("a signed-in User can add an Investment and see Remainder subtract it", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const groceries = await createCategory(app, cookie, "Groceries");
