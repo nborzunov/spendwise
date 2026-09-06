@@ -38,4 +38,7 @@ playwright/.cache/
 /slovely/
 
 # Copied Cursor skills (Matt Pocock pack and extras). Keep local; do not commit.
-.cursor/skills/
+# Exception: this repo's /implement override (no /code-review unless asked).
+.cursor/skills/*
+!.cursor/skills/implement/
+!.cursor/skills/implement/SKILL.md

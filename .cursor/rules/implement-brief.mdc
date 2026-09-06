@@ -13,6 +13,8 @@ GitHub repo is `nborzunov/spendwise-bot` (origin). `gh` infers it from the clone
 
 **rtk:** prefix with `rtk` (`~/.local/bin/rtk`, on PATH). If the shell says `command not found: rtk`, rerun that command without `rtk` once. Never `which rtk`, never glob or `ls` for it.
 
+**Tests:** during TDD, only the file you expect to go red then green. Typecheck, Playwright, and the full suite once before the PR — not after every edit.
+
 **Skills — read these paths, do not glob other trees:**
 
 - TDD: `.cursor/skills/tdd/SKILL.md`
