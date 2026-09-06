@@ -65,7 +65,10 @@ export type LedgerSnapshot = {
   expenses: Expense[];
   investments: Investment[];
   incomes: Income[];
+  opening: number;
   remainder: number;
+  closing: number;
+  canSetOpening: boolean;
   limits: MonthLimit[];
   targets: MonthTarget[];
 };
@@ -120,6 +123,7 @@ export type Ledger = {
   ): Income;
   deleteIncome(user: User, id: string): void;
   setMonthLimit(user: User, categoryId: string, limit: number): void;
+  setOpening(user: User, opening: number): void;
   snapshot(user: User): LedgerSnapshot;
 };
 
@@ -179,6 +183,13 @@ export class InvalidTargetError extends Error {
   }
 }
 
+export class InvalidOpeningError extends Error {
+  constructor() {
+    super("opening must not be negative");
+    this.name = "InvalidOpeningError";
+  }
+}
+
 export class InvalidNameError extends Error {
   constructor() {
     super("category name is required");
@@ -209,6 +220,7 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
   const incomesByUser = new Map<string, Income[]>();
   const limitsByUser = new Map<string, Map<string, Map<string, number>>>();
   const targetsByUser = new Map<string, Map<string, Map<string, number>>>();
+  const openingByUser = new Map<string, number>();
   let nextId = 1;
 
   return {
@@ -365,22 +377,29 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       monthAmounts(limitsByUser, user.id, month).set(categoryId, requireLimit(limit));
     },
 
+    setOpening(user, opening) {
+      openingByUser.set(user.id, requireOpening(opening));
+    },
+
     snapshot(user) {
       const month = monthInTimezone(now(), user.timezone);
       const categories = categoriesByUser.get(user.id) ?? [];
       const investmentCategories = investmentCategoriesByUser.get(user.id) ?? [];
-      const expenses = (expensesByUser.get(user.id) ?? []).filter((expense) =>
-        inMonth(expense.date, month),
+      const allExpenses = expensesByUser.get(user.id) ?? [];
+      const allInvestments = investmentsByUser.get(user.id) ?? [];
+      const allIncomes = incomesByUser.get(user.id) ?? [];
+      const expenses = allExpenses.filter((expense) => inMonth(expense.date, month));
+      const investments = allInvestments.filter((investment) => inMonth(investment.date, month));
+      const incomes = allIncomes.filter((income) => inMonth(income.date, month));
+      const remainder = monthRemainder(incomes, expenses, investments);
+      const priorIncomes = allIncomes.filter((income) => beforeMonth(income.date, month));
+      const priorExpenses = allExpenses.filter((expense) => beforeMonth(expense.date, month));
+      const priorInvestments = allInvestments.filter((investment) =>
+        beforeMonth(investment.date, month),
       );
-      const investments = (investmentsByUser.get(user.id) ?? []).filter((investment) =>
-        inMonth(investment.date, month),
-      );
-      const incomes = (incomesByUser.get(user.id) ?? []).filter((income) =>
-        inMonth(income.date, month),
-      );
-      const incomeTotal = incomes.reduce((sum, income) => sum + income.amount, 0);
-      const expenseTotal = expenses.reduce((sum, expense) => sum + expense.amount, 0);
-      const investmentTotal = investments.reduce((sum, investment) => sum + investment.amount, 0);
+      const opening =
+        (openingByUser.get(user.id) ?? 0) +
+        monthRemainder(priorIncomes, priorExpenses, priorInvestments);
       return {
         month,
         categories,
@@ -388,7 +407,11 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
         expenses,
         investments,
         incomes,
-        remainder: incomeTotal - expenseTotal - investmentTotal,
+        opening,
+        remainder,
+        closing: opening + remainder,
+        canSetOpening:
+          priorIncomes.length + priorExpenses.length + priorInvestments.length === 0,
         limits: ensureMonthLimits(limitsByUser, user.id, month, categories).map((entry) => {
           const spent = expenses
             .filter((expense) => expense.categoryId === entry.categoryId)
@@ -567,6 +590,13 @@ function requireTarget(value: number): number {
   return value;
 }
 
+function requireOpening(value: number): number {
+  if (!(value >= 0) || !Number.isFinite(value)) {
+    throw new InvalidOpeningError();
+  }
+  return value;
+}
+
 function requireName(value: string): string {
   const name = value.trim();
   if (!name) {
@@ -588,6 +618,21 @@ function requireUniqueName(
 function inMonth(date: string, month: Month): boolean {
   const [year, monthNumber] = date.split("-").map(Number);
   return year === month.year && monthNumber === month.month;
+}
+
+function beforeMonth(date: string, month: Month): boolean {
+  const [year, monthNumber] = date.split("-").map(Number);
+  return year < month.year || (year === month.year && monthNumber < month.month);
+}
+
+function monthRemainder(
+  incomes: { amount: number }[],
+  expenses: { amount: number }[],
+  investments: { amount: number }[],
+): number {
+  const total = (items: { amount: number }[]) =>
+    items.reduce((sum, item) => sum + item.amount, 0);
+  return total(incomes) - total(expenses) - total(investments);
 }
 
 function monthInTimezone(at: Date, timezone: string): Month {

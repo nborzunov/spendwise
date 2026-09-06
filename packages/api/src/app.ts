@@ -9,6 +9,7 @@ import {
   InvalidAmountError,
   InvalidLimitError,
   InvalidNameError,
+  InvalidOpeningError,
   InvalidTargetError,
   UnknownCategoryError,
   UnknownExpenseError,
@@ -142,6 +143,12 @@ export function createApp(options: AppOptions = {}): Hono {
   app.patch("/month-limits/:categoryId", (context) =>
     mutateLedger(context, (user, body) => {
       ledger.setMonthLimit(user, context.req.param("categoryId"), numberField(body, "limit"));
+    }),
+  );
+
+  app.put("/opening", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.setOpening(user, numberField(body, "opening"));
     }),
   );
 
@@ -285,6 +292,7 @@ function ledgerFailure(
   if (
     error instanceof InvalidAmountError ||
     error instanceof InvalidLimitError ||
+    error instanceof InvalidOpeningError ||
     error instanceof InvalidTargetError ||
     error instanceof InvalidNameError ||
     error instanceof DuplicateCategoryError ||

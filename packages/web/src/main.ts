@@ -19,7 +19,11 @@ const signedIn = document.querySelector<HTMLParagraphElement>("#session");
 const submit = form?.querySelector("button");
 const ledgerSection = document.querySelector<HTMLElement>("#ledger");
 const thisMonth = document.querySelector<HTMLHeadingElement>("#this-month");
+const opening = document.querySelector<HTMLParagraphElement>("#opening");
 const remainder = document.querySelector<HTMLParagraphElement>("#remainder");
+const closing = document.querySelector<HTMLParagraphElement>("#closing");
+const setOpeningForm = document.querySelector<HTMLFormElement>("#set-opening");
+const skipOpening = document.querySelector<HTMLButtonElement>("#skip-opening");
 const ledgerStatus = document.querySelector<HTMLParagraphElement>("#ledger-status");
 const expensesList = document.querySelector<HTMLUListElement>("#expenses");
 const investmentsList = document.querySelector<HTMLUListElement>("#investments");
@@ -42,7 +46,11 @@ if (
   submit &&
   ledgerSection &&
   thisMonth &&
+  opening &&
   remainder &&
+  closing &&
+  setOpeningForm &&
+  skipOpening &&
   ledgerStatus &&
   expensesList &&
   investmentsList &&
@@ -62,7 +70,10 @@ if (
     signedIn,
     ledgerSection,
     thisMonth,
+    opening,
     remainder,
+    closing,
+    setOpeningForm,
     ledgerStatus,
     expensesList,
     investmentsList,
@@ -113,6 +124,17 @@ if (
       view.ledgerStatus.textContent = "Could not reach the tracker.";
     });
   });
+  setOpeningForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void onSetOpening(setOpeningForm, view).catch(() => {
+      view.ledgerStatus.textContent = "Could not reach the tracker.";
+    });
+  });
+  skipOpening.addEventListener("click", () => {
+    void onSkipOpening(view).catch(() => {
+      view.ledgerStatus.textContent = "Could not reach the tracker.";
+    });
+  });
 }
 
 type LedgerView = {
@@ -120,7 +142,10 @@ type LedgerView = {
   signedIn: HTMLParagraphElement;
   ledgerSection: HTMLElement;
   thisMonth: HTMLHeadingElement;
+  opening: HTMLParagraphElement;
   remainder: HTMLParagraphElement;
+  closing: HTMLParagraphElement;
+  setOpeningForm: HTMLFormElement;
   ledgerStatus: HTMLParagraphElement;
   expensesList: HTMLUListElement;
   investmentsList: HTMLUListElement;
@@ -254,6 +279,18 @@ async function onAddIncome(form: HTMLFormElement, view: LedgerView): Promise<voi
   }
 }
 
+async function onSetOpening(form: HTMLFormElement, view: LedgerView): Promise<void> {
+  await mutate(
+    "/opening",
+    { method: "PUT", body: { opening: Number(new FormData(form).get("opening")) } },
+    view,
+  );
+}
+
+async function onSkipOpening(view: LedgerView): Promise<void> {
+  await mutate("/opening", { method: "PUT", body: { opening: 0 } }, view);
+}
+
 function categoryBody(data: FormData): Record<string, unknown> {
   return {
     name: String(data.get("name") ?? ""),
@@ -326,7 +363,14 @@ async function mutate(
 
 function renderLedger(view: LedgerView, snapshot: LedgerSnapshot): void {
   view.thisMonth.textContent = `This Month — ${formatMonth(snapshot.month)}`;
+  view.opening.textContent = `Opening ${snapshot.opening}`;
   view.remainder.textContent = `Remainder ${snapshot.remainder}`;
+  view.closing.textContent = `Closing ${snapshot.closing}`;
+  view.setOpeningForm.hidden = !snapshot.canSetOpening;
+  const openingInput = view.setOpeningForm.querySelector<HTMLInputElement>('input[name="opening"]');
+  if (openingInput && snapshot.canSetOpening) {
+    openingInput.value = String(snapshot.opening);
+  }
   view.limitsList.replaceChildren(
     ...snapshot.limits.map((entry) => limitItem(entry, snapshot.categories, view)),
   );
