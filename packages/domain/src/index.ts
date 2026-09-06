@@ -10,7 +10,21 @@ export type ExpenseCategory = {
   defaultLimit: number;
 };
 
+export type InvestmentCategory = {
+  id: string;
+  name: string;
+  defaultTarget: number;
+};
+
 export type Expense = {
+  id: string;
+  categoryId: string;
+  amount: number;
+  date: string;
+  description: string;
+};
+
+export type Investment = {
   id: string;
   categoryId: string;
   amount: number;
@@ -37,13 +51,23 @@ export type MonthLimit = {
   overspend: boolean;
 };
 
+export type MonthTarget = {
+  categoryId: string;
+  target: number;
+  invested: number;
+  success: boolean;
+};
+
 export type LedgerSnapshot = {
   month: Month;
   categories: ExpenseCategory[];
+  investmentCategories: InvestmentCategory[];
   expenses: Expense[];
+  investments: Investment[];
   incomes: Income[];
   remainder: number;
   limits: MonthLimit[];
+  targets: MonthTarget[];
 };
 
 export type CategoryInput = {
@@ -51,9 +75,20 @@ export type CategoryInput = {
   defaultLimit?: number;
 };
 
+export type InvestmentCategoryInput = {
+  name: string;
+  defaultTarget?: number;
+};
+
 export type Ledger = {
   createExpenseCategory(user: User, input: CategoryInput): ExpenseCategory;
   editExpenseCategory(user: User, id: string, input: CategoryInput): ExpenseCategory;
+  createInvestmentCategory(user: User, input: InvestmentCategoryInput): InvestmentCategory;
+  editInvestmentCategory(
+    user: User,
+    id: string,
+    input: InvestmentCategoryInput,
+  ): InvestmentCategory;
   addExpense(
     user: User,
     input: { categoryId: string; amount: number; date: string; description: string },
@@ -64,6 +99,16 @@ export type Ledger = {
     input: { categoryId: string; amount: number; date: string; description: string },
   ): Expense;
   deleteExpense(user: User, id: string): void;
+  addInvestment(
+    user: User,
+    input: { categoryId: string; amount: number; date: string; description: string },
+  ): Investment;
+  editInvestment(
+    user: User,
+    id: string,
+    input: { categoryId: string; amount: number; date: string; description: string },
+  ): Investment;
+  deleteInvestment(user: User, id: string): void;
   addIncome(
     user: User,
     input: { amount: number; date: string; description: string },
@@ -85,6 +130,13 @@ export class UnknownCategoryError extends Error {
   }
 }
 
+export class UnknownInvestmentCategoryError extends Error {
+  constructor() {
+    super("unknown investment category");
+    this.name = "UnknownInvestmentCategoryError";
+  }
+}
+
 export class UnknownExpenseError extends Error {
   constructor() {
     super("unknown expense");
@@ -96,6 +148,13 @@ export class UnknownIncomeError extends Error {
   constructor() {
     super("unknown income");
     this.name = "UnknownIncomeError";
+  }
+}
+
+export class UnknownInvestmentError extends Error {
+  constructor() {
+    super("unknown investment");
+    this.name = "UnknownInvestmentError";
   }
 }
 
@@ -113,6 +172,13 @@ export class InvalidLimitError extends Error {
   }
 }
 
+export class InvalidTargetError extends Error {
+  constructor() {
+    super("target must not be negative");
+    this.name = "InvalidTargetError";
+  }
+}
+
 export class InvalidNameError extends Error {
   constructor() {
     super("category name is required");
@@ -127,12 +193,22 @@ export class DuplicateCategoryError extends Error {
   }
 }
 
+export class DuplicateInvestmentCategoryError extends Error {
+  constructor() {
+    super("an investment category with that name already exists");
+    this.name = "DuplicateInvestmentCategoryError";
+  }
+}
+
 export function createLedger(options: { now?: () => Date } = {}): Ledger {
   const now = options.now ?? (() => new Date());
   const categoriesByUser = new Map<string, ExpenseCategory[]>();
+  const investmentCategoriesByUser = new Map<string, InvestmentCategory[]>();
   const expensesByUser = new Map<string, Expense[]>();
+  const investmentsByUser = new Map<string, Investment[]>();
   const incomesByUser = new Map<string, Income[]>();
   const limitsByUser = new Map<string, Map<string, Map<string, number>>>();
+  const targetsByUser = new Map<string, Map<string, Map<string, number>>>();
   let nextId = 1;
 
   return {
@@ -159,6 +235,35 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       const next = owned.slice();
       next.splice(index, 1, updated);
       categoriesByUser.set(user.id, next);
+      return updated;
+    },
+
+    createInvestmentCategory(user, input) {
+      const owned = investmentCategoriesByUser.get(user.id) ?? [];
+      const category = { id: String(nextId++), ...requireInvestmentCategoryFields(owned, input) };
+      investmentCategoriesByUser.set(user.id, [...owned, category]);
+      return category;
+    },
+
+    editInvestmentCategory(user, id, input) {
+      const owned = investmentCategoriesByUser.get(user.id) ?? [];
+      const index = owned.findIndex((category) => category.id === id);
+      if (index < 0) {
+        throw new UnknownInvestmentCategoryError();
+      }
+      const updated = {
+        id,
+        ...requireInvestmentCategoryFields(
+          owned.filter((category) => category.id !== id),
+          {
+            name: input.name,
+            defaultTarget: input.defaultTarget ?? owned[index].defaultTarget,
+          },
+        ),
+      };
+      const next = owned.slice();
+      next.splice(index, 1, updated);
+      investmentCategoriesByUser.set(user.id, next);
       return updated;
     },
 
@@ -190,6 +295,36 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       const next = owned.slice();
       next.splice(index, 1);
       expensesByUser.set(user.id, next);
+    },
+
+    addInvestment(user, input) {
+      const investment = makeInvestment(investmentCategoriesByUser, user.id, String(nextId++), input);
+      investmentsByUser.set(user.id, [...(investmentsByUser.get(user.id) ?? []), investment]);
+      return investment;
+    },
+
+    editInvestment(user, id, input) {
+      const owned = investmentsByUser.get(user.id) ?? [];
+      const index = owned.findIndex((investment) => investment.id === id);
+      if (index < 0) {
+        throw new UnknownInvestmentError();
+      }
+      const updated = makeInvestment(investmentCategoriesByUser, user.id, id, input);
+      const next = owned.slice();
+      next.splice(index, 1, updated);
+      investmentsByUser.set(user.id, next);
+      return updated;
+    },
+
+    deleteInvestment(user, id) {
+      const owned = investmentsByUser.get(user.id) ?? [];
+      const index = owned.findIndex((investment) => investment.id === id);
+      if (index < 0) {
+        throw new UnknownInvestmentError();
+      }
+      const next = owned.slice();
+      next.splice(index, 1);
+      investmentsByUser.set(user.id, next);
     },
 
     addIncome(user, input) {
@@ -227,32 +362,51 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       const month = monthInTimezone(now(), user.timezone);
       const categories = categoriesByUser.get(user.id) ?? [];
       ensureMonthLimits(limitsByUser, user.id, month, categories);
-      monthLimits(limitsByUser, user.id, month).set(categoryId, requireLimit(limit));
+      monthAmounts(limitsByUser, user.id, month).set(categoryId, requireLimit(limit));
     },
 
     snapshot(user) {
       const month = monthInTimezone(now(), user.timezone);
       const categories = categoriesByUser.get(user.id) ?? [];
+      const investmentCategories = investmentCategoriesByUser.get(user.id) ?? [];
       const expenses = (expensesByUser.get(user.id) ?? []).filter((expense) =>
         inMonth(expense.date, month),
+      );
+      const investments = (investmentsByUser.get(user.id) ?? []).filter((investment) =>
+        inMonth(investment.date, month),
       );
       const incomes = (incomesByUser.get(user.id) ?? []).filter((income) =>
         inMonth(income.date, month),
       );
       const incomeTotal = incomes.reduce((sum, income) => sum + income.amount, 0);
       const expenseTotal = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+      const investmentTotal = investments.reduce((sum, investment) => sum + investment.amount, 0);
       return {
         month,
         categories,
+        investmentCategories,
         expenses,
+        investments,
         incomes,
-        remainder: incomeTotal - expenseTotal,
+        remainder: incomeTotal - expenseTotal - investmentTotal,
         limits: ensureMonthLimits(limitsByUser, user.id, month, categories).map((entry) => {
           const spent = expenses
             .filter((expense) => expense.categoryId === entry.categoryId)
             .reduce((sum, expense) => sum + expense.amount, 0);
           return { ...entry, spent, overspend: spent > entry.limit };
         }),
+        targets: ensureMonthTargets(targetsByUser, user.id, month, investmentCategories).map(
+          (entry) => {
+            const invested = investments
+              .filter((investment) => investment.categoryId === entry.categoryId)
+              .reduce((sum, investment) => sum + investment.amount, 0);
+            return {
+              ...entry,
+              invested,
+              success: entry.target > 0 && invested >= entry.target,
+            };
+          },
+        ),
       };
     },
   };
@@ -262,15 +416,15 @@ function monthKey(month: Month): string {
   return `${month.year}-${String(month.month).padStart(2, "0")}`;
 }
 
-function monthLimits(
-  limitsByUser: Map<string, Map<string, Map<string, number>>>,
+function monthAmounts(
+  amountsByUser: Map<string, Map<string, Map<string, number>>>,
   userId: string,
   month: Month,
 ): Map<string, number> {
-  const byUser = limitsByUser.get(userId) ?? new Map<string, Map<string, number>>();
+  const byUser = amountsByUser.get(userId) ?? new Map<string, Map<string, number>>();
   const byMonth = byUser.get(monthKey(month)) ?? new Map<string, number>();
   byUser.set(monthKey(month), byMonth);
-  limitsByUser.set(userId, byUser);
+  amountsByUser.set(userId, byUser);
   return byMonth;
 }
 
@@ -280,7 +434,7 @@ function ensureMonthLimits(
   month: Month,
   categories: ExpenseCategory[],
 ): Pick<MonthLimit, "categoryId" | "limit">[] {
-  const byMonth = monthLimits(limitsByUser, userId, month);
+  const byMonth = monthAmounts(limitsByUser, userId, month);
   for (const category of categories) {
     if (!byMonth.has(category.id)) {
       byMonth.set(category.id, category.defaultLimit);
@@ -289,6 +443,24 @@ function ensureMonthLimits(
   return categories.map((category) => ({
     categoryId: category.id,
     limit: byMonth.get(category.id) ?? category.defaultLimit,
+  }));
+}
+
+function ensureMonthTargets(
+  targetsByUser: Map<string, Map<string, Map<string, number>>>,
+  userId: string,
+  month: Month,
+  categories: InvestmentCategory[],
+): Pick<MonthTarget, "categoryId" | "target">[] {
+  const byMonth = monthAmounts(targetsByUser, userId, month);
+  for (const category of categories) {
+    if (!byMonth.has(category.id)) {
+      byMonth.set(category.id, category.defaultTarget);
+    }
+  }
+  return categories.map((category) => ({
+    categoryId: category.id,
+    target: byMonth.get(category.id) ?? category.defaultTarget,
   }));
 }
 
@@ -320,6 +492,41 @@ function makeIncome(
   };
 }
 
+function makeInvestment(
+  categoriesByUser: Map<string, InvestmentCategory[]>,
+  userId: string,
+  id: string,
+  input: { categoryId: string; amount: number; date: string; description: string },
+): Investment {
+  requireInvestmentCategory(categoriesByUser, userId, input.categoryId);
+  return {
+    id,
+    categoryId: input.categoryId,
+    amount: requireAmount(input.amount),
+    date: input.date,
+    description: input.description,
+  };
+}
+
+function requireInvestmentCategory(
+  categoriesByUser: Map<string, InvestmentCategory[]>,
+  userId: string,
+  categoryId: string,
+): void {
+  if (!(categoriesByUser.get(userId) ?? []).some((category) => category.id === categoryId)) {
+    throw new UnknownInvestmentCategoryError();
+  }
+}
+
+function requireInvestmentCategoryFields(
+  siblings: InvestmentCategory[],
+  input: InvestmentCategoryInput,
+): { name: string; defaultTarget: number } {
+  const name = requireName(input.name);
+  requireUniqueName(siblings, name, DuplicateInvestmentCategoryError);
+  return { name, defaultTarget: requireTarget(input.defaultTarget ?? 0) };
+}
+
 function requireAmount(amount: number): number {
   if (!(amount > 0) || !Number.isFinite(amount)) {
     throw new InvalidAmountError();
@@ -342,13 +549,20 @@ function requireCategoryFields(
   input: CategoryInput,
 ): { name: string; defaultLimit: number } {
   const name = requireName(input.name);
-  requireUniqueName(siblings, name);
+  requireUniqueName(siblings, name, DuplicateCategoryError);
   return { name, defaultLimit: requireLimit(input.defaultLimit ?? 0) };
 }
 
 function requireLimit(value: number): number {
   if (!(value >= 0) || !Number.isFinite(value)) {
     throw new InvalidLimitError();
+  }
+  return value;
+}
+
+function requireTarget(value: number): number {
+  if (!(value >= 0) || !Number.isFinite(value)) {
+    throw new InvalidTargetError();
   }
   return value;
 }
@@ -361,9 +575,13 @@ function requireName(value: string): string {
   return name;
 }
 
-function requireUniqueName(owned: ExpenseCategory[], name: string): void {
+function requireUniqueName(
+  owned: { name: string }[],
+  name: string,
+  DuplicateError: new () => Error,
+): void {
   if (owned.some((category) => category.name.toLowerCase() === name.toLowerCase())) {
-    throw new DuplicateCategoryError();
+    throw new DuplicateError();
   }
 }
 

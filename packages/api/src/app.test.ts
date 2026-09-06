@@ -413,6 +413,148 @@ test("a zero-amount Income is refused and does not appear in this Month", async 
   expect(body.remainder).toBe(0);
 });
 
+test("a signed-in User can add an Investment and see Remainder subtract it", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const groceries = await createCategory(app, cookie, "Groceries");
+  const etfs = await createInvestmentCategory(app, cookie, "ETFs", 500);
+  await app.request("/incomes", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      amount: 3000,
+      date: "2026-09-04",
+      description: "salary",
+    }),
+  });
+  await app.request("/expenses", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: groceries,
+      amount: 2000,
+      date: "2026-09-04",
+      description: "rent",
+    }),
+  });
+
+  const added = await app.request("/investments", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: etfs,
+      amount: 500,
+      date: "2026-09-04",
+      description: "index",
+    }),
+  });
+  expect(added.status).toBe(200);
+  const ledger = (await added.json()) as {
+    remainder: number;
+    investments: { amount: number; description: string; categoryId: string }[];
+    targets: { success: boolean; invested: number; target: number; overspend?: boolean }[];
+  };
+  expect(ledger.investments).toEqual([
+    {
+      id: expect.any(String),
+      categoryId: etfs,
+      amount: 500,
+      date: "2026-09-04",
+      description: "index",
+    },
+  ]);
+  expect(ledger.remainder).toBe(500);
+  expect(ledger.targets).toEqual([
+    { categoryId: etfs, target: 500, invested: 500, success: true },
+  ]);
+  expect(ledger.targets[0]).not.toHaveProperty("overspend");
+
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(listed.status).toBe(200);
+  expect(await listed.json()).toEqual(ledger);
+});
+
+test("a signed-in User can edit and delete an Investment", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const etfs = await createInvestmentCategory(app, cookie, "ETFs");
+  const crypto = await createInvestmentCategory(app, cookie, "Crypto");
+  const created = await app.request("/investments", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: etfs,
+      amount: 500,
+      date: "2026-09-04",
+      description: "index",
+    }),
+  });
+  const investmentId = ((await created.json()) as { investments: { id: string }[] }).investments[0]
+    .id;
+
+  const edited = await app.request(`/investments/${investmentId}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: crypto,
+      amount: 200,
+      date: "2026-09-05",
+      description: "btc",
+    }),
+  });
+  expect(edited.status).toBe(200);
+  const editedBody = (await edited.json()) as {
+    investments: { description: string; amount: number; categoryId: string }[];
+    remainder: number;
+  };
+  expect(editedBody.investments).toEqual([
+    expect.objectContaining({ description: "btc", amount: 200, categoryId: crypto }),
+  ]);
+  expect(editedBody.remainder).toBe(-200);
+
+  const deleted = await app.request(`/investments/${investmentId}`, {
+    method: "DELETE",
+    headers: { cookie },
+  });
+  expect(deleted.status).toBe(200);
+  const afterDelete = (await deleted.json()) as { investments: unknown[]; remainder: number };
+  expect(afterDelete.investments).toEqual([]);
+  expect(afterDelete.remainder).toBe(0);
+});
+
+test("a zero-amount Investment is refused and does not appear in this Month", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const etfs = await createInvestmentCategory(app, cookie, "ETFs");
+  const refused = await app.request("/investments", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: etfs,
+      amount: 0,
+      date: "2026-09-04",
+      description: "zero",
+    }),
+  });
+  expect(refused.status).toBe(400);
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  const body = (await listed.json()) as { investments: unknown[]; remainder: number };
+  expect(body.investments).toEqual([]);
+  expect(body.remainder).toBe(0);
+});
+
+test("a negative Target is refused", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const refused = await app.request("/investment-categories", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ name: "ETFs", defaultTarget: -1 }),
+  });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toEqual({ error: "target must not be negative" });
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(((await listed.json()) as { investmentCategories: unknown[] }).investmentCategories).toEqual(
+    [],
+  );
+});
+
 async function signedInApp(email: string, now: string) {
   const mailer = recordingMailer();
   const app = createApp({ mailer, now: () => new Date(now) });
@@ -437,6 +579,21 @@ async function createCategory(
   });
   const body = (await response.json()) as { categories: { id: string; name: string }[] };
   return body.categories.find((category) => category.name === name)?.id ?? "";
+}
+
+async function createInvestmentCategory(
+  app: ReturnType<typeof createApp>,
+  cookie: string,
+  name: string,
+  defaultTarget = 0,
+): Promise<string> {
+  const response = await app.request("/investment-categories", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ name, defaultTarget }),
+  });
+  const body = (await response.json()) as { investmentCategories: { id: string; name: string }[] };
+  return body.investmentCategories.find((category) => category.name === name)?.id ?? "";
 }
 
 async function requestCode(

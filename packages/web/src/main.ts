@@ -2,9 +2,12 @@ import type {
   Expense,
   ExpenseCategory,
   Income,
+  Investment,
+  InvestmentCategory,
   LedgerSnapshot,
   Month,
   MonthLimit,
+  MonthTarget,
   User,
 } from "@finance-tracker/domain";
 import "./style.css";
@@ -19,12 +22,17 @@ const thisMonth = document.querySelector<HTMLHeadingElement>("#this-month");
 const remainder = document.querySelector<HTMLParagraphElement>("#remainder");
 const ledgerStatus = document.querySelector<HTMLParagraphElement>("#ledger-status");
 const expensesList = document.querySelector<HTMLUListElement>("#expenses");
+const investmentsList = document.querySelector<HTMLUListElement>("#investments");
 const incomesList = document.querySelector<HTMLUListElement>("#incomes");
 const limitsList = document.querySelector<HTMLUListElement>("#limits");
+const targetsList = document.querySelector<HTMLUListElement>("#targets");
 const categoriesList = document.querySelector<HTMLUListElement>("#categories");
+const investmentCategoriesList = document.querySelector<HTMLUListElement>("#investment-categories");
 const addExpenseForm = document.querySelector<HTMLFormElement>("#add-expense");
+const addInvestmentForm = document.querySelector<HTMLFormElement>("#add-investment");
 const addIncomeForm = document.querySelector<HTMLFormElement>("#add-income");
 const addCategoryForm = document.querySelector<HTMLFormElement>("#add-category");
+const addInvestmentCategoryForm = document.querySelector<HTMLFormElement>("#add-investment-category");
 
 if (
   form &&
@@ -37,12 +45,17 @@ if (
   remainder &&
   ledgerStatus &&
   expensesList &&
+  investmentsList &&
   incomesList &&
   limitsList &&
+  targetsList &&
   categoriesList &&
+  investmentCategoriesList &&
   addExpenseForm &&
+  addInvestmentForm &&
   addIncomeForm &&
-  addCategoryForm
+  addCategoryForm &&
+  addInvestmentCategoryForm
 ) {
   const view: LedgerView = {
     form,
@@ -52,10 +65,14 @@ if (
     remainder,
     ledgerStatus,
     expensesList,
+    investmentsList,
     incomesList,
     limitsList,
+    targetsList,
     categoriesList,
+    investmentCategoriesList,
     addExpenseForm,
+    addInvestmentForm,
     addIncomeForm,
     timezone: "UTC",
   };
@@ -72,9 +89,21 @@ if (
       view.ledgerStatus.textContent = "Could not reach the tracker.";
     });
   });
+  addInvestmentCategoryForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void onAddInvestmentCategory(addInvestmentCategoryForm, view).catch(() => {
+      view.ledgerStatus.textContent = "Could not reach the tracker.";
+    });
+  });
   addExpenseForm.addEventListener("submit", (event) => {
     event.preventDefault();
     void onAddExpense(addExpenseForm, view).catch(() => {
+      view.ledgerStatus.textContent = "Could not reach the tracker.";
+    });
+  });
+  addInvestmentForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void onAddInvestment(addInvestmentForm, view).catch(() => {
       view.ledgerStatus.textContent = "Could not reach the tracker.";
     });
   });
@@ -94,10 +123,14 @@ type LedgerView = {
   remainder: HTMLParagraphElement;
   ledgerStatus: HTMLParagraphElement;
   expensesList: HTMLUListElement;
+  investmentsList: HTMLUListElement;
   incomesList: HTMLUListElement;
   limitsList: HTMLUListElement;
+  targetsList: HTMLUListElement;
   categoriesList: HTMLUListElement;
+  investmentCategoriesList: HTMLUListElement;
   addExpenseForm: HTMLFormElement;
+  addInvestmentForm: HTMLFormElement;
   addIncomeForm: HTMLFormElement;
   timezone: string;
 };
@@ -172,6 +205,7 @@ async function showSignedIn(view: LedgerView, user: User): Promise<void> {
   view.ledgerSection.hidden = false;
   view.timezone = user.timezone;
   fillDefaultDate(view.addExpenseForm, user.timezone);
+  fillDefaultDate(view.addInvestmentForm, user.timezone);
   fillDefaultDate(view.addIncomeForm, user.timezone);
   await refreshLedger(view);
 }
@@ -189,8 +223,27 @@ async function onAddCategory(form: HTMLFormElement, view: LedgerView): Promise<v
   }
 }
 
+async function onAddInvestmentCategory(form: HTMLFormElement, view: LedgerView): Promise<void> {
+  const data = new FormData(form);
+  if (
+    await mutate(
+      "/investment-categories",
+      { method: "POST", body: investmentCategoryBody(data) },
+      view,
+    )
+  ) {
+    form.reset();
+  }
+}
+
 async function onAddExpense(form: HTMLFormElement, view: LedgerView): Promise<void> {
   if (await mutate("/expenses", { method: "POST", body: expenseBody(new FormData(form)) }, view)) {
+    resetKeepingDate(form, view.timezone);
+  }
+}
+
+async function onAddInvestment(form: HTMLFormElement, view: LedgerView): Promise<void> {
+  if (await mutate("/investments", { method: "POST", body: investmentBody(new FormData(form)) }, view)) {
     resetKeepingDate(form, view.timezone);
   }
 }
@@ -208,7 +261,23 @@ function categoryBody(data: FormData): Record<string, unknown> {
   };
 }
 
+function investmentCategoryBody(data: FormData): Record<string, unknown> {
+  return {
+    name: String(data.get("name") ?? ""),
+    defaultTarget: Number(data.get("defaultTarget")),
+  };
+}
+
 function expenseBody(data: FormData): Record<string, unknown> {
+  return {
+    categoryId: String(data.get("categoryId") ?? ""),
+    amount: Number(data.get("amount")),
+    date: String(data.get("date") ?? ""),
+    description: String(data.get("description") ?? ""),
+  };
+}
+
+function investmentBody(data: FormData): Record<string, unknown> {
   return {
     categoryId: String(data.get("categoryId") ?? ""),
     amount: Number(data.get("amount")),
@@ -261,28 +330,26 @@ function renderLedger(view: LedgerView, snapshot: LedgerSnapshot): void {
   view.limitsList.replaceChildren(
     ...snapshot.limits.map((entry) => limitItem(entry, snapshot.categories, view)),
   );
+  view.targetsList.replaceChildren(
+    ...snapshot.targets.map((entry) => targetItem(entry, snapshot.investmentCategories)),
+  );
   view.incomesList.replaceChildren(...snapshot.incomes.map((income) => incomeItem(income, view)));
+  view.investmentsList.replaceChildren(
+    ...snapshot.investments.map((investment) =>
+      investmentItem(investment, snapshot.investmentCategories, view),
+    ),
+  );
   view.expensesList.replaceChildren(
     ...snapshot.expenses.map((expense) => expenseItem(expense, snapshot.categories, view)),
   );
   view.categoriesList.replaceChildren(
     ...snapshot.categories.map((category) => categoryItem(category, view)),
   );
-  const select = view.addExpenseForm.querySelector("select");
-  if (select) {
-    const previous = select.value;
-    select.replaceChildren(
-      ...snapshot.categories.map((category) => {
-        const option = document.createElement("option");
-        option.value = category.id;
-        option.textContent = category.name;
-        return option;
-      }),
-    );
-    if (Array.from(select.options).some((option) => option.value === previous)) {
-      select.value = previous;
-    }
-  }
+  view.investmentCategoriesList.replaceChildren(
+    ...snapshot.investmentCategories.map((category) => investmentCategoryItem(category, view)),
+  );
+  fillCategorySelect(view.addExpenseForm, snapshot.categories);
+  fillCategorySelect(view.addInvestmentForm, snapshot.investmentCategories);
 }
 
 function limitItem(entry: MonthLimit, categories: ExpenseCategory[], view: LedgerView): HTMLLIElement {
@@ -317,9 +384,53 @@ function limitItem(entry: MonthLimit, categories: ExpenseCategory[], view: Ledge
   return item;
 }
 
+function fillCategorySelect(
+  form: HTMLFormElement,
+  categories: { id: string; name: string }[],
+): void {
+  const select = form.querySelector("select");
+  if (!select) {
+    return;
+  }
+  const previous = select.value;
+  select.replaceChildren(
+    ...categories.map((category) => {
+      const option = document.createElement("option");
+      option.value = category.id;
+      option.textContent = category.name;
+      return option;
+    }),
+  );
+  if (Array.from(select.options).some((option) => option.value === previous)) {
+    select.value = previous;
+  }
+}
+
+function targetItem(entry: MonthTarget, categories: InvestmentCategory[]): HTMLLIElement {
+  const item = document.createElement("li");
+  const category = categories.find((candidate) => candidate.id === entry.categoryId);
+  const name = document.createElement("p");
+  name.textContent = category?.name ?? "Category";
+  const target = document.createElement("p");
+  target.textContent = `Target ${entry.target}`;
+  item.append(name, target, investedLine(entry.invested));
+  if (entry.success) {
+    const flag = document.createElement("p");
+    flag.textContent = "success";
+    item.append(flag);
+  }
+  return item;
+}
+
 function spentLine(spent: number): HTMLParagraphElement {
   const line = document.createElement("p");
   line.textContent = `Spent ${spent}`;
+  return line;
+}
+
+function investedLine(invested: number): HTMLParagraphElement {
+  const line = document.createElement("p");
+  line.textContent = `Invested ${invested}`;
   return line;
 }
 
@@ -353,6 +464,41 @@ function expenseItem(
   });
   remove.addEventListener("click", () => {
     void mutate(`/expenses/${expense.id}`, { method: "DELETE" }, view);
+  });
+  item.append(row);
+  return item;
+}
+
+function investmentItem(
+  investment: Investment,
+  categories: InvestmentCategory[],
+  view: LedgerView,
+): HTMLLIElement {
+  const item = document.createElement("li");
+  const row = document.createElement("form");
+  row.append(
+    labeled("Category", categorySelect(investment.categoryId, categories)),
+    labeled("Amount", numberInput("amount", investment.amount)),
+    labeled("Date", dateInput(investment.date)),
+    labeled("Description", textInput("description", investment.description)),
+  );
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.textContent = "Save investment";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.textContent = "Delete investment";
+  row.append(save, remove);
+  row.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void mutate(
+      `/investments/${investment.id}`,
+      { method: "PATCH", body: investmentBody(new FormData(row)) },
+      view,
+    );
+  });
+  remove.addEventListener("click", () => {
+    void mutate(`/investments/${investment.id}`, { method: "DELETE" }, view);
   });
   item.append(row);
   return item;
@@ -408,7 +554,34 @@ function categoryItem(category: ExpenseCategory, view: LedgerView): HTMLLIElemen
   return item;
 }
 
-function categorySelect(selected: string, categories: ExpenseCategory[]): HTMLSelectElement {
+function investmentCategoryItem(category: InvestmentCategory, view: LedgerView): HTMLLIElement {
+  const item = document.createElement("li");
+  const row = document.createElement("form");
+  row.append(
+    labeled("Investment category", textInput("name", category.name)),
+    labeled("Default Target", numberInput("defaultTarget", category.defaultTarget)),
+  );
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.textContent = "Save investment category";
+  row.append(save);
+  row.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(row);
+    void mutate(
+      `/investment-categories/${category.id}`,
+      { method: "PATCH", body: investmentCategoryBody(data) },
+      view,
+    );
+  });
+  item.append(row);
+  return item;
+}
+
+function categorySelect(
+  selected: string,
+  categories: { id: string; name: string }[],
+): HTMLSelectElement {
   const select = document.createElement("select");
   select.name = "categoryId";
   select.required = true;

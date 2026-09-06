@@ -4,12 +4,16 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import {
   DuplicateCategoryError,
+  DuplicateInvestmentCategoryError,
   InvalidAmountError,
   InvalidLimitError,
   InvalidNameError,
+  InvalidTargetError,
   UnknownCategoryError,
   UnknownExpenseError,
   UnknownIncomeError,
+  UnknownInvestmentCategoryError,
+  UnknownInvestmentError,
   createLedger,
 } from "./index.ts";
 
@@ -19,6 +23,263 @@ const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("domain loads without HTTP, UI, or database I/O", async () => {
   await expect(import("./index.ts")).resolves.toBeTypeOf("object");
+});
+
+test("Income 3000, Expenses 2000, and Investments 500 leave Remainder 500 in this Month", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
+  ledger.addIncome(ada, {
+    amount: 3000,
+    date: "2026-09-04",
+    description: "salary",
+  });
+  ledger.addExpense(ada, {
+    categoryId: groceries.id,
+    amount: 2000,
+    date: "2026-09-04",
+    description: "rent",
+  });
+  const investment = ledger.addInvestment(ada, {
+    categoryId: etfs.id,
+    amount: 500,
+    date: "2026-09-04",
+    description: "index",
+  });
+
+  const snapshot = ledger.snapshot(ada);
+  expect(snapshot.investments).toEqual([
+    {
+      id: investment.id,
+      categoryId: etfs.id,
+      amount: 500,
+      date: "2026-09-04",
+      description: "index",
+    },
+  ]);
+  expect(snapshot.remainder).toBe(500);
+});
+
+test("an Investment Category has a default Target the User can set", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
+
+  expect(etfs).toEqual({ id: etfs.id, name: "ETFs", defaultTarget: 500 });
+  expect(
+    ledger.editInvestmentCategory(ada, etfs.id, { name: "Index funds", defaultTarget: 600 }),
+  ).toEqual({
+    id: etfs.id,
+    name: "Index funds",
+    defaultTarget: 600,
+  });
+  expect(ledger.snapshot(ada).investmentCategories).toEqual([
+    { id: etfs.id, name: "Index funds", defaultTarget: 600 },
+  ]);
+});
+
+test("the first time a Month is used, it copies each Investment Category's default Target", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
+
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 500, invested: 0, success: false },
+  ]);
+});
+
+test("changing an Investment Category's default Target does not rewrite a Month that already copied it", () => {
+  let now = new Date("2026-06-15T10:00:00Z");
+  const ledger = createLedger({ now: () => now });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 500, invested: 0, success: false },
+  ]);
+
+  ledger.editInvestmentCategory(ada, etfs.id, { name: "ETFs", defaultTarget: 700 });
+  expect(ledger.snapshot(ada).investmentCategories[0]?.defaultTarget).toBe(700);
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 500, invested: 0, success: false },
+  ]);
+
+  now = new Date("2026-09-04T10:00:00Z");
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 700, invested: 0, success: false },
+  ]);
+
+  now = new Date("2026-06-15T10:00:00Z");
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 500, invested: 0, success: false },
+  ]);
+});
+
+test("meeting or exceeding a Target is success, not overspend; zero invested is not a failure", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
+  const crypto = ledger.createInvestmentCategory(ada, { name: "Crypto", defaultTarget: 0 });
+
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 500, invested: 0, success: false },
+    { categoryId: crypto.id, target: 0, invested: 0, success: false },
+  ]);
+  expect(ledger.snapshot(ada).targets[0]).not.toHaveProperty("overspend");
+
+  ledger.addInvestment(ada, {
+    categoryId: etfs.id,
+    amount: 500,
+    date: "2026-09-04",
+    description: "index",
+  });
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 500, invested: 500, success: true },
+    { categoryId: crypto.id, target: 0, invested: 0, success: false },
+  ]);
+
+  ledger.addInvestment(ada, {
+    categoryId: etfs.id,
+    amount: 100,
+    date: "2026-09-05",
+    description: "more",
+  });
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 500, invested: 600, success: true },
+    { categoryId: crypto.id, target: 0, invested: 0, success: false },
+  ]);
+});
+
+test("the User can edit and delete an Investment", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
+  const crypto = ledger.createInvestmentCategory(ada, { name: "Crypto" });
+  const investment = ledger.addInvestment(ada, {
+    categoryId: etfs.id,
+    amount: 500,
+    date: "2026-09-04",
+    description: "index",
+  });
+
+  const edited = ledger.editInvestment(ada, investment.id, {
+    categoryId: crypto.id,
+    amount: 200,
+    date: "2026-09-05",
+    description: "btc",
+  });
+  expect(edited).toEqual({
+    id: investment.id,
+    categoryId: crypto.id,
+    amount: 200,
+    date: "2026-09-05",
+    description: "btc",
+  });
+  expect(ledger.snapshot(ada).investments).toEqual([edited]);
+  expect(ledger.snapshot(ada).remainder).toBe(-200);
+
+  ledger.deleteInvestment(ada, investment.id);
+  expect(ledger.snapshot(ada).investments).toEqual([]);
+  expect(ledger.snapshot(ada).remainder).toBe(0);
+  expect(() => ledger.deleteInvestment(ada, investment.id)).toThrow(UnknownInvestmentError);
+});
+
+test("an Investment must belong to an existing Investment Category on that User's books", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const sam = { id: "sam", email: "sam@example.com", timezone: "UTC" };
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+  const sams = ledger.createInvestmentCategory(sam, { name: "ETFs" });
+
+  expect(() =>
+    ledger.addInvestment(ada, {
+      categoryId: "missing",
+      amount: 4,
+      date: "2026-09-04",
+      description: "none",
+    }),
+  ).toThrow(UnknownInvestmentCategoryError);
+  expect(() =>
+    ledger.addInvestment(ada, {
+      categoryId: groceries.id,
+      amount: 4,
+      date: "2026-09-04",
+      description: "none",
+    }),
+  ).toThrow(UnknownInvestmentCategoryError);
+  expect(() =>
+    ledger.addInvestment(ada, {
+      categoryId: sams.id,
+      amount: 4,
+      date: "2026-09-04",
+      description: "none",
+    }),
+  ).toThrow(UnknownInvestmentCategoryError);
+  expect(ledger.snapshot(ada).investments).toEqual([]);
+});
+
+test("this Month lists only Investments whose date falls in the User's calendar month", () => {
+  const ledger = createLedger({ now: () => new Date("2026-08-31T22:30:00Z") });
+  const berlin = { id: "berlin", email: "berlin@example.com", timezone: "Europe/Berlin" };
+  const etfs = ledger.createInvestmentCategory(berlin, { name: "ETFs" });
+  ledger.addInvestment(berlin, {
+    categoryId: etfs.id,
+    amount: 8,
+    date: "2026-08-31",
+    description: "august",
+  });
+  const september = ledger.addInvestment(berlin, {
+    categoryId: etfs.id,
+    amount: 9,
+    date: "2026-09-01",
+    description: "september",
+  });
+
+  expect(ledger.snapshot(berlin).month).toEqual({ year: 2026, month: 9 });
+  expect(ledger.snapshot(berlin).investments).toEqual([
+    {
+      id: september.id,
+      categoryId: etfs.id,
+      amount: 9,
+      date: "2026-09-01",
+      description: "september",
+    },
+  ]);
+});
+
+test("a blank Investment Category name, duplicate name, or non-positive Investment is refused", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
+
+  expect(() => ledger.createInvestmentCategory(ada, { name: "  " })).toThrow(InvalidNameError);
+  expect(() => ledger.createInvestmentCategory(ada, { name: "ETFs" })).toThrow(
+    DuplicateInvestmentCategoryError,
+  );
+  expect(() => ledger.editInvestmentCategory(ada, etfs.id, { name: "" })).toThrow(InvalidNameError);
+  expect(() =>
+    ledger.addInvestment(ada, {
+      categoryId: etfs.id,
+      amount: 0,
+      date: "2026-09-04",
+      description: "zero",
+    }),
+  ).toThrow(InvalidAmountError);
+  expect(() =>
+    ledger.addInvestment(ada, {
+      categoryId: etfs.id,
+      amount: -1,
+      date: "2026-09-04",
+      description: "negative",
+    }),
+  ).toThrow(InvalidAmountError);
+  expect(ledger.snapshot(ada).investments).toEqual([]);
+});
+
+test("a negative Target is refused", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  expect(() =>
+    ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: -1 }),
+  ).toThrow(InvalidTargetError);
+
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
+  expect(() =>
+    ledger.editInvestmentCategory(ada, etfs.id, { name: "ETFs", defaultTarget: -1 }),
+  ).toThrow(InvalidTargetError);
+  expect(ledger.snapshot(ada).investmentCategories[0]?.defaultTarget).toBe(500);
+  expect(ledger.snapshot(ada).targets[0]?.target).toBe(500);
 });
 
 test("Income 3000 and Expenses 2000 leave Remainder 1000 in this Month", () => {
@@ -137,6 +398,7 @@ test("adding an Expense to a Category records it in this Month", () => {
   expect(ledger.snapshot(ada)).toEqual({
     month: { year: 2026, month: 9 },
     categories: [{ id: groceries.id, name: "Groceries", defaultLimit: 0 }],
+    investmentCategories: [],
     expenses: [
       {
         id: expense.id,
@@ -146,9 +408,11 @@ test("adding an Expense to a Category records it in this Month", () => {
         description: "market",
       },
     ],
+    investments: [],
     incomes: [],
     remainder: -12.5,
     limits: [{ categoryId: groceries.id, limit: 0, spent: 12.5, overspend: true }],
+    targets: [],
   });
 });
 
@@ -325,13 +589,16 @@ test("the User can edit an Expense Category and an Expense, and delete an Expens
       { id: groceries.id, name: "Food", defaultLimit: 0 },
       { id: transit.id, name: "Transit", defaultLimit: 0 },
     ],
+    investmentCategories: [],
     expenses: [edited],
+    investments: [],
     incomes: [],
     remainder: -3.2,
     limits: [
       { categoryId: groceries.id, limit: 0, spent: 0, overspend: false },
       { categoryId: transit.id, limit: 0, spent: 3.2, overspend: true },
     ],
+    targets: [],
   });
 
   ledger.deleteExpense(ada, expense.id);
