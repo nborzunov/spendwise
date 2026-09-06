@@ -780,35 +780,49 @@ export function bindTicket(app: HTMLElement, user: User, snapshot: LedgerSnapsho
     const data = new FormData(sheet);
     const name = String(data.get("name") ?? "");
     const month = state.snapshot.month;
+    const limitsOn = featureOn(state.snapshot, "limits");
     if (state.categoryKind === "investment") {
-      const ok = await mutate(`/investment-categories/${state.categoryId}`, {
-        method: "PATCH",
-        body: { name, defaultTarget: Number(data.get("defaultCap") ?? 0) },
-      });
-      if (ok) {
-        await mutate(`/month-targets/${state.categoryId}`, {
+      const ok = await mutate(
+        `/investment-categories/${state.categoryId}`,
+        { method: "PATCH", body: { name, defaultTarget: Number(data.get("defaultCap") ?? 0) } },
+        { deferRefresh: true },
+      );
+      if (!ok) {
+        return;
+      }
+      await mutate(
+        `/month-targets/${state.categoryId}`,
+        {
           method: "PATCH",
           body: { target: Number(data.get("cap") ?? 0), year: month.year, month: month.month },
-        });
-      }
+        },
+        { deferRefresh: true },
+      );
+      await refresh(month);
       return;
     }
     const body: Record<string, unknown> = { name };
-    if (featureOn(state.snapshot, "limits")) {
+    if (limitsOn) {
       body.defaultLimit = Number(data.get("defaultCap") ?? 0);
     }
-    const ok = await mutate(`/expense-categories/${state.categoryId}`, { method: "PATCH", body });
-    if (ok && featureOn(state.snapshot, "limits")) {
-      await mutate(`/month-limits/${state.categoryId}`, {
-        method: "PATCH",
-        body: { limit: Number(data.get("cap") ?? 0), year: month.year, month: month.month },
-      });
+    const ok = await mutate(`/expense-categories/${state.categoryId}`, { method: "PATCH", body }, { deferRefresh: true });
+    if (!ok) {
+      return;
     }
+    if (limitsOn) {
+      await mutate(
+        `/month-limits/${state.categoryId}`,
+        { method: "PATCH", body: { limit: Number(data.get("cap") ?? 0), year: month.year, month: month.month } },
+        { deferRefresh: true },
+      );
+    }
+    await refresh(month);
   }
 
   async function mutate(
     url: string,
     request: { method: string; body?: Record<string, unknown> },
+    options?: { deferRefresh?: boolean },
   ): Promise<boolean> {
     state.status = "";
     const response = await fetch(url, {
@@ -827,6 +841,9 @@ export function bindTicket(app: HTMLElement, user: User, snapshot: LedgerSnapsho
       state.status = payload.error ?? "Could not save.";
       render();
       return false;
+    }
+    if (options?.deferRefresh) {
+      return true;
     }
     state.overlay = null;
     state.edit = null;
