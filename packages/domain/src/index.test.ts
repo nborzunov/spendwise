@@ -656,6 +656,20 @@ test("the next Month shows the recurrent Income without setting it again", () =>
   expect(snapshot).toMatchObject({ opening: 3000, remainder: 3000, closing: 6000 });
 });
 
+test("stopping a recurrent Income keeps prior Months in Opening", () => {
+  let now = new Date("2026-09-04T10:00:00Z");
+  const ledger = createLedger({ now: () => now });
+  ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
+
+  now = new Date("2026-10-04T10:00:00Z");
+  expect(ledger.snapshot(ada)).toMatchObject({ opening: 3000, remainder: 3000, closing: 6000 });
+
+  ledger.clearRecurrentIncome(ada);
+  expect(ledger.snapshot(ada).recurrentIncome).toBeNull();
+  expect(ledger.snapshot(ada).incomes).toEqual([]);
+  expect(ledger.snapshot(ada)).toMatchObject({ opening: 3000, remainder: 0, closing: 3000 });
+});
+
 test("the User can change or stop a recurrent Income", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
