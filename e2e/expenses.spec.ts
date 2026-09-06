@@ -1,38 +1,44 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { addExpenseCategory, addTransaction, categoryButton, expectStatus, signIn } from "./helpers";
 
-const apiOrigin = "http://127.0.0.1:3100";
+test("empty home still offers Add and does not hide Investments or the footer", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request, "empty-home@example.com");
+  await expect(page.getByText("No Expense Categories yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Expense Category" })).toBeVisible();
+  await expect(page.getByText("Investment", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Investment Category" })).toBeVisible();
+  await expect(page.getByText("Closing", { exact: true })).toBeVisible();
+});
 
-test("a signed-in User can add an Expense to a Category and see it in this Month", async ({
+test("a signed-in User can add an Expense to a Category and see used / cap", async ({
   page,
   request,
 }) => {
   await signIn(page, request, "ledger@example.com");
-  await expect(page.getByRole("heading", { name: /this month/i })).toBeVisible();
+  await addExpenseCategory(page, "Groceries", "400");
+  await expect(categoryButton(page, "Groceries")).toContainText("0 / 400");
 
-  await page.getByRole("textbox", { name: "Name" }).fill("Groceries");
-  await page.getByLabel("Default Limit").fill("400");
-  await page.getByRole("button", { name: "Add Category" }).click();
-  const categories = page.getByRole("list", { name: "Expense Categories" });
-  await expect(categories.getByLabel("Name")).toHaveValue("Groceries");
-  await categories.getByLabel("Name").fill("Food");
-  await categories.getByRole("button", { name: "Save category" }).click();
-  await expect(categories.getByLabel("Name")).toHaveValue("Food");
+  await addTransaction(page, {
+    amount: "12.5",
+    description: "market",
+    submit: "Add Expense",
+  });
+  await expect(categoryButton(page, "Groceries")).toContainText("12.5 / 400");
 
-  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Amount").fill("12.5");
-  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Description").fill("market");
-  await page.getByRole("button", { name: "Add Expense" }).click();
+  await page.getByRole("button", { name: "Transactions" }).click();
+  await expect(page.getByRole("button", { name: /market/ })).toBeVisible();
+  await page.getByRole("button", { name: /market/ }).click();
+  const edit = page.getByRole("form", { name: "Edit Transaction" });
+  await edit.getByLabel("Description").fill("weekly shop");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: /weekly shop/ })).toBeVisible();
 
-  const thisMonth = page.getByRole("list", { name: "Expenses this month" });
-  await expect(thisMonth.getByLabel("Description")).toHaveValue("market");
-  await expect(thisMonth.getByLabel("Amount")).toHaveValue("12.5");
-  await expect(thisMonth.getByLabel("Category").locator("option:checked")).toHaveText("Food");
-
-  await thisMonth.getByLabel("Description").fill("weekly shop");
-  await thisMonth.getByRole("button", { name: "Save expense" }).click();
-  await expect(thisMonth.getByLabel("Description")).toHaveValue("weekly shop");
-
-  await thisMonth.getByRole("button", { name: "Delete expense" }).click();
-  await expect(thisMonth.getByLabel("Description")).toHaveCount(0);
+  await page.getByRole("button", { name: /weekly shop/ }).click();
+  await page.getByRole("form", { name: "Edit Transaction" }).getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("No Transactions.")).toBeVisible();
 });
 
 test("a zero-amount Expense is refused and does not appear in this Month", async ({
@@ -40,32 +46,10 @@ test("a zero-amount Expense is refused and does not appear in this Month", async
   request,
 }) => {
   await signIn(page, request, "zero@example.com");
-  await page.getByRole("textbox", { name: "Name" }).fill("Groceries");
-  await page.getByLabel("Default Limit").fill("400");
-  await page.getByRole("button", { name: "Add Category" }).click();
-  await expect(page.getByRole("list", { name: "Expense Categories" }).getByLabel("Name")).toHaveValue(
-    "Groceries",
-  );
-
-  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Amount").fill("0");
-  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Description").fill("ghost");
-  await page.getByRole("button", { name: "Add Expense" }).click();
-
-  await expect(page.getByRole("status").last()).toContainText("greater than zero");
-  await expect(page.getByRole("list", { name: "Expenses this month" }).getByLabel("Description")).toHaveCount(
-    0,
-  );
+  await addExpenseCategory(page, "Groceries", "400");
+  await addTransaction(page, { amount: "0", description: "ghost", submit: "Add Expense" });
+  await expect(expectStatus(page)).toContainText("greater than zero");
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Transactions" }).click();
+  await expect(page.getByText("No Transactions.")).toBeVisible();
 });
-
-async function signIn(page: Page, request: APIRequestContext, email: string): Promise<void> {
-  await page.goto("/");
-  await page.getByLabel("Email").fill(email);
-  await page.getByRole("button", { name: "Send code" }).click();
-  await expect(page.getByRole("status")).toContainText("We sent a one-time code");
-  const inbox = await request.get(`${apiOrigin}/__test__/inbox`, { params: { email } });
-  expect(inbox.ok(), await inbox.text()).toBeTruthy();
-  const body = (await inbox.json()) as { code: string };
-  await page.getByLabel("One-time code").fill(body.code);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText(`Signed in as ${email}`)).toBeVisible();
-}

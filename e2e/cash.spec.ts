@@ -1,101 +1,126 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import {
+  addExpenseCategory,
+  addInvestmentCategory,
+  addTransaction,
+  categoryButton,
+  expectStatus,
+  monthCommand,
+  previousMonthDate,
+  signIn,
+} from "./helpers";
 
-const apiOrigin = "http://127.0.0.1:3100";
-
-test("Opening 2000 and Remainder 500 show Closing 2500; a past Month Transaction updates later Opening", async ({
+test("Opening is under Cash; Closing is on the footer; Remainder is not", async ({
   page,
   request,
 }) => {
   await signIn(page, request, "cash@example.com");
-  await expect(page.getByRole("heading", { name: /this month/i })).toBeVisible();
-  await expect(page.getByText("Opening 0")).toBeVisible();
-  await expect(page.getByText("Remainder 0")).toBeVisible();
-  await expect(page.getByText("Closing 0")).toBeVisible();
+  await expect(page.getByText("Closing", { exact: true })).toBeVisible();
+  await expect(page.getByText("Remainder")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Set Opening" })).toHaveCount(0);
 
-  const setOpening = page.getByRole("form", { name: "Set Opening" });
-  await setOpening.getByLabel("Opening").fill("2000");
-  await setOpening.getByRole("button", { name: "Set Opening" }).click();
-  await expect(page.getByText("Opening 2000")).toBeVisible();
-  await expect(page.getByText("Closing 2000")).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("button", { name: "Cash ON", exact: true })).toBeVisible();
+  await expect(page.getByText("Opening is optional.")).toBeVisible();
+  await page.getByRole("button", { name: "Set Opening" }).click();
+  const opening = page.getByRole("form", { name: "Set Opening" });
+  await opening.getByLabel("Opening").fill("2000");
+  await opening.getByRole("button", { name: "Save" }).click();
+  await monthCommand(page).click();
+  await expect(page.getByText("Closing", { exact: true })).toBeVisible();
+  await expect(page.getByText("2,000")).toBeVisible();
 
-  await page.getByRole("textbox", { name: "Name" }).fill("Groceries");
-  await page.getByLabel("Default Limit").fill("400");
-  await page.getByRole("button", { name: "Add Category" }).click();
+  await addExpenseCategory(page, "Groceries", "400");
+  await addInvestmentCategory(page, "ETFs", "500");
+  await addTransaction(page, {
+    amount: "3000",
+    description: "salary",
+    pick: "Income",
+    submit: "Add Income",
+  });
+  await addTransaction(page, {
+    amount: "2000",
+    description: "rent",
+    pick: "Groceries",
+    submit: "Add Expense",
+  });
+  await addTransaction(page, {
+    amount: "500",
+    description: "index",
+    pick: "ETFs",
+    submit: "Add Investment",
+  });
+  await expect(page.getByText("3,000 / 2,000")).toBeVisible();
+  await expect(page.getByText("1,000").first()).toBeVisible();
+  await expect(page.getByText("2,500")).toBeVisible();
+  await expect(page.getByText("Remainder")).toHaveCount(0);
 
-  const addInvestmentCategory = page.getByRole("form", { name: "New Investment Category" });
-  await addInvestmentCategory.getByLabel("Investment category").fill("ETFs");
-  await addInvestmentCategory.getByLabel("Default Target").fill("500");
-  await addInvestmentCategory.getByRole("button", { name: "Save Investment Category" }).click();
+  const past = await previousMonthDate(page);
+  await addTransaction(page, {
+    amount: "100",
+    description: "side",
+    pick: "Income",
+    date: past,
+    submit: "Add Income",
+  });
+  await expect(page.getByText("2,600")).toBeVisible();
 
-  const addIncome = page.getByRole("form", { name: "Add Income" });
-  await addIncome.getByLabel("Amount").fill("3000");
-  await addIncome.getByLabel("Description").fill("salary");
-  await addIncome.getByRole("button", { name: "Add Income" }).click();
-
-  const addExpense = page.getByRole("form", { name: "Add Expense" });
-  await addExpense.getByLabel("Amount").fill("2000");
-  await addExpense.getByLabel("Description").fill("rent");
-  await addExpense.getByRole("button", { name: "Add Expense" }).click();
-
-  const addInvestment = page.getByRole("form", { name: "Add Investment", exact: true });
-  await addInvestment.getByLabel("Amount").fill("500");
-  await addInvestment.getByLabel("Description").fill("index");
-  await addInvestment.getByRole("button", { name: "Add Investment", exact: true }).click();
-  await expect(page.getByText("Remainder 500")).toBeVisible();
-  await expect(page.getByText("Opening 2000")).toBeVisible();
-  await expect(page.getByText("Closing 2500")).toBeVisible();
-
-  await addIncome.getByLabel("Amount").fill("100");
-  await addIncome.getByLabel("Description").fill("side");
-  await fillPreviousMonth(addIncome);
-  await addIncome.getByRole("button", { name: "Add Income" }).click();
-  await expect(page.getByText("Opening 2100")).toBeVisible();
-  await expect(page.getByText("Remainder 500")).toBeVisible();
-  await expect(page.getByText("Closing 2600")).toBeVisible();
-  await expect(setOpening).toBeHidden();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("button", { name: "Set Opening" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Opening/ })).toHaveCount(0);
 });
 
 test("a negative Opening is refused and Cash stays 0", async ({ page, request }) => {
   await signIn(page, request, "zero-opening@example.com");
-
-  const setOpening = page.getByRole("form", { name: "Set Opening" });
-  await setOpening.getByLabel("Opening").fill("-1");
-  await setOpening.getByRole("button", { name: "Set Opening" }).click();
-
-  await expect(page.getByRole("status").last()).toContainText("must not be negative");
-  await expect(page.getByText("Opening 0")).toBeVisible();
-  await expect(page.getByText("Closing 0")).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Set Opening" }).click();
+  const opening = page.getByRole("form", { name: "Set Opening" });
+  await opening.getByLabel("Opening").fill("-1");
+  await opening.getByRole("button", { name: "Save" }).click();
+  await expect(expectStatus(page)).toContainText("must not be negative");
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await monthCommand(page).click();
+  await expect(page.getByText("Closing", { exact: true })).toBeVisible();
+  await expect(page.getByText("0", { exact: true }).last()).toBeVisible();
 });
 
-test("skipping the first Opening leaves Cash at 0", async ({ page, request }) => {
+test("Not now leaves Opening unset at 0", async ({ page, request }) => {
   await signIn(page, request, "skip-opening@example.com");
-
-  await page.getByRole("button", { name: "Skip" }).click();
-  await expect(page.getByText("Opening 0")).toBeVisible();
-  await expect(page.getByText("Closing 0")).toBeVisible();
-  await expect(page.getByRole("form", { name: "Set Opening" })).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Set Opening" }).click();
+  await page.getByRole("form", { name: "Set Opening" }).getByRole("button", { name: "Not now" }).click();
+  await expect(page.getByRole("button", { name: "Set Opening" })).toBeVisible();
+  await monthCommand(page).click();
+  await expect(page.getByText("Closing", { exact: true })).toBeVisible();
 });
 
-async function fillPreviousMonth(form: ReturnType<Page["getByRole"]>): Promise<void> {
-  const dateInput = form.getByLabel("Date");
-  const current = await dateInput.inputValue();
-  const [year, month] = current.split("-").map(Number);
-  const previousMonth = month === 1 ? 12 : month - 1;
-  const previousYear = month === 1 ? year - 1 : year;
-  await dateInput.fill(
-    `${previousYear}-${String(previousMonth).padStart(2, "0")}-01`,
-  );
-}
+test("prev/next shows that Month's Transactions, not the previous title with the same numbers", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request, "month-nav@example.com");
+  await addExpenseCategory(page, "Groceries", "400");
+  await addTransaction(page, { amount: "12.5", description: "bread", submit: "Add Expense" });
+  await expect(categoryButton(page, "Groceries")).toContainText("12.5 / 400");
 
-async function signIn(page: Page, request: APIRequestContext, email: string): Promise<void> {
-  await page.goto("/");
-  await page.getByLabel("Email").fill(email);
-  await page.getByRole("button", { name: "Send code" }).click();
-  await expect(page.getByRole("status")).toContainText("We sent a one-time code");
-  const inbox = await request.get(`${apiOrigin}/__test__/inbox`, { params: { email } });
-  expect(inbox.ok(), await inbox.text()).toBeTruthy();
-  const body = (await inbox.json()) as { code: string };
-  await page.getByLabel("One-time code").fill(body.code);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText(`Signed in as ${email}`)).toBeVisible();
-}
+  const past = await previousMonthDate(page);
+  await addTransaction(page, {
+    amount: "40",
+    description: "market",
+    date: past,
+    submit: "Add Expense",
+  });
+  await expect(categoryButton(page, "Groceries")).toContainText("12.5 / 400");
+
+  await page.getByRole("button", { name: "previous Month" }).click();
+  await expect(page.getByText("THIS MONTH")).toHaveCount(0);
+  await expect(categoryButton(page, "Groceries")).toContainText("40 / 400");
+  await page.getByRole("button", { name: "Transactions" }).click();
+  await expect(page.getByRole("button", { name: /market/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /bread/ })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "next Month" }).click();
+  await monthCommand(page).click();
+  await expect(page.getByText("THIS MONTH")).toBeVisible();
+  await expect(categoryButton(page, "Groceries")).toContainText("12.5 / 400");
+});

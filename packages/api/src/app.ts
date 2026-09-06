@@ -18,7 +18,7 @@ import {
   UnknownInvestmentError,
   UnknownFeatureError,
 } from "@finance-tracker/domain";
-import type { User } from "@finance-tracker/domain";
+import type { Month, User } from "@finance-tracker/domain";
 import {
   createAuth,
   InvalidCodeError,
@@ -114,7 +114,7 @@ export function createApp(options: AppOptions = {}): Hono {
     if (!user) {
       return context.json({ error: "signed out" }, 401);
     }
-    return context.json(ledger.snapshot(user));
+    return context.json(ledger.snapshot(user, monthFromQuery(context)));
   });
 
   app.post("/expense-categories", (context) =>
@@ -143,7 +143,23 @@ export function createApp(options: AppOptions = {}): Hono {
 
   app.patch("/month-limits/:categoryId", (context) =>
     mutateLedger(context, (user, body) => {
-      ledger.setMonthLimit(user, context.req.param("categoryId"), numberField(body, "limit"));
+      ledger.setMonthLimit(
+        user,
+        context.req.param("categoryId"),
+        numberField(body, "limit"),
+        monthFromBody(body),
+      );
+    }),
+  );
+
+  app.patch("/month-targets/:categoryId", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.setMonthTarget(
+        user,
+        context.req.param("categoryId"),
+        numberField(body, "target"),
+        monthFromBody(body),
+      );
     }),
   );
 
@@ -361,4 +377,21 @@ function stringField(body: Record<string, unknown>, key: string): string {
 function numberField(body: Record<string, unknown>, key: string): number {
   const value = body[key];
   return typeof value === "number" ? value : Number.NaN;
+}
+
+function monthFromQuery(context: { req: { query: (key: string) => string | undefined } }): Month | undefined {
+  return parseMonth(context.req.query("year"), context.req.query("month"));
+}
+
+function monthFromBody(body: Record<string, unknown>): Month | undefined {
+  return parseMonth(body.year, body.month);
+}
+
+function parseMonth(yearValue: unknown, monthValue: unknown): Month | undefined {
+  const year = typeof yearValue === "number" ? yearValue : Number(yearValue);
+  const month = typeof monthValue === "number" ? monthValue : Number(monthValue);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    return undefined;
+  }
+  return { year, month };
 }

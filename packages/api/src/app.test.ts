@@ -192,6 +192,45 @@ test("a signed-in User can create an Expense Category, add an Expense, and see i
   expect(await listed.json()).toEqual(ledger);
 });
 
+test("GET /ledger accepts a named Month", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-10-04T10:00:00Z");
+  const groceries = await createCategory(app, cookie, "Groceries");
+  await app.request("/expenses", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: groceries,
+      amount: 40,
+      date: "2026-09-04",
+      description: "market",
+    }),
+  });
+  await app.request("/expenses", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId: groceries,
+      amount: 12,
+      date: "2026-10-04",
+      description: "bread",
+    }),
+  });
+
+  const current = await app.request("/ledger", { headers: { cookie } });
+  expect(((await current.json()) as { expenses: { description: string }[] }).expenses).toEqual([
+    expect.objectContaining({ description: "bread" }),
+  ]);
+
+  const september = await app.request("/ledger?year=2026&month=9", { headers: { cookie } });
+  expect(september.status).toBe(200);
+  const named = (await september.json()) as {
+    month: { year: number; month: number };
+    expenses: { description: string }[];
+  };
+  expect(named.month).toEqual({ year: 2026, month: 9 });
+  expect(named.expenses).toEqual([expect.objectContaining({ description: "market" })]);
+});
+
 test("a signed-in User can set a default Limit, override this Month's Limit, and see overspend", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const created = await app.request("/expense-categories", {
@@ -230,6 +269,31 @@ test("a signed-in User can set a default Limit, override this Month's Limit, and
   expect(overridden.status).toBe(200);
   expect(body.categories[0]?.defaultLimit).toBe(400);
   expect(body.limits).toEqual([{ categoryId: category.id, limit: 500, spent: 450, overspend: false }]);
+});
+
+test("a signed-in User can override this Month's Target for a named Month", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-10-04T10:00:00Z");
+  const created = await app.request("/investment-categories", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ name: "ETFs", defaultTarget: 500 }),
+  });
+  const category = ((await created.json()) as { investmentCategories: { id: string }[] })
+    .investmentCategories[0];
+
+  const overridden = await app.request(`/month-targets/${category.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ target: 200, year: 2026, month: 9 }),
+  });
+  expect(overridden.status).toBe(200);
+
+  const september = await app.request("/ledger?year=2026&month=9", { headers: { cookie } });
+  expect(
+    ((await september.json()) as { targets: { target: number }[] }).targets[0]?.target,
+  ).toBe(200);
+  const october = await app.request("/ledger", { headers: { cookie } });
+  expect(((await october.json()) as { targets: { target: number }[] }).targets[0]?.target).toBe(500);
 });
 
 test("a negative Limit is refused", async () => {

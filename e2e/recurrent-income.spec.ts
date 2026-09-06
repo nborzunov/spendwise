@@ -1,37 +1,47 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { addTransaction, expectStatus, featureButton, monthCommand, signIn } from "./helpers";
 
-const apiOrigin = "http://127.0.0.1:3100";
-
-test("a recurrent Income of 3000 shows in this Month without Add Income; the User can stop it", async ({
+test("a recurrent Income of 3000 counts in this Month and is read-only on Transactions", async ({
   page,
   request,
 }) => {
   await signIn(page, request, "recurrent@example.com");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Add Recurrent Income" }).click();
+  const sheet = page.getByRole("form", { name: "Recurrent Income" });
+  await sheet.getByLabel("Amount").fill("3000");
+  await sheet.getByLabel("Description").fill("salary");
+  await sheet.getByRole("button", { name: "Save" }).click();
 
-  const recurrence = page.getByRole("form", { name: "Recurrent Income" });
-  await recurrence.getByLabel("Amount").fill("3000");
-  await recurrence.getByLabel("Description").fill("salary");
-  await recurrence.getByRole("button", { name: "Save recurrent Income" }).click();
+  await monthCommand(page).click();
+  await expect(page.getByText("3,000 / 0")).toBeVisible();
+  await expect(page.getByText("3,000", { exact: true }).first()).toBeVisible();
 
-  await expect(page.getByText("Remainder 3000")).toBeVisible();
-  const thisMonthIncome = page.getByRole("list", { name: "Income this month" });
-  await expect(thisMonthIncome.getByLabel("Description")).toHaveValue("salary");
-  await expect(thisMonthIncome.getByLabel("Amount")).toHaveValue("3000");
+  await page.getByRole("button", { name: "Transactions" }).click();
+  await expect(page.getByText("salary")).toBeVisible();
+  await expect(page.getByRole("button", { name: /salary/ })).toHaveCount(0);
 
-  await recurrence.getByLabel("Amount").fill("3500");
-  await recurrence.getByRole("button", { name: "Save recurrent Income" }).click();
-  await expect(page.getByText("Remainder 3500")).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: /salary/ }).click();
+  const edit = page.getByRole("form", { name: "Recurrent Income" });
+  await edit.getByLabel("Amount").fill("3500");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await monthCommand(page).click();
+  await expect(page.getByText("3,500 / 0")).toBeVisible();
 
-  await recurrence.getByRole("button", { name: "Stop recurrent Income" }).click();
-  await expect(page.getByText("Remainder 0")).toBeVisible();
-  await expect(thisMonthIncome.getByLabel("Description")).toHaveCount(0);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: /salary/ }).click();
+  await page.getByRole("form", { name: "Recurrent Income" }).getByRole("button", { name: "Stop" }).click();
+  await monthCommand(page).click();
+  await expect(page.getByText("0 / 0")).toBeVisible();
 
-  const addIncome = page.getByRole("form", { name: "Add Income" });
-  await addIncome.getByLabel("Amount").fill("200");
-  await addIncome.getByLabel("Description").fill("gift");
-  await addIncome.getByRole("button", { name: "Add Income" }).click();
-  await expect(page.getByText("Remainder 200")).toBeVisible();
-  await expect(thisMonthIncome.getByLabel("Description")).toHaveValue("gift");
+  await addTransaction(page, {
+    amount: "200",
+    description: "gift",
+    pick: "Income",
+    submit: "Add Income",
+  });
+  await expect(page.getByText("200 / 0")).toBeVisible();
 });
 
 test("turning Recurrent Income off hides scheduled Income; one-off Income stays", async ({
@@ -39,55 +49,47 @@ test("turning Recurrent Income off hides scheduled Income; one-off Income stays"
   request,
 }) => {
   await signIn(page, request, "recurrent-off@example.com");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Add Recurrent Income" }).click();
+  const sheet = page.getByRole("form", { name: "Recurrent Income" });
+  await sheet.getByLabel("Amount").fill("3000");
+  await sheet.getByLabel("Description").fill("salary");
+  await sheet.getByRole("button", { name: "Save" }).click();
 
-  const recurrence = page.getByRole("form", { name: "Recurrent Income" });
-  await recurrence.getByLabel("Amount").fill("3000");
-  await recurrence.getByLabel("Description").fill("salary");
-  await recurrence.getByRole("button", { name: "Save recurrent Income" }).click();
+  await monthCommand(page).click();
+  await addTransaction(page, {
+    amount: "200",
+    description: "gift",
+    pick: "Income",
+    submit: "Add Income",
+  });
+  await expect(page.getByText("3,200 / 0")).toBeVisible();
 
-  const addIncome = page.getByRole("form", { name: "Add Income" });
-  await addIncome.getByLabel("Amount").fill("200");
-  await addIncome.getByLabel("Description").fill("gift");
-  await addIncome.getByRole("button", { name: "Add Income" }).click();
-  await expect(page.getByText("Remainder 3200")).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("form", { name: "Recurrent Income" })).toHaveCount(0);
+  await featureButton(page, "Recurrent Income", "ON").click();
+  await expect(page.getByRole("button", { name: "Add Recurrent Income" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /salary/ })).toHaveCount(0);
+  await monthCommand(page).click();
+  await expect(page.getByText("200 / 0")).toBeVisible();
 
-  await page.getByRole("list", { name: "Features" }).getByRole("checkbox", { name: "Recurrent Income" }).uncheck();
-  await expect(page.getByRole("form", { name: "Recurrent Income" })).toBeHidden();
-  await expect(page.getByText("Remainder 200")).toBeVisible();
-  await expect(page.getByRole("list", { name: "Income this month" }).getByLabel("Description")).toHaveValue(
-    "gift",
-  );
-  await expect(page.getByRole("form", { name: "Add Income" })).toBeVisible();
-
-  await page.getByRole("list", { name: "Features" }).getByRole("checkbox", { name: "Recurrent Income" }).check();
-  await expect(page.getByRole("form", { name: "Recurrent Income" }).getByLabel("Amount")).toHaveValue("3000");
-  await expect(page.getByText("Remainder 3200")).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await featureButton(page, "Recurrent Income", "OFF").click();
+  await expect(page.getByRole("button", { name: /salary/ })).toBeVisible();
+  await monthCommand(page).click();
+  await expect(page.getByText("3,200 / 0")).toBeVisible();
 });
 
-test("a zero-amount recurrent Income is refused and Remainder stays 0", async ({ page, request }) => {
+test("a zero-amount recurrent Income is refused", async ({ page, request }) => {
   await signIn(page, request, "zero-recurrent@example.com");
-
-  const recurrence = page.getByRole("form", { name: "Recurrent Income" });
-  await recurrence.getByLabel("Amount").fill("0");
-  await recurrence.getByLabel("Description").fill("ghost");
-  await recurrence.getByRole("button", { name: "Save recurrent Income" }).click();
-
-  await expect(page.getByRole("status").last()).toContainText("greater than zero");
-  await expect(page.getByRole("list", { name: "Income this month" }).getByLabel("Description")).toHaveCount(
-    0,
-  );
-  await expect(page.getByText("Remainder 0")).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Add Recurrent Income" }).click();
+  const sheet = page.getByRole("form", { name: "Recurrent Income" });
+  await sheet.getByLabel("Amount").fill("0");
+  await sheet.getByLabel("Description").fill("ghost");
+  await sheet.getByRole("button", { name: "Save" }).click();
+  await expect(expectStatus(page)).toContainText("greater than zero");
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await monthCommand(page).click();
+  await expect(page.getByText("0 / 0")).toBeVisible();
 });
-
-async function signIn(page: Page, request: APIRequestContext, email: string): Promise<void> {
-  await page.goto("/");
-  await page.getByLabel("Email").fill(email);
-  await page.getByRole("button", { name: "Send code" }).click();
-  await expect(page.getByRole("status")).toContainText("We sent a one-time code");
-  const inbox = await request.get(`${apiOrigin}/__test__/inbox`, { params: { email } });
-  expect(inbox.ok(), await inbox.text()).toBeTruthy();
-  const body = (await inbox.json()) as { code: string };
-  await page.getByLabel("One-time code").fill(body.code);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText(`Signed in as ${email}`)).toBeVisible();
-}

@@ -83,6 +83,7 @@ export type LedgerSnapshot = {
   remainder: number;
   closing: number;
   canSetOpening: boolean;
+  openingSet: boolean;
   limits: MonthLimit[];
   targets: MonthTarget[];
   features: Feature[];
@@ -142,10 +143,11 @@ export type Ledger = {
     input: { amount: number; description: string },
   ): RecurrentIncome;
   clearRecurrentIncome(user: User): void;
-  setMonthLimit(user: User, categoryId: string, limit: number): void;
+  setMonthLimit(user: User, categoryId: string, limit: number, month?: Month): void;
+  setMonthTarget(user: User, categoryId: string, target: number, month?: Month): void;
   setOpening(user: User, opening: number): void;
   setFeature(user: User, id: string, enabled: boolean): void;
-  snapshot(user: User): LedgerSnapshot;
+  snapshot(user: User, month?: Month): LedgerSnapshot;
 };
 
 export class UnknownCategoryError extends Error {
@@ -427,12 +429,20 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       }
     },
 
-    setMonthLimit(user, categoryId, limit) {
+    setMonthLimit(user, categoryId, limit, month) {
       requireCategory(categoriesByUser, user.id, categoryId);
-      const month = monthInTimezone(now(), user.timezone);
+      const viewed = month ?? monthInTimezone(now(), user.timezone);
       const categories = categoriesByUser.get(user.id) ?? [];
-      ensureMonthLimits(limitsByUser, user.id, month, categories);
-      monthAmounts(limitsByUser, user.id, month).set(categoryId, requireLimit(limit));
+      ensureMonthLimits(limitsByUser, user.id, viewed, categories);
+      monthAmounts(limitsByUser, user.id, viewed).set(categoryId, requireLimit(limit));
+    },
+
+    setMonthTarget(user, categoryId, target, month) {
+      requireInvestmentCategory(investmentCategoriesByUser, user.id, categoryId);
+      const viewed = month ?? monthInTimezone(now(), user.timezone);
+      const categories = investmentCategoriesByUser.get(user.id) ?? [];
+      ensureMonthTargets(targetsByUser, user.id, viewed, categories);
+      monthAmounts(targetsByUser, user.id, viewed).set(categoryId, requireTarget(target));
     },
 
     setOpening(user, opening) {
@@ -450,8 +460,9 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       disabledByUser.set(user.id, disabled);
     },
 
-    snapshot(user) {
-      const month = monthInTimezone(now(), user.timezone);
+    snapshot(user, month) {
+      const current = monthInTimezone(now(), user.timezone);
+      const viewed = month ?? current;
       const disabled = disabledByUser.get(user.id) ?? new Set<FeatureId>();
       const categories = categoriesByUser.get(user.id) ?? [];
       const investmentCategories = featureOn(disabled, "investments")
@@ -464,23 +475,29 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       const openRecurrent = segments.find((segment) => !segment.end) ?? null;
       const recurrentFeatureOn = featureOn(disabled, "recurrentIncome");
       const applyRecurrent = featureOn(disabled, "income") && recurrentFeatureOn;
-      const expenses = allExpenses.filter((expense) => inMonth(expense.date, month));
+      const expenses = allExpenses.filter((expense) => inMonth(expense.date, viewed));
       const investments = featureOn(disabled, "investments")
-        ? allInvestments.filter((investment) => inMonth(investment.date, month))
+        ? allInvestments.filter((investment) => inMonth(investment.date, viewed))
         : [];
-      const scheduled = applyRecurrent ? scheduledIncome(segments, month) : [];
+      const scheduled = applyRecurrent ? scheduledIncome(segments, viewed) : [];
       const incomes = featureOn(disabled, "income")
-        ? [...scheduled, ...allIncomes.filter((income) => inMonth(income.date, month))]
+        ? [...scheduled, ...allIncomes.filter((income) => inMonth(income.date, viewed))]
         : [];
       const remainder = monthRemainder(incomes, expenses, investments);
       const priorIncomes = [
-        ...(applyRecurrent ? priorScheduledIncome(segments, month) : []),
-        ...allIncomes.filter((income) => beforeMonth(income.date, month)),
+        ...(applyRecurrent ? priorScheduledIncome(segments, viewed) : []),
+        ...allIncomes.filter((income) => beforeMonth(income.date, viewed)),
       ];
-      const priorExpenses = allExpenses.filter((expense) => beforeMonth(expense.date, month));
+      const priorExpenses = allExpenses.filter((expense) => beforeMonth(expense.date, viewed));
       const priorInvestments = allInvestments.filter((investment) =>
-        beforeMonth(investment.date, month),
+        beforeMonth(investment.date, viewed),
       );
+      const priorToCurrent = [
+        ...(applyRecurrent ? priorScheduledIncome(segments, current) : []),
+        ...allIncomes.filter((income) => beforeMonth(income.date, current)),
+        ...allExpenses.filter((expense) => beforeMonth(expense.date, current)),
+        ...allInvestments.filter((investment) => beforeMonth(investment.date, current)),
+      ];
       const opening =
         (openingByUser.get(user.id) ?? 0) +
         monthRemainder(
@@ -489,7 +506,7 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
           featureOn(disabled, "investments") ? priorInvestments : [],
         );
       return {
-        month,
+        month: viewed,
         categories,
         investmentCategories,
         expenses,
@@ -502,18 +519,17 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
         opening,
         remainder,
         closing: opening + remainder,
-        canSetOpening:
-          featureOn(disabled, "cash") &&
-          priorIncomes.length + priorExpenses.length + priorInvestments.length === 0,
+        canSetOpening: featureOn(disabled, "cash") && priorToCurrent.length === 0,
+        openingSet: openingByUser.has(user.id),
         limits: featureOn(disabled, "limits")
-          ? ensureMonthLimits(limitsByUser, user.id, month, categories).map((entry) => {
+          ? ensureMonthLimits(limitsByUser, user.id, viewed, categories).map((entry) => {
               const spent = expenses
                 .filter((expense) => expense.categoryId === entry.categoryId)
                 .reduce((sum, expense) => sum + expense.amount, 0);
               return { ...entry, spent, overspend: spent > entry.limit };
             })
           : [],
-        targets: ensureMonthTargets(targetsByUser, user.id, month, investmentCategories).map(
+        targets: ensureMonthTargets(targetsByUser, user.id, viewed, investmentCategories).map(
           (entry) => {
             const invested = investments
               .filter((investment) => investment.categoryId === entry.categoryId)

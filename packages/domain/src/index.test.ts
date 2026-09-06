@@ -77,6 +77,31 @@ test("the next Month's Opening is this Month's Closing", () => {
   expect(ledger.snapshot(ada)).toMatchObject({ opening: 2500, remainder: 0, closing: 2500 });
 });
 
+test("snapshot of a named Month shows that Month's Transactions, not the current Month's", () => {
+  const ledger = createLedger({ now: () => new Date("2026-10-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+  ledger.addExpense(ada, {
+    categoryId: groceries.id,
+    amount: 40,
+    date: "2026-09-04",
+    description: "market",
+  });
+  ledger.addExpense(ada, {
+    categoryId: groceries.id,
+    amount: 12,
+    date: "2026-10-04",
+    description: "bread",
+  });
+
+  expect(ledger.snapshot(ada).expenses.map((expense) => expense.description)).toEqual(["bread"]);
+  expect(
+    ledger.snapshot(ada, { year: 2026, month: 9 }).expenses.map((expense) => expense.description),
+  ).toEqual(["market"]);
+  expect(ledger.snapshot(ada, { year: 2026, month: 9 }).month).toEqual({ year: 2026, month: 9 });
+  expect(ledger.snapshot(ada, { year: 2026, month: 9 }).opening).toBe(0);
+  expect(ledger.snapshot(ada).opening).toBe(-40);
+});
+
 test("editing or deleting a Transaction in a past Month updates later Openings", () => {
   let now = new Date("2026-09-04T10:00:00Z");
   const ledger = createLedger({ now: () => now });
@@ -794,6 +819,7 @@ test("adding an Expense to a Category records it in this Month", () => {
     remainder: -12.5,
     closing: -12.5,
     canSetOpening: true,
+    openingSet: false,
     limits: [{ categoryId: groceries.id, limit: 0, spent: 12.5, overspend: true }],
     targets: [],
     features: [
@@ -870,6 +896,36 @@ test("the User can override this Month's Limit without changing the default", ()
   expect(ledger.snapshot(ada).limits).toEqual([
     { categoryId: groceries.id, limit: 400, spent: 0, overspend: false },
   ]);
+});
+
+test("the User can override this Month's Target without changing the default", () => {
+  let now = new Date("2026-09-04T10:00:00Z");
+  const ledger = createLedger({ now: () => now });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
+  ledger.setMonthTarget(ada, etfs.id, 350);
+
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 350, invested: 0, success: false },
+  ]);
+  expect(ledger.snapshot(ada).investmentCategories[0]?.defaultTarget).toBe(500);
+
+  now = new Date("2026-10-04T10:00:00Z");
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 500, invested: 0, success: false },
+  ]);
+});
+
+test("this Month's Limit and Target can be set for a named Month", () => {
+  const ledger = createLedger({ now: () => new Date("2026-10-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
+  ledger.setMonthLimit(ada, groceries.id, 350, { year: 2026, month: 9 });
+  ledger.setMonthTarget(ada, etfs.id, 200, { year: 2026, month: 9 });
+
+  expect(ledger.snapshot(ada, { year: 2026, month: 9 }).limits[0]?.limit).toBe(350);
+  expect(ledger.snapshot(ada, { year: 2026, month: 9 }).targets[0]?.target).toBe(200);
+  expect(ledger.snapshot(ada).limits[0]?.limit).toBe(400);
+  expect(ledger.snapshot(ada).targets[0]?.target).toBe(500);
 });
 
 test("this Month shows overspend when Expenses in a Category exceed that Month's Limit", () => {
@@ -988,6 +1044,7 @@ test("the User can edit an Expense Category and an Expense, and delete an Expens
     remainder: -3.2,
     closing: -3.2,
     canSetOpening: true,
+    openingSet: false,
     limits: [
       { categoryId: groceries.id, limit: 0, spent: 0, overspend: false },
       { categoryId: transit.id, limit: 0, spent: 3.2, overspend: true },
