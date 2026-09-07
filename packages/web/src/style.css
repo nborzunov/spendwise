@@ -4,6 +4,16 @@
   font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
 }
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  overflow-x: hidden;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -12,11 +22,12 @@ body {
   align-content: start;
   padding: 2rem 0;
   background: #f4f1ea;
+  overflow-x: hidden;
 }
 
 main {
   padding: 0 2rem 3rem;
-  width: min(36rem, calc(100% - 2rem));
+  width: min(36rem, 100%);
 }
 
 h1 {
@@ -78,6 +89,8 @@ body.ticket main {
 
 #app {
   min-height: 100dvh;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 .thermal-page {
@@ -85,18 +98,23 @@ body.ticket main {
   --ticket-pad-top: max(1.1rem, env(safe-area-inset-top));
   --ticket-pad-bottom: max(1.4rem, env(safe-area-inset-bottom));
   min-height: 100dvh;
+  max-width: 100%;
   background: #3f3a36;
   display: grid;
   justify-items: stretch;
   align-content: stretch;
   padding: 0;
+  overflow-x: hidden;
 }
 
 .thermal {
   box-sizing: border-box;
   width: 100%;
-  max-width: 28rem;
+  max-width: 100%;
+  min-width: 0;
   min-height: 100dvh;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   background: #f4ecd8;
@@ -119,6 +137,7 @@ body.ticket main {
 
   .thermal {
     width: min(28rem, 100%);
+    max-width: 28rem;
     min-height: calc(100dvh - 3.25rem);
     box-shadow: 0 12px 40px rgb(0 0 0 / 0.28);
   }
@@ -147,6 +166,8 @@ body.ticket main {
   align-items: baseline;
   gap: 0.65rem 0.85rem;
   margin: 0;
+  max-width: 100%;
+  min-width: 0;
   font-size: 0.72rem;
 }
 
@@ -177,7 +198,9 @@ body.ticket main {
 }
 
 .dash {
-  width: auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   margin: 0.85rem 0;
   overflow: hidden;
   white-space: nowrap;
@@ -219,6 +242,8 @@ body.ticket main {
   display: grid;
   gap: 0.5rem;
   margin: 0.15rem 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .line {
