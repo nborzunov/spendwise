@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { createApp } from "./app";
+import { memoryStore } from "./books-store";
 
 test("api answers health and can import domain", async () => {
   await expect(import("@finance-tracker/domain")).resolves.toBeTypeOf("object");
@@ -36,6 +37,35 @@ test("a valid code signs them in and keeps a session", async () => {
   const me = await app.request("/me", { headers: { cookie } });
   expect(me.status).toBe(200);
   expect(await me.json()).toEqual({ user: body.user });
+});
+
+test("an Expense survives a process restart when the store is shared", async () => {
+  const store = memoryStore();
+  const sessionSecret = "test-session-secret";
+  const mailer = recordingMailer();
+  const now = () => new Date("2026-09-04T10:00:00Z");
+  const first = createApp({ mailer, sessionSecret, store, now });
+  const cookie = await signInOn(first, mailer, "ada@example.com");
+  const categoryId = await createCategory(first, cookie, "Groceries");
+  const posted = await first.request("/expenses", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId,
+      amount: 12,
+      date: "2026-09-04",
+      description: "lidl",
+    }),
+  });
+  expect(posted.status).toBe(200);
+
+  const restarted = createApp({ mailer: recordingMailer(), sessionSecret, store, now });
+  const listed = await restarted.request("/ledger", { headers: { cookie } });
+  expect(listed.status).toBe(200);
+  expect(await listed.json()).toMatchObject({
+    expenses: [expect.objectContaining({ amount: 12, description: "lidl" })],
+    categories: [expect.objectContaining({ name: "Groceries" })],
+  });
 });
 
 test("a session survives a process restart", async () => {

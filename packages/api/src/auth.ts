@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import type { User } from "@finance-tracker/domain";
 import type { Mailer } from "./mailer";
+import type { BooksStore } from "./books-store";
 
 const CODE_LIFETIME_MS = 10 * 60 * 1000;
 const MIN_RESEND_MS = 60 * 1000;
@@ -10,7 +11,7 @@ const DEFAULT_TIMEZONE = "UTC";
 
 export type Auth = {
   requestCode(email: string): Promise<void>;
-  verifyCode(email: string, code: string, timezone?: string): { user: User; token: string };
+  verifyCode(email: string, code: string, timezone?: string): Promise<{ user: User; token: string }>;
   userForSession(token: string): User | undefined;
 };
 
@@ -18,10 +19,10 @@ export function createAuth(options: {
   mailer: Mailer;
   now?: () => Date;
   sessionSecret: string;
+  store: BooksStore;
 }): Auth {
   const now = options.now ?? (() => new Date());
   const codes = new Map<string, { hash: Buffer; expiresAt: number; sentAt: number; attempts: number }>();
-  const usersByEmail = new Map<string, User>();
 
   return {
     async requestCode(email) {
@@ -40,7 +41,7 @@ export function createAuth(options: {
       await options.mailer.sendSignInCode({ to: normalized, code });
     },
 
-    verifyCode(email, code, timezone = DEFAULT_TIMEZONE) {
+    async verifyCode(email, code, timezone = DEFAULT_TIMEZONE) {
       const normalized = normalizeEmail(email);
       const pending = codes.get(normalized);
       if (!pending || pending.expiresAt <= now().getTime()) {
@@ -54,8 +55,8 @@ export function createAuth(options: {
         throw new InvalidCodeError();
       }
       codes.delete(normalized);
-      const user = usersByEmail.get(normalized) ?? createUser(normalized, timezone);
-      usersByEmail.set(normalized, user);
+      const user = (await options.store.loadUser(normalized)) ?? createUser(normalized, timezone);
+      await options.store.saveUser(user);
       const token = signSession(user, now().getTime() + SESSION_MAX_AGE_SECONDS * 1000, options.sessionSecret);
       return { user, token };
     },

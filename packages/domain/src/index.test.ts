@@ -1109,6 +1109,32 @@ test("a negative Limit is refused", () => {
   expect(ledger.snapshot(ada).limits[0]?.limit).toBe(400);
 });
 
+test("imported books keep prior Months in Opening", () => {
+  const source = createLedger({ now: () => new Date("2026-05-10T10:00:00Z") });
+  const groceries = source.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
+  source.setOpening(ada, 1000);
+  source.addExpense(ada, {
+    categoryId: groceries.id,
+    amount: 200,
+    date: "2026-05-10",
+    description: "lidl",
+  });
+  const books = source.exportBooks(ada);
+
+  const dest = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  dest.importBooks(ada, books);
+  expect(dest.snapshot(ada)).toMatchObject({
+    opening: 800,
+    remainder: 0,
+    closing: 800,
+    expenses: [],
+    categories: [{ id: groceries.id, name: "Groceries", defaultLimit: 400 }],
+  });
+  expect(dest.snapshot(ada, { year: 2026, month: 5 }).expenses).toEqual([
+    expect.objectContaining({ categoryId: groceries.id, amount: 200, description: "lidl" }),
+  ]);
+});
+
 test("domain has no HTTP, UI, or database I/O", () => {
   const pkg = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")) as {
     dependencies?: Record<string, string>;

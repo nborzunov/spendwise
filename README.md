@@ -69,7 +69,7 @@ If you'd rather run the bot on the host:
 | Variable | Required | Default | Notes |
 |---|---|---|---|
 | `BOT_TOKEN` | yes | — | Telegram bot token from BotFather |
-| `DATABASE_URL` | yes | — | Postgres connection string (e.g. `postgresql://user:pass@host:5432/db`) |
+| `DATABASE_URL` | yes | — | Postgres for the bot, and for the PWA API in production |
 | `DB_CONNECTION_STRING` | no | — | Alias for `DATABASE_URL` |
 | `DEFAULT_CURRENCY` | no | `EUR` | |
 | `DEFAULT_WEEKLY_REPORT_DAY` | no | `6` | 0=Mon … 6=Sun |

@@ -89,6 +89,27 @@ export type LedgerSnapshot = {
   features: Feature[];
 };
 
+export type RecurrentSegment = RecurrentIncome & { start: Month; end?: Month };
+
+export type MonthAmount = {
+  month: Month;
+  categoryId: string;
+  amount: number;
+};
+
+export type Books = {
+  categories: ExpenseCategory[];
+  investmentCategories: InvestmentCategory[];
+  expenses: Expense[];
+  investments: Investment[];
+  incomes: Income[];
+  recurrent: RecurrentSegment[];
+  limits: MonthAmount[];
+  targets: MonthAmount[];
+  opening?: number;
+  disabledFeatures: FeatureId[];
+};
+
 export type CategoryInput = {
   name: string;
   defaultLimit?: number;
@@ -148,6 +169,8 @@ export type Ledger = {
   setOpening(user: User, opening: number): void;
   setFeature(user: User, id: string, enabled: boolean): void;
   snapshot(user: User, month?: Month): LedgerSnapshot;
+  exportBooks(user: User): Books;
+  importBooks(user: User, books: Books): void;
 };
 
 export class UnknownCategoryError extends Error {
@@ -544,6 +567,46 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
         features: featureCatalog(disabled),
       };
     },
+
+    exportBooks(user) {
+      return {
+        categories: cloneList(categoriesByUser.get(user.id)),
+        investmentCategories: cloneList(investmentCategoriesByUser.get(user.id)),
+        expenses: cloneList(expensesByUser.get(user.id)),
+        investments: cloneList(investmentsByUser.get(user.id)),
+        incomes: cloneList(incomesByUser.get(user.id)),
+        recurrent: cloneList(recurrentByUser.get(user.id)),
+        limits: dumpMonthAmounts(limitsByUser, user.id),
+        targets: dumpMonthAmounts(targetsByUser, user.id),
+        opening: openingByUser.get(user.id),
+        disabledFeatures: [...(disabledByUser.get(user.id) ?? [])],
+      };
+    },
+
+    importBooks(user, books) {
+      categoriesByUser.set(user.id, cloneList(books.categories));
+      investmentCategoriesByUser.set(user.id, cloneList(books.investmentCategories));
+      expensesByUser.set(user.id, cloneList(books.expenses));
+      investmentsByUser.set(user.id, cloneList(books.investments));
+      incomesByUser.set(user.id, cloneList(books.incomes));
+      recurrentByUser.set(user.id, cloneList(books.recurrent));
+      loadMonthAmounts(limitsByUser, user.id, books.limits);
+      loadMonthAmounts(targetsByUser, user.id, books.targets);
+      if (books.opening === undefined) {
+        openingByUser.delete(user.id);
+      } else {
+        openingByUser.set(user.id, books.opening);
+      }
+      disabledByUser.set(user.id, new Set(books.disabledFeatures));
+      nextId = Math.max(
+        nextId,
+        nextIdAfter(books.categories),
+        nextIdAfter(books.investmentCategories),
+        nextIdAfter(books.expenses),
+        nextIdAfter(books.investments),
+        nextIdAfter(books.incomes),
+      );
+    },
   };
 }
 
@@ -574,6 +637,50 @@ function requireFeature(id: string): asserts id is FeatureId {
 
 function monthKey(month: Month): string {
   return `${month.year}-${String(month.month).padStart(2, "0")}`;
+}
+
+function cloneList<T extends object>(items: readonly T[] | undefined): T[] {
+  return (items ?? []).map((item) => ({ ...item }));
+}
+
+function dumpMonthAmounts(
+  amountsByUser: Map<string, Map<string, Map<string, number>>>,
+  userId: string,
+): MonthAmount[] {
+  const dumped: MonthAmount[] = [];
+  for (const [key, byCategory] of amountsByUser.get(userId) ?? []) {
+    const [year, month] = key.split("-").map(Number);
+    for (const [categoryId, amount] of byCategory) {
+      dumped.push({ month: { year, month }, categoryId, amount });
+    }
+  }
+  return dumped;
+}
+
+function loadMonthAmounts(
+  amountsByUser: Map<string, Map<string, Map<string, number>>>,
+  userId: string,
+  amounts: MonthAmount[],
+): void {
+  const byUser = new Map<string, Map<string, number>>();
+  for (const entry of amounts) {
+    const key = monthKey(entry.month);
+    const byCategory = byUser.get(key) ?? new Map<string, number>();
+    byCategory.set(entry.categoryId, entry.amount);
+    byUser.set(key, byCategory);
+  }
+  amountsByUser.set(userId, byUser);
+}
+
+function nextIdAfter(items: { id: string }[]): number {
+  let next = 1;
+  for (const item of items) {
+    const id = Number(item.id);
+    if (Number.isInteger(id) && id >= next) {
+      next = id + 1;
+    }
+  }
+  return next;
 }
 
 function monthAmounts(

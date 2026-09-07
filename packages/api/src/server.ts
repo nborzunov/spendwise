@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createApp } from "./app";
+import { postgresStore } from "./books-store";
 import { mailerFromEnv, memoryMailer } from "./mailer";
 import type { OperatorBooks } from "./operator-books";
 
@@ -17,6 +18,9 @@ if (process.env.NODE_ENV === "production") {
   if (!process.env.SESSION_SECRET) {
     throw new Error("SESSION_SECRET is required in production");
   }
+  if (!process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL is required in production");
+  }
 }
 
 const testInbox = e2eInbox ? memoryMailer() : undefined;
@@ -27,6 +31,7 @@ const app = createApp({
   secureCookie: process.env.NODE_ENV === "production",
   sessionSecret: process.env.SESSION_SECRET,
   operator: operatorFromEnv(),
+  store: process.env.DATABASE_URL ? postgresStore(process.env.DATABASE_URL) : undefined,
 });
 
 if (existsSync(join(webRoot, "index.html"))) {
