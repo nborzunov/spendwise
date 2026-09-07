@@ -803,6 +803,67 @@ test("a signed-in User can turn Limits off so overspend does not apply", async (
   });
 });
 
+test("the operator's old books appear on their signed-in User, and other Users start empty", async () => {
+  const mailer = recordingMailer();
+  const app = createApp({
+    mailer,
+    now: () => new Date("2026-09-04T10:00:00Z"),
+    operator: {
+      email: "nico@example.com",
+      books: {
+        expenseCategories: [
+          { name: "food", defaultLimit: 300 },
+          { name: "housing", defaultLimit: 700 },
+        ],
+        investmentCategories: [{ name: "stocks", defaultTarget: 500 }],
+        expenses: [
+          { categoryName: "food", amount: 80, date: "2026-09-05", description: "lidl" },
+        ],
+        investments: [
+          { categoryName: "stocks", amount: 200, date: "2026-09-03", description: "buy" },
+        ],
+        incomes: [{ amount: 5000, date: "2026-05-01", description: "income" }],
+        recurrentIncome: { amount: 5000, description: "income" },
+      },
+    },
+  });
+  const cookie = await signInOn(app, mailer, "nico@example.com");
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(listed.status).toBe(200);
+  const body = (await listed.json()) as {
+    categories: { name: string; defaultLimit: number }[];
+    investmentCategories: { name: string; defaultTarget: number }[];
+    expenses: { amount: number; description: string }[];
+    investments: { amount: number; description: string }[];
+    incomes: { amount: number; description: string }[];
+    recurrentIncome: { amount: number; description: string } | null;
+    opening: number;
+  };
+  expect(body.categories.map((category) => category.name)).toEqual(["food", "housing"]);
+  expect(body.investmentCategories).toEqual([
+    expect.objectContaining({ name: "stocks", defaultTarget: 500 }),
+  ]);
+  expect(body.expenses).toEqual([expect.objectContaining({ amount: 80, description: "lidl" })]);
+  expect(body.investments).toEqual([expect.objectContaining({ amount: 200, description: "buy" })]);
+  expect(body.recurrentIncome).toEqual({ amount: 5000, description: "income" });
+  expect(body.incomes).toEqual([
+    expect.objectContaining({ amount: 5000, description: "income", date: "2026-09-01" }),
+  ]);
+  expect(body.opening).toBe(5000);
+
+  const again = await app.request("/ledger", { headers: { cookie } });
+  expect(((await again.json()) as { expenses: unknown[] }).expenses).toHaveLength(1);
+
+  const other = await signInOn(app, mailer, "ada@example.com");
+  const empty = await app.request("/ledger", { headers: { cookie: other } });
+  expect(await empty.json()).toMatchObject({
+    categories: [],
+    expenses: [],
+    investments: [],
+    incomes: [],
+  });
+});
+
 test("Auth is not a Feature and cannot be turned off", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const refused = await app.request("/features/auth", {
@@ -827,13 +888,21 @@ test("Auth is not a Feature and cannot be turned off", async () => {
 async function signedInApp(email: string, now: string) {
   const mailer = recordingMailer();
   const app = createApp({ mailer, now: () => new Date(now) });
+  return { app, cookie: await signInOn(app, mailer, email) };
+}
+
+async function signInOn(
+  app: ReturnType<typeof createApp>,
+  mailer: ReturnType<typeof recordingMailer>,
+  email: string,
+) {
   const { code } = await requestCode(app, mailer, email);
   const verify = await app.request("/auth/email/verify", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ email, code, timezone: "UTC" }),
   });
-  return { app, cookie: sessionCookie(verify) };
+  return sessionCookie(verify);
 }
 
 async function createCategory(

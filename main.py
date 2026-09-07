@@ -1,9 +1,5 @@
 import logging
-
-from dotenv import load_dotenv
-
-from finance_tracker.bot import FinanceTrackerBot
-from finance_tracker.config import Settings
+import sys
 
 
 def main() -> None:
@@ -11,14 +7,12 @@ def main() -> None:
         level=logging.INFO,
         format="%(levelname)s %(name)s: %(message)s",
     )
-    load_dotenv()
-    try:
-        settings = Settings.from_env()
-        bot = FinanceTrackerBot(settings)
-        bot.run()
-    except Exception:
-        logging.exception("Bot process crashed")
-        raise
+    logging.error(
+        "The Telegram bot is retired. The product is the PWA at http://127.0.0.1:5173/ "
+        "(npm run dev --workspace=@finance-tracker/api and npm run dev --workspace=@finance-tracker/web). "
+        "Dump operator books with: python -m finance_tracker.dump_books"
+    )
+    sys.exit(1)
 
 
 if __name__ == "__main__":

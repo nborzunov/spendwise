@@ -20,6 +20,8 @@ test("the shell offers email one-time code sign-in", async () => {
     expect(html).not.toMatch(/type=["']password["']/i);
     expect(html).not.toMatch(/telegram/i);
     expect(html).not.toMatch(/google/i);
+    expect(html).not.toMatch(/wizard/i);
+    expect(html).not.toMatch(/link telegram/i);
   });
 });
 

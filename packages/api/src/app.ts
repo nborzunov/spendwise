@@ -26,6 +26,7 @@ import {
   SESSION_MAX_AGE_SECONDS,
 } from "./auth";
 import type { Mailer, MemoryMailer } from "./mailer";
+import { copyOperatorBooks, type OperatorBooks } from "./operator-books";
 
 const SESSION_COOKIE = "session";
 const DEV_SESSION_SECRET = "dev-insecure-session-secret";
@@ -37,6 +38,7 @@ export type AppOptions = {
   corsOrigin?: string;
   sessionSecret?: string;
   testInbox?: MemoryMailer;
+  operator?: { email: string; books: OperatorBooks };
 };
 
 export function createApp(options: AppOptions = {}): Hono {
@@ -46,6 +48,8 @@ export function createApp(options: AppOptions = {}): Hono {
     sessionSecret: options.sessionSecret ?? DEV_SESSION_SECRET,
   });
   const ledger = createLedger({ now: options.now });
+  const operatorEmail = options.operator?.email.trim().toLowerCase();
+  const copied = new Set<string>();
   const app = new Hono();
 
   if (options.corsOrigin) {
@@ -260,7 +264,12 @@ export function createApp(options: AppOptions = {}): Hono {
 
   function sessionUser(context: Parameters<typeof getCookie>[0]): User | undefined {
     const token = getCookie(context, SESSION_COOKIE);
-    return token ? auth.userForSession(token) : undefined;
+    const user = token ? auth.userForSession(token) : undefined;
+    if (user && operatorEmail && user.email === operatorEmail && !copied.has(user.id)) {
+      copied.add(user.id);
+      copyOperatorBooks(ledger, user, options.operator?.books ?? {});
+    }
+    return user;
   }
 
   return app;

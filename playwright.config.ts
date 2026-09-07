@@ -27,6 +27,8 @@ export default defineConfig({
         E2E_MAILER: "1",
         SESSION_SECRET: "e2e-session-secret",
         NODE_ENV: "test",
+        OPERATOR_EMAIL: "nico@example.com",
+        OPERATOR_BOOKS: operatorBooksJson(),
       },
     },
     {
@@ -43,3 +45,12 @@ export default defineConfig({
   ],
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });
+
+function operatorBooksJson(): string {
+  const now = new Date();
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-04`;
+  return JSON.stringify({
+    expenseCategories: [{ name: "food", defaultLimit: 300 }],
+    expenses: [{ categoryName: "food", amount: 80, date, description: "lidl" }],
+  });
+}
