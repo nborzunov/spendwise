@@ -864,6 +864,23 @@ test("the operator's old books appear on their signed-in User, and other Users s
   });
 });
 
+test("a failed operator copy is retried instead of leaving the User empty", async () => {
+  const mailer = recordingMailer();
+  const app = createApp({
+    mailer,
+    now: () => new Date("2026-09-04T10:00:00Z"),
+    operator: {
+      email: "nico@example.com",
+      books: { expenseCategories: [{ name: "   " }] },
+    },
+  });
+  const cookie = await signInOn(app, mailer, "nico@example.com");
+  const first = await app.request("/ledger", { headers: { cookie } });
+  expect(first.status).toBe(500);
+  const second = await app.request("/ledger", { headers: { cookie } });
+  expect(second.status).toBe(500);
+});
+
 test("Auth is not a Feature and cannot be turned off", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const refused = await app.request("/features/auth", {

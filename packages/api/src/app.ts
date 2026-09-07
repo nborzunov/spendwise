@@ -266,8 +266,11 @@ export function createApp(options: AppOptions = {}): Hono {
     const token = getCookie(context, SESSION_COOKIE);
     const user = token ? auth.userForSession(token) : undefined;
     if (user && operatorEmail && user.email === operatorEmail && !copied.has(user.id)) {
+      const snap = ledger.snapshot(user);
+      if (snap.categories.length === 0 && snap.investmentCategories.length === 0) {
+        copyOperatorBooks(ledger, user, options.operator?.books ?? {});
+      }
       copied.add(user.id);
-      copyOperatorBooks(ledger, user, options.operator?.books ?? {});
     }
     return user;
   }
