@@ -37,6 +37,9 @@ playwright/.cache/
 # Nested clone of a different GitHub repo.
 /slovely/
 
+# Operator books dump — real ledger rows, never commit.
+operator-books.json
+
 # Copied Cursor skills (Matt Pocock pack and extras). Keep local; do not commit.
 # Exception: this repo's /implement override (no /code-review unless asked).
 .cursor/skills/*

@@ -20,6 +20,8 @@ test("the shell offers email one-time code sign-in", async () => {
     expect(html).not.toMatch(/type=["']password["']/i);
     expect(html).not.toMatch(/telegram/i);
     expect(html).not.toMatch(/google/i);
+    expect(html).not.toMatch(/wizard/i);
+    expect(html).not.toMatch(/link telegram/i);
   });
 });
 
@@ -27,6 +29,15 @@ test("the app meets PWA install criteria", async () => {
   await withPreview(async (base) => {
     const html = await (await fetch(base)).text();
     expect(html).toMatch(/rel=["']manifest["']/);
+    expect(html).toMatch(/rel=["']apple-touch-icon["']/);
+    expect(html).toMatch(/rel=["']icon["']/);
+
+    const appleIcon = await fetch(new URL("/apple-touch-icon.png", base));
+    expect(appleIcon.ok).toBe(true);
+    expect(appleIcon.headers.get("content-type")).toMatch(/image\/png/);
+
+    const favicon = await fetch(new URL("/favicon.ico", base));
+    expect(favicon.ok).toBe(true);
 
     const manifestResponse = await fetch(new URL("/manifest.webmanifest", base));
     expect(manifestResponse.ok).toBe(true);

@@ -26,6 +26,8 @@ import {
   SESSION_MAX_AGE_SECONDS,
 } from "./auth";
 import type { Mailer, MemoryMailer } from "./mailer";
+import { copyOperatorBooks, type OperatorBooks } from "./operator-books";
+import { memoryStore, type BooksStore } from "./books-store";
 
 const SESSION_COOKIE = "session";
 const DEV_SESSION_SECRET = "dev-insecure-session-secret";
@@ -37,15 +39,22 @@ export type AppOptions = {
   corsOrigin?: string;
   sessionSecret?: string;
   testInbox?: MemoryMailer;
+  operator?: { email: string; books: OperatorBooks };
+  store?: BooksStore;
 };
 
 export function createApp(options: AppOptions = {}): Hono {
+  const store = options.store ?? memoryStore();
   const auth = createAuth({
     mailer: options.mailer ?? { async sendSignInCode() {} },
     now: options.now,
     sessionSecret: options.sessionSecret ?? DEV_SESSION_SECRET,
+    store,
   });
   const ledger = createLedger({ now: options.now });
+  const operatorEmail = options.operator?.email.trim().toLowerCase();
+  const copied = new Set<string>();
+  const loaded = new Set<string>();
   const app = new Hono();
 
   if (options.corsOrigin) {
@@ -83,7 +92,7 @@ export function createApp(options: AppOptions = {}): Hono {
   app.post("/auth/email/verify", async (context) => {
     const body = await readBody(context);
     try {
-      const { user, token } = auth.verifyCode(
+      const { user, token } = await auth.verifyCode(
         stringField(body, "email"),
         stringField(body, "code"),
         stringField(body, "timezone") || undefined,
@@ -101,16 +110,16 @@ export function createApp(options: AppOptions = {}): Hono {
     }
   });
 
-  app.get("/me", (context) => {
-    const user = sessionUser(context);
+  app.get("/me", async (context) => {
+    const user = await sessionUser(context);
     if (!user) {
       return context.json({ error: "signed out" }, 401);
     }
     return context.json({ user });
   });
 
-  app.get("/ledger", (context) => {
-    const user = sessionUser(context);
+  app.get("/ledger", async (context) => {
+    const user = await sessionUser(context);
     if (!user) {
       return context.json({ error: "signed out" }, 401);
     }
@@ -245,7 +254,7 @@ export function createApp(options: AppOptions = {}): Hono {
   );
 
   async function mutateLedger(context: Context, run: (user: User, body: Record<string, unknown>) => void) {
-    const user = sessionUser(context);
+    const user = await sessionUser(context);
     if (!user) {
       return context.json({ error: "signed out" }, 401);
     }
@@ -255,12 +264,38 @@ export function createApp(options: AppOptions = {}): Hono {
     } catch (error) {
       return ledgerFailure(context, error);
     }
+    await store.saveBooks(user.id, ledger.exportBooks(user));
     return context.json(ledger.snapshot(user));
   }
 
-  function sessionUser(context: Parameters<typeof getCookie>[0]): User | undefined {
+  async function sessionUser(context: Parameters<typeof getCookie>[0]): Promise<User | undefined> {
     const token = getCookie(context, SESSION_COOKIE);
-    return token ? auth.userForSession(token) : undefined;
+    const user = token ? auth.userForSession(token) : undefined;
+    if (!user) {
+      return undefined;
+    }
+    await store.saveUser(user);
+    await ensureBooks(user);
+    if (operatorEmail && user.email === operatorEmail && !copied.has(user.id)) {
+      const books = ledger.exportBooks(user);
+      if (books.categories.length === 0 && books.investmentCategories.length === 0) {
+        copyOperatorBooks(ledger, user, options.operator?.books ?? {});
+      }
+      copied.add(user.id);
+      await store.saveBooks(user.id, ledger.exportBooks(user));
+    }
+    return user;
+  }
+
+  async function ensureBooks(user: User): Promise<void> {
+    if (loaded.has(user.id)) {
+      return;
+    }
+    const stored = await store.loadBooks(user.id);
+    if (stored) {
+      ledger.importBooks(user, stored);
+    }
+    loaded.add(user.id);
   }
 
   return app;

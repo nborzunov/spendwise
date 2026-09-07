@@ -69,7 +69,7 @@ If you'd rather run the bot on the host:
 | Variable | Required | Default | Notes |
 |---|---|---|---|
 | `BOT_TOKEN` | yes | — | Telegram bot token from BotFather |
-| `DATABASE_URL` | yes | — | Postgres connection string (e.g. `postgresql://user:pass@host:5432/db`) |
+| `DATABASE_URL` | yes | — | Postgres for the bot, and for the PWA API in production |
 | `DB_CONNECTION_STRING` | no | — | Alias for `DATABASE_URL` |
 | `DEFAULT_CURRENCY` | no | `EUR` | |
 | `DEFAULT_WEEKLY_REPORT_DAY` | no | `6` | 0=Mon … 6=Sun |
@@ -105,3 +105,15 @@ Tables are created automatically on startup (`db.py` runs `CREATE TABLE IF NOT E
 
 ### One instance only
 Telegram allows a single long-polling consumer per bot token. Don't enable replicas / horizontal scaling for this service.
+
+## PWA operator books (local)
+
+The PWA is not what Railway runs. To copy this Telegram user's books onto a local PWA User, dump JSON and start the API with that file:
+
+```bash
+OPERATOR_TELEGRAM_USER_ID=… python -m finance_tracker.dump_books > operator-books.json
+npm run dev --workspace=@finance-tracker/api
+npm run dev --workspace=@finance-tracker/web
+```
+
+Set `OPERATOR_EMAIL` to the email that should receive the books and `OPERATOR_BOOKS_PATH` to `operator-books.json`. Other sign-ups stay empty. Do not commit `operator-books.json`.

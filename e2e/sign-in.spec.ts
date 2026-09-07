@@ -9,6 +9,7 @@ test("the shell is styled email sign-in without password, Google, or Telegram", 
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
   await expect(page.getByText(/google/i)).toHaveCount(0);
   await expect(page.getByText(/telegram/i)).toHaveCount(0);
+  await expect(page.getByText(/wizard|link telegram/i)).toHaveCount(0);
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(244, 241, 234)");
 });
 
