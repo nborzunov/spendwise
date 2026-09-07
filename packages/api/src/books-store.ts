@@ -140,6 +140,7 @@ export function postgresStore(url: string): BooksStore {
       )
     `);
     await migrateJsonBooks(pool);
+    await reclassifyCryptoAsInvestment(pool);
   })();
 
   async function db() {
@@ -200,6 +201,74 @@ async function migrateJsonBooks(pool: Pool): Promise<void> {
       await writeBooks(client, row.user_id, row.state);
     }
     await client.query("DROP TABLE books");
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function reclassifyCryptoAsInvestment(pool: Pool): Promise<void> {
+  const categories = await pool.query<{
+    user_id: string;
+    id: string;
+    name: string;
+    default_limit: number;
+  }>(
+    `SELECT user_id, id, name, default_limit
+     FROM expense_categories
+     WHERE lower(name) = 'crypto'`,
+  );
+  if (categories.rows.length === 0) {
+    return;
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    for (const category of categories.rows) {
+      const existing = await client.query<{ id: string }>(
+        `SELECT id FROM investment_categories
+         WHERE user_id = $1 AND lower(name) = 'crypto'`,
+        [category.user_id],
+      );
+      const investmentId = existing.rows[0]?.id ?? category.id;
+      if (!existing.rows[0]) {
+        await client.query(
+          `INSERT INTO investment_categories (user_id, id, name, default_target)
+           VALUES ($1, $2, $3, $4)`,
+          [category.user_id, investmentId, category.name, category.default_limit],
+        );
+      }
+      await client.query(
+        `INSERT INTO investments (user_id, id, category_id, amount, date, description)
+         SELECT user_id, id, $3, amount, date, description
+         FROM expenses
+         WHERE user_id = $1 AND category_id = $2`,
+        [category.user_id, category.id, investmentId],
+      );
+      await client.query(
+        `INSERT INTO month_targets (user_id, year, month, category_id, amount)
+         SELECT user_id, year, month, $3, amount
+         FROM month_limits
+         WHERE user_id = $1 AND category_id = $2
+         ON CONFLICT DO NOTHING`,
+        [category.user_id, category.id, investmentId],
+      );
+      await client.query("DELETE FROM expenses WHERE user_id = $1 AND category_id = $2", [
+        category.user_id,
+        category.id,
+      ]);
+      await client.query("DELETE FROM month_limits WHERE user_id = $1 AND category_id = $2", [
+        category.user_id,
+        category.id,
+      ]);
+      await client.query("DELETE FROM expense_categories WHERE user_id = $1 AND id = $2", [
+        category.user_id,
+        category.id,
+      ]);
+    }
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");

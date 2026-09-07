@@ -156,3 +156,57 @@ test.skipIf(!url)("postgres store keeps an Expense as its own row", async () => 
     await pool.end();
   }
 });
+
+test.skipIf(!url)("postgres store reclassifies a Crypto Expense Category as Investment", async () => {
+  const seed = postgresStore(url as string);
+  const user = {
+    id: randomBytes(16).toString("hex"),
+    email: `ada-${randomBytes(8).toString("hex")}@example.com`,
+    timezone: "UTC",
+  };
+  await seed.saveUser(user);
+  await seed.saveBooks(user.id, {
+    categories: [{ id: "1", name: "Crypto", defaultLimit: 500 }],
+    investmentCategories: [{ id: "3", name: "ETFs", defaultTarget: 1500 }],
+    expenses: [
+      {
+        id: "2",
+        categoryId: "1",
+        amount: 150,
+        date: "2026-05-13",
+        description: "btc",
+      },
+    ],
+    investments: [],
+    incomes: [],
+    recurrent: [],
+    limits: [{ month: { year: 2026, month: 5 }, categoryId: "1", amount: 500 }],
+    targets: [],
+    disabledFeatures: [],
+  });
+
+  const store = postgresStore(url as string);
+  const books = await store.loadBooks(user.id);
+  expect(books?.categories).toEqual([]);
+  expect(books?.investmentCategories).toHaveLength(2);
+  expect(books?.investmentCategories).toEqual(
+    expect.arrayContaining([
+      { id: "3", name: "ETFs", defaultTarget: 1500 },
+      { id: "1", name: "Crypto", defaultTarget: 500 },
+    ]),
+  );
+  expect(books?.expenses).toEqual([]);
+  expect(books?.investments).toEqual([
+    {
+      id: "2",
+      categoryId: "1",
+      amount: 150,
+      date: "2026-05-13",
+      description: "btc",
+    },
+  ]);
+  expect(books?.limits).toEqual([]);
+  expect(books?.targets).toEqual([
+    { month: { year: 2026, month: 5 }, categoryId: "1", amount: 500 },
+  ]);
+});
