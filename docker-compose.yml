@@ -16,5 +16,22 @@ services:
       timeout: 5s
       retries: 10
 
+  bot:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://finance:finance@db:5432/finance
+      PORT: "8080"
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/app
+    command: python main.py
+
 volumes:
   finance-pgdata:
