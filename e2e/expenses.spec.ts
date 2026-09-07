@@ -11,6 +11,24 @@ test("empty home still offers Add and does not hide Investments or the footer", 
   await expect(page.getByText("Investment", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add Investment Category" })).toBeVisible();
   await expect(page.getByText("Closing", { exact: true })).toBeVisible();
+  await expect(page.getByText("Opening is Cash in.")).toHaveCount(0);
+  const paper = page.locator(".thermal");
+  const rule = page.locator(".dash").first();
+  const paperBox = await paper.boundingBox();
+  const ruleBox = await rule.boundingBox();
+  expect(paperBox && ruleBox).toBeTruthy();
+  expect(ruleBox!.x).toBeGreaterThan(paperBox!.x + 8);
+  expect(ruleBox!.x + ruleBox!.width).toBeLessThan(paperBox!.x + paperBox!.width - 8);
+  const emptyInvest = page.getByText("No Investment Categories yet.");
+  const emptyBox = await emptyInvest.boundingBox();
+  const closingBox = await page.getByText("Closing", { exact: true }).boundingBox();
+  expect(emptyBox && closingBox).toBeTruthy();
+  expect(closingBox!.y).toBeGreaterThan(emptyBox!.y);
+  expect(closingBox!.y - emptyBox!.y).toBeLessThan(160);
+  const endBox = await page.locator(".ticket-end").boundingBox();
+  expect(endBox).toBeTruthy();
+  expect(endBox!.y).toBeGreaterThan(closingBox!.y);
+  expect(paperBox!.y + paperBox!.height - (endBox!.y + endBox!.height)).toBeLessThan(48);
 });
 
 test("a signed-in User can add an Expense to a Category and see used / cap", async ({
@@ -37,8 +55,27 @@ test("a signed-in User can add an Expense to a Category and see used / cap", asy
   await expect(page.getByRole("button", { name: /weekly shop/ })).toBeVisible();
 
   await page.getByRole("button", { name: /weekly shop/ }).click();
-  await page.getByRole("form", { name: "Edit Transaction" }).getByRole("button", { name: "Delete" }).click();
+  const remove = page.getByRole("form", { name: "Edit Transaction" }).getByRole("button", { name: "Delete" });
+  const save = page.getByRole("form", { name: "Edit Transaction" }).getByRole("button", { name: "Save" });
+  const saveBox = await save.boundingBox();
+  const deleteBox = await remove.boundingBox();
+  expect(saveBox && deleteBox).toBeTruthy();
+  expect(deleteBox!.y).toBeGreaterThan(saveBox!.y + saveBox!.height / 2);
+  await remove.click();
   await expect(page.getByText("No Transactions.")).toBeVisible();
+});
+
+test("Add Transaction does not leave an empty Investment block", async ({ page, request }) => {
+  await signIn(page, request, "add-empty-invest@example.com");
+  await addExpenseCategory(page, "Groceries", "400");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "Groceries Expense" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Groceries Expense" })).toHaveAttribute("aria-current", "true");
+  await expect(dialog.getByText("Chosen:")).toHaveCount(0);
+  await expect(dialog.getByText("chosen")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Income", exact: true })).toBeVisible();
+  await expect(dialog.locator(".dash + .dash")).toHaveCount(0);
 });
 
 test("a zero-amount Expense is refused and does not appear in this Month", async ({

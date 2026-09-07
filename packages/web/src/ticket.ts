@@ -53,13 +53,26 @@ export function bindTicket(app: HTMLElement, user: User, snapshot: LedgerSnapsho
     page.className = "thermal-page";
     const ticket = document.createElement("article");
     ticket.className = "thermal";
-    ticket.append(...pageBody());
-    page.append(ticket);
-    const nodes: HTMLElement[] = [page];
     if (state.overlay) {
-      nodes.push(overlayNode());
+      ticket.setAttribute("role", "dialog");
+      ticket.setAttribute("aria-modal", "true");
+      ticket.tabIndex = -1;
+      ticket.append(...overlayBody());
+      ticket.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          closeOverlay();
+        }
+      });
+    } else {
+      ticket.append(...pageBody());
     }
-    app.replaceChildren(...nodes);
+    ticket.append(ticketEnd());
+    page.append(ticket);
+    app.replaceChildren(page);
+    if (state.overlay) {
+      const focus = ticket.querySelector("input");
+      (focus instanceof HTMLElement ? focus : ticket).focus();
+    }
   }
 
   function pageBody(): HTMLElement[] {
@@ -240,23 +253,6 @@ export function bindTicket(app: HTMLElement, user: User, snapshot: LedgerSnapsho
     return wrap;
   }
 
-  function overlayNode(): HTMLElement {
-    const backdrop = document.createElement("div");
-    backdrop.className = "overlay";
-    backdrop.addEventListener("click", (event) => {
-      if (event.target === backdrop) {
-        closeOverlay();
-      }
-    });
-    const sheet = document.createElement("article");
-    sheet.className = "thermal";
-    sheet.setAttribute("role", "dialog");
-    sheet.setAttribute("aria-modal", "true");
-    sheet.append(...overlayBody());
-    backdrop.append(sheet);
-    return backdrop;
-  }
-
   function overlayBody(): HTMLElement[] {
     if (state.overlay === "add") {
       return addOverlay();
@@ -286,22 +282,29 @@ export function bindTicket(app: HTMLElement, user: User, snapshot: LedgerSnapsho
   function addOverlay(): HTMLElement[] {
     const current = state.snapshot;
     ensurePick();
-    const nodes: HTMLElement[] = [overlayTitle("ADD"), dash(), pickSummary()];
+    const nodes: HTMLElement[] = [overlayTitle("ADD")];
+    const picks: HTMLElement[][] = [];
     if (current.categories.length === 0) {
-      nodes.push(emptyLine("No Expense Categories."));
+      picks.push([emptyLine("No Expense Categories.")]);
     } else {
-      for (const category of current.categories) {
-        nodes.push(pickButton(category.name, "Expense", { kind: "expense", id: category.id }));
-      }
+      picks.push(
+        current.categories.map((category) =>
+          pickButton(category.name, "Expense", { kind: "expense", id: category.id }),
+        ),
+      );
     }
-    if (featureOn(current, "investments")) {
-      nodes.push(dash());
-      for (const category of current.investmentCategories) {
-        nodes.push(pickButton(category.name, "Investment", { kind: "investment", id: category.id }));
-      }
+    if (featureOn(current, "investments") && current.investmentCategories.length > 0) {
+      picks.push(
+        current.investmentCategories.map((category) =>
+          pickButton(category.name, "Investment", { kind: "investment", id: category.id }),
+        ),
+      );
     }
     if (featureOn(current, "income")) {
-      nodes.push(dash(), pickButton("Income", "", { kind: "income" }));
+      picks.push([pickButton("Income", "", { kind: "income" })]);
+    }
+    for (const section of picks) {
+      nodes.push(dash(), ...section);
     }
     const sheet = document.createElement("form");
     sheet.setAttribute("aria-label", "Add Transaction");
@@ -309,13 +312,13 @@ export function bindTicket(app: HTMLElement, user: User, snapshot: LedgerSnapsho
       labeled("Amount", numberInput("amount", "")),
       labeled("Date", dateInput(defaultDate(current.month, state.user.timezone))),
       labeled("Description", textInput("description", "")),
+      actions(cmd(addSubmitLabel(), () => sheet.requestSubmit())),
     );
-    sheet.append(dash(), cmd(addSubmitLabel(), () => sheet.requestSubmit()));
     sheet.addEventListener("submit", (event) => {
       event.preventDefault();
       void onSaveAdd(sheet);
     });
-    nodes.push(dash(), sheet);
+    nodes.push(sheet);
     if (state.status) {
       nodes.push(statusLine(state.status));
     }
@@ -333,13 +336,12 @@ export function bindTicket(app: HTMLElement, user: User, snapshot: LedgerSnapsho
       labeled("Amount", numberInput("amount", row.amount)),
       labeled("Date", dateInput(row.date)),
       labeled("Description", textInput("description", row.description)),
-    );
-    sheet.append(
-      dash(),
-      cmd("Save", () => sheet.requestSubmit()),
-      cmd("Delete", () => {
-        void onDeleteEdit();
-      }),
+      actions(
+        cmd("Save", () => sheet.requestSubmit()),
+        cmd("Delete", () => {
+          void onDeleteEdit();
+        }),
+      ),
     );
     sheet.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -361,10 +363,11 @@ export function bindTicket(app: HTMLElement, user: User, snapshot: LedgerSnapsho
     const sheet = document.createElement("form");
     sheet.setAttribute("aria-label", "Set Opening");
     sheet.append(labeled("Opening", numberInput("opening", set ? state.snapshot.opening : "")));
-    sheet.append(dash(), cmd("Save", () => sheet.requestSubmit()));
+    const openingActions = [cmd("Save", () => sheet.requestSubmit())];
     if (!set) {
-      sheet.append(cmd("Not now", () => closeOverlay()));
+      openingActions.push(cmd("Not now", () => closeOverlay()));
     }
+    sheet.append(actions(...openingActions));
     sheet.addEventListener("submit", (event) => {
       event.preventDefault();
       void onSaveOpening(sheet);
@@ -393,14 +396,15 @@ export function bindTicket(app: HTMLElement, user: User, snapshot: LedgerSnapsho
       labeled("Amount", numberInput("amount", recurrent?.amount ?? "")),
       labeled("Description", textInput("description", recurrent?.description ?? "")),
     );
-    sheet.append(dash(), cmd("Save", () => sheet.requestSubmit()));
+    const recurrentActions = [cmd("Save", () => sheet.requestSubmit())];
     if (recurrent) {
-      sheet.append(
+      recurrentActions.push(
         cmd("Stop", () => {
           void mutate("/recurrent-income", { method: "DELETE" });
         }),
       );
     }
+    sheet.append(actions(...recurrentActions));
     sheet.addEventListener("submit", (event) => {
       event.preventDefault();
       void onSaveRecurrent(sheet);
@@ -425,7 +429,7 @@ export function bindTicket(app: HTMLElement, user: User, snapshot: LedgerSnapsho
     if (showCap) {
       sheet.append(labeled(cap, numberInput("cap", 0)), muted(`${cap} becomes this Month's copy.`));
     }
-    sheet.append(dash(), cmd("Save", () => sheet.requestSubmit()));
+    sheet.append(actions(cmd("Save", () => sheet.requestSubmit())));
     sheet.addEventListener("submit", (event) => {
       event.preventDefault();
       void onSaveCat(kind, sheet);
@@ -487,15 +491,6 @@ export function bindTicket(app: HTMLElement, user: User, snapshot: LedgerSnapsho
       lines.push(totalLine("Closing", money(current.closing), true));
     }
     const nodes: HTMLElement[] = [double()];
-    if (incomeOn && cashOn) {
-      nodes.push(
-        muted(
-          featureOn(current, "investments")
-            ? "Opening is Cash in. Saved is living only. Closing also moves with Investments."
-            : "Opening is Cash in. Saved is living only.",
-        ),
-      );
-    }
     const foot = document.createElement("div");
     foot.className = "foot";
     foot.append(...lines);
@@ -522,28 +517,12 @@ export function bindTicket(app: HTMLElement, user: User, snapshot: LedgerSnapsho
     if (on) {
       button.setAttribute("aria-current", "true");
     }
-    button.append(span(on ? `* ${name}` : name), span(on ? "chosen" : kind));
+    button.append(span(name), span(kind));
     button.addEventListener("click", () => {
       state.pick = pick;
       render();
     });
     return button;
-  }
-
-  function pickSummary(): HTMLElement {
-    const pick = state.pick;
-    if (!pick) {
-      return muted("Choose a Category or Income.");
-    }
-    if (pick.kind === "income") {
-      return chosenLine("Chosen: Income");
-    }
-    const category =
-      pick.kind === "investment"
-        ? state.snapshot.investmentCategories.find((entry) => entry.id === pick.id)
-        : state.snapshot.categories.find((entry) => entry.id === pick.id);
-    const kind = pick.kind === "investment" ? "Investment" : "Expense";
-    return chosenLine(`Chosen: ${category?.name ?? "Category"} (${kind})`);
   }
 
   function addSubmitLabel(): string {
@@ -1029,6 +1008,13 @@ function categoryRow(name: string, amount: string, onClick: () => void): HTMLBut
   return button;
 }
 
+function actions(...buttons: HTMLElement[]): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "actions";
+  wrap.append(...buttons);
+  return wrap;
+}
+
 function labeled(text: string, control: HTMLElement): HTMLLabelElement {
   const label = document.createElement("label");
   label.append(text, control);
@@ -1064,14 +1050,24 @@ function dateInput(value: string): HTMLInputElement {
 function dash(): HTMLParagraphElement {
   const line = document.createElement("p");
   line.className = "dash";
-  line.textContent = "--------------------------------";
+  line.setAttribute("aria-hidden", "true");
   return line;
 }
 
+function ticketEnd(): HTMLElement {
+  const end = document.createElement("div");
+  end.className = "ticket-end";
+  end.setAttribute("aria-hidden", "true");
+  const mark = document.createElement("p");
+  mark.className = "mark";
+  mark.textContent = "***";
+  end.append(dash(), mark);
+  return end;
+}
+
 function double(): HTMLParagraphElement {
-  const line = document.createElement("p");
-  line.className = "dash";
-  line.textContent = "================================";
+  const line = dash();
+  line.classList.add("double");
   return line;
 }
 
@@ -1104,13 +1100,6 @@ function mutedCenter(text: string): HTMLParagraphElement {
 function emptyLine(text: string): HTMLParagraphElement {
   const line = document.createElement("p");
   line.className = "empty";
-  line.textContent = text;
-  return line;
-}
-
-function chosenLine(text: string): HTMLParagraphElement {
-  const line = document.createElement("p");
-  line.className = "chosen";
   line.textContent = text;
   return line;
 }
