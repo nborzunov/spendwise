@@ -1,69 +1,102 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import {
+  addExpenseCategory,
+  addInvestmentCategory,
+  addTransaction,
+  categoryButton,
+  featureButton,
+  monthCommand,
+  signIn,
+} from "./helpers";
 
-const apiOrigin = "http://127.0.0.1:3100";
-
-test("Settings lists Features; turning Limits off hides overspend and it does not apply", async ({
+test("Settings lists Features; turning one off hides its ticket chrome", async ({
   page,
   request,
 }) => {
   await signIn(page, request, "features@example.com");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(featureButton(page, "Limits", "ON")).toBeVisible();
+  await expect(featureButton(page, "Income", "ON")).toBeVisible();
+  await expect(featureButton(page, "Investments", "ON")).toBeVisible();
+  await expect(featureButton(page, "Cash", "ON")).toBeVisible();
+  await expect(featureButton(page, "Recurrent Income", "ON")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Auth/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Expense Categor/ })).toHaveCount(0);
 
-  const features = page.getByRole("list", { name: "Features" });
-  await expect(features.getByRole("checkbox", { name: "Limits" })).toBeChecked();
-  await expect(features.getByRole("checkbox", { name: "Income", exact: true })).toBeChecked();
-  await expect(features.getByRole("checkbox", { name: "Investments" })).toBeChecked();
-  await expect(features.getByRole("checkbox", { name: "Cash" })).toBeChecked();
-  await expect(features.getByRole("checkbox", { name: "Recurrent Income" })).toBeChecked();
-  await expect(features.getByRole("checkbox", { name: "Auth" })).toHaveCount(0);
-  await expect(features.getByRole("checkbox", { name: "Expense Categories" })).toHaveCount(0);
-
-  await page.getByRole("textbox", { name: "Name" }).fill("Groceries");
-  await page.getByLabel("Default Limit").fill("400");
-  await page.getByRole("button", { name: "Add Category" }).click();
-  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Amount").fill("450");
-  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Description").fill("market");
-  await page.getByRole("button", { name: "Add Expense" }).click();
-  await expect(page.getByRole("list", { name: "Limits this month" })).toContainText("overspend");
-
-  await features.getByRole("checkbox", { name: "Limits" }).uncheck();
-  await expect(page.getByRole("list", { name: "Limits this month" })).toBeHidden();
+  await monthCommand(page).click();
+  await addExpenseCategory(page, "Groceries", "400");
+  await addTransaction(page, { amount: "450", description: "market", submit: "Add Expense" });
+  await expect(categoryButton(page, "Groceries")).toContainText("450 / 400");
   await expect(page.getByText("overspend")).toHaveCount(0);
-  await expect(page.getByLabel("Default Limit")).toBeHidden();
-  await expect(page.getByRole("list", { name: "Expense Categories" })).toBeVisible();
-  await expect(page.getByRole("form", { name: "Add Expense" })).toBeVisible();
 
-  await features.getByRole("checkbox", { name: "Cash" }).uncheck();
-  await expect(page.getByText("Opening 0")).toBeHidden();
-  await expect(page.getByRole("form", { name: "Set Opening" })).toBeHidden();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await featureButton(page, "Limits", "ON").click();
+  await monthCommand(page).click();
+  await expect(categoryButton(page, "Groceries")).toContainText("450");
+  await expect(categoryButton(page, "Groceries")).not.toContainText("/");
+  await expect(page.getByText("overspend")).toHaveCount(0);
 
-  await features.getByRole("checkbox", { name: "Investments" }).uncheck();
-  await expect(page.getByRole("form", { name: "Add Investment", exact: true })).toBeHidden();
-  await expect(page.getByRole("list", { name: "Investment Categories" })).toBeHidden();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await featureButton(page, "Cash", "ON").click();
+  await expect(page.getByRole("button", { name: "Set Opening" })).toHaveCount(0);
+  await monthCommand(page).click();
+  await expect(page.getByText("Closing", { exact: true })).toHaveCount(0);
 
-  await features.getByRole("checkbox", { name: "Recurrent Income" }).uncheck();
-  await expect(features.getByRole("checkbox", { name: "Recurrent Income" })).not.toBeChecked();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await featureButton(page, "Investments", "ON").click();
+  await monthCommand(page).click();
+  await expect(page.getByText("Investment", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add Investment Category" })).toHaveCount(0);
 });
 
-test("turning Income off hides Remainder; Expenses stay", async ({ page, request }) => {
+test("turning Income off hides Saved; Expenses stay; Closing drops hidden Income", async ({
+  page,
+  request,
+}) => {
   await signIn(page, request, "features-income@example.com");
+  await addExpenseCategory(page, "Groceries", "400");
+  await addInvestmentCategory(page, "ETFs", "500");
+  await addTransaction(page, {
+    amount: "3000",
+    description: "salary",
+    pick: "Income",
+    submit: "Add Income",
+  });
+  await addTransaction(page, {
+    amount: "2000",
+    description: "rent",
+    pick: "Groceries",
+    submit: "Add Expense",
+  });
+  await addTransaction(page, {
+    amount: "500",
+    description: "index",
+    pick: "ETFs",
+    submit: "Add Investment",
+  });
+  await expect(page.getByText("3,000 / 2,000")).toBeVisible();
+  await expect(page.getByText("Closing", { exact: true })).toBeVisible();
+  await expect(page.getByText("500", { exact: true })).toBeVisible();
 
-  await page.getByRole("textbox", { name: "Name" }).fill("Groceries");
-  await page.getByLabel("Default Limit").fill("400");
-  await page.getByRole("button", { name: "Add Category" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await featureButton(page, "Income", "ON").click();
+  await monthCommand(page).click();
+  await expect(page.getByText("Income / Spent")).toHaveCount(0);
+  await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Remainder")).toHaveCount(0);
+  await expect(page.getByText("Spent")).toBeVisible();
+  await expect(page.getByText("2,000", { exact: true })).toBeVisible();
+  await expect(categoryButton(page, "Groceries")).toBeVisible();
+  await expect(page.getByText("Closing", { exact: true })).toBeVisible();
+  await expect(page.getByText("-2,500")).toBeVisible();
 
-  const addIncome = page.getByRole("form", { name: "Add Income" });
-  await addIncome.getByLabel("Amount").fill("3000");
-  await addIncome.getByLabel("Description").fill("salary");
-  await addIncome.getByRole("button", { name: "Add Income" }).click();
-  await expect(page.getByText("Remainder 3000")).toBeVisible();
-
-  await page
-    .getByRole("list", { name: "Features" })
-    .getByRole("checkbox", { name: "Income", exact: true })
-    .uncheck();
-  await expect(page.getByText("Remainder 3000")).toHaveCount(0);
-  await expect(page.getByRole("form", { name: "Add Income" })).toBeHidden();
-  await expect(page.getByRole("form", { name: "Add Expense" })).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await featureButton(page, "Income", "OFF").click();
+  await featureButton(page, "Investments", "ON").click();
+  await monthCommand(page).click();
+  await expect(page.getByText("Investment", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("3,000 / 2,000")).toBeVisible();
+  await expect(page.getByText("1,000").first()).toBeVisible();
 });
 
 test("a failed Feature toggle does not leave the switch off", async ({ page, request }) => {
@@ -75,22 +108,8 @@ test("a failed Feature toggle does not leave the switch off", async ({ page, req
       body: JSON.stringify({ error: "Could not save." }),
     }),
   );
-
-  const limits = page.getByRole("list", { name: "Features" }).getByRole("checkbox", { name: "Limits" });
-  await limits.uncheck();
-  await expect(limits).toBeChecked();
-  await expect(page.getByRole("status").last()).toContainText("Could not save");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await featureButton(page, "Limits", "ON").click();
+  await expect(featureButton(page, "Limits", "ON")).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Could not save");
 });
-
-async function signIn(page: Page, request: APIRequestContext, email: string): Promise<void> {
-  await page.goto("/");
-  await page.getByLabel("Email").fill(email);
-  await page.getByRole("button", { name: "Send code" }).click();
-  await expect(page.getByRole("status")).toContainText("We sent a one-time code");
-  const inbox = await request.get(`${apiOrigin}/__test__/inbox`, { params: { email } });
-  expect(inbox.ok(), await inbox.text()).toBeTruthy();
-  const body = (await inbox.json()) as { code: string };
-  await page.getByLabel("One-time code").fill(body.code);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText(`Signed in as ${email}`)).toBeVisible();
-}

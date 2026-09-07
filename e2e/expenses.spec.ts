@@ -1,38 +1,81 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { addExpenseCategory, addTransaction, categoryButton, expectStatus, signIn } from "./helpers";
 
-const apiOrigin = "http://127.0.0.1:3100";
+test("empty home still offers Add and does not hide Investments or the footer", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request, "empty-home@example.com");
+  await expect(page.getByText("No Expense Categories yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Expense Category" })).toBeVisible();
+  await expect(page.getByText("Investment", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Investment Category" })).toBeVisible();
+  await expect(page.getByText("Closing", { exact: true })).toBeVisible();
+  await expect(page.getByText("Opening is Cash in.")).toHaveCount(0);
+  const paper = page.locator(".thermal");
+  const rule = page.locator(".dash").first();
+  const paperBox = await paper.boundingBox();
+  const ruleBox = await rule.boundingBox();
+  expect(paperBox && ruleBox).toBeTruthy();
+  expect(ruleBox!.x).toBeGreaterThan(paperBox!.x + 8);
+  expect(ruleBox!.x + ruleBox!.width).toBeLessThan(paperBox!.x + paperBox!.width - 8);
+  const emptyInvest = page.getByText("No Investment Categories yet.");
+  const emptyBox = await emptyInvest.boundingBox();
+  const closingBox = await page.getByText("Closing", { exact: true }).boundingBox();
+  expect(emptyBox && closingBox).toBeTruthy();
+  expect(closingBox!.y).toBeGreaterThan(emptyBox!.y);
+  expect(closingBox!.y - emptyBox!.y).toBeLessThan(160);
+  const endBox = await page.locator(".ticket-end").boundingBox();
+  expect(endBox).toBeTruthy();
+  expect(endBox!.y).toBeGreaterThan(closingBox!.y);
+  expect(paperBox!.y + paperBox!.height - (endBox!.y + endBox!.height)).toBeLessThan(48);
+});
 
-test("a signed-in User can add an Expense to a Category and see it in this Month", async ({
+test("a signed-in User can add an Expense to a Category and see used / cap", async ({
   page,
   request,
 }) => {
   await signIn(page, request, "ledger@example.com");
-  await expect(page.getByRole("heading", { name: /this month/i })).toBeVisible();
+  await addExpenseCategory(page, "Groceries", "400");
+  await expect(categoryButton(page, "Groceries")).toContainText("0 / 400");
 
-  await page.getByRole("textbox", { name: "Name" }).fill("Groceries");
-  await page.getByLabel("Default Limit").fill("400");
-  await page.getByRole("button", { name: "Add Category" }).click();
-  const categories = page.getByRole("list", { name: "Expense Categories" });
-  await expect(categories.getByLabel("Name")).toHaveValue("Groceries");
-  await categories.getByLabel("Name").fill("Food");
-  await categories.getByRole("button", { name: "Save category" }).click();
-  await expect(categories.getByLabel("Name")).toHaveValue("Food");
+  await addTransaction(page, {
+    amount: "12.5",
+    description: "market",
+    submit: "Add Expense",
+  });
+  await expect(categoryButton(page, "Groceries")).toContainText("12.5 / 400");
 
-  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Amount").fill("12.5");
-  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Description").fill("market");
-  await page.getByRole("button", { name: "Add Expense" }).click();
+  await page.getByRole("button", { name: "Transactions" }).click();
+  await expect(page.getByRole("button", { name: /market/ })).toBeVisible();
+  await page.getByRole("button", { name: /market/ }).click();
+  const edit = page.getByRole("form", { name: "Edit Transaction" });
+  await edit.getByLabel("Description").fill("weekly shop");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: /weekly shop/ })).toBeVisible();
 
-  const thisMonth = page.getByRole("list", { name: "Expenses this month" });
-  await expect(thisMonth.getByLabel("Description")).toHaveValue("market");
-  await expect(thisMonth.getByLabel("Amount")).toHaveValue("12.5");
-  await expect(thisMonth.getByLabel("Category").locator("option:checked")).toHaveText("Food");
+  await page.getByRole("button", { name: /weekly shop/ }).click();
+  const remove = page.getByRole("form", { name: "Edit Transaction" }).getByRole("button", { name: "Delete" });
+  const save = page.getByRole("form", { name: "Edit Transaction" }).getByRole("button", { name: "Save" });
+  const saveBox = await save.boundingBox();
+  const deleteBox = await remove.boundingBox();
+  expect(saveBox && deleteBox).toBeTruthy();
+  expect(deleteBox!.y).toBeGreaterThan(saveBox!.y + saveBox!.height / 2);
+  await remove.click();
+  await expect(page.getByText("No Transactions.")).toBeVisible();
+});
 
-  await thisMonth.getByLabel("Description").fill("weekly shop");
-  await thisMonth.getByRole("button", { name: "Save expense" }).click();
-  await expect(thisMonth.getByLabel("Description")).toHaveValue("weekly shop");
-
-  await thisMonth.getByRole("button", { name: "Delete expense" }).click();
-  await expect(thisMonth.getByLabel("Description")).toHaveCount(0);
+test("Add Transaction does not leave an empty Investment block", async ({ page, request }) => {
+  await signIn(page, request, "add-empty-invest@example.com");
+  await addExpenseCategory(page, "Groceries", "400");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "Groceries Expense" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Groceries Expense" })).toHaveAttribute("aria-current", "true");
+  await expect(dialog.getByText("Chosen:")).toHaveCount(0);
+  await expect(dialog.getByText("chosen")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Income", exact: true })).toBeVisible();
+  await expect(dialog.locator(".dash + .dash")).toHaveCount(0);
 });
 
 test("a zero-amount Expense is refused and does not appear in this Month", async ({
@@ -40,32 +83,10 @@ test("a zero-amount Expense is refused and does not appear in this Month", async
   request,
 }) => {
   await signIn(page, request, "zero@example.com");
-  await page.getByRole("textbox", { name: "Name" }).fill("Groceries");
-  await page.getByLabel("Default Limit").fill("400");
-  await page.getByRole("button", { name: "Add Category" }).click();
-  await expect(page.getByRole("list", { name: "Expense Categories" }).getByLabel("Name")).toHaveValue(
-    "Groceries",
-  );
-
-  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Amount").fill("0");
-  await page.getByRole("form", { name: "Add Expense" }).getByLabel("Description").fill("ghost");
-  await page.getByRole("button", { name: "Add Expense" }).click();
-
-  await expect(page.getByRole("status").last()).toContainText("greater than zero");
-  await expect(page.getByRole("list", { name: "Expenses this month" }).getByLabel("Description")).toHaveCount(
-    0,
-  );
+  await addExpenseCategory(page, "Groceries", "400");
+  await addTransaction(page, { amount: "0", description: "ghost", submit: "Add Expense" });
+  await expect(expectStatus(page)).toContainText("greater than zero");
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Transactions" }).click();
+  await expect(page.getByText("No Transactions.")).toBeVisible();
 });
-
-async function signIn(page: Page, request: APIRequestContext, email: string): Promise<void> {
-  await page.goto("/");
-  await page.getByLabel("Email").fill(email);
-  await page.getByRole("button", { name: "Send code" }).click();
-  await expect(page.getByRole("status")).toContainText("We sent a one-time code");
-  const inbox = await request.get(`${apiOrigin}/__test__/inbox`, { params: { email } });
-  expect(inbox.ok(), await inbox.text()).toBeTruthy();
-  const body = (await inbox.json()) as { code: string };
-  await page.getByLabel("One-time code").fill(body.code);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText(`Signed in as ${email}`)).toBeVisible();
-}
