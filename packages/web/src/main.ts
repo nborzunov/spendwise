@@ -3,7 +3,6 @@ import { mount } from "svelte";
 import Ticket from "./components/Ticket.svelte";
 import { loadLedger } from "./lib/api";
 import { createTicketStore } from "./lib/store.svelte";
-import "./style.css";
 
 const form = document.querySelector<HTMLFormElement>("#sign-in");
 const heading = document.querySelector<HTMLHeadingElement>("h1");
