@@ -1,5 +1,8 @@
 import type { User } from "@finance-tracker/domain";
-import { bindTicket, loadLedger, statusLine } from "./ticket";
+import { mount } from "svelte";
+import Ticket from "./components/Ticket.svelte";
+import { loadLedger } from "./lib/api";
+import { createTicketStore } from "./lib/store.svelte";
 import "./style.css";
 
 const form = document.querySelector<HTMLFormElement>("#sign-in");
@@ -103,5 +106,14 @@ async function enterTicket(
     app.replaceChildren(statusLine("Could not load this Month."));
     return;
   }
-  bindTicket(app, user, snapshot);
+  const store = createTicketStore(user, snapshot);
+  mount(Ticket, { target: app, props: { store } });
+}
+
+function statusLine(text: string): HTMLParagraphElement {
+  const line = document.createElement("p");
+  line.className = "notice";
+  line.setAttribute("role", "status");
+  line.textContent = text;
+  return line;
 }
