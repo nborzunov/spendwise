@@ -1,0 +1,315 @@
+import type { LedgerSnapshot, Month, User } from "@finance-tracker/domain";
+import { addMonths } from "./format";
+import {
+  featureOn,
+  visibleTx,
+  type EditTarget,
+  type Overlay,
+  type Page,
+  type Pick,
+  type TxRow,
+} from "./ledger";
+import { loadLedger, sendMutation, type MutationRequest } from "./api";
+
+export type TicketStore = ReturnType<typeof createTicketStore>;
+
+export type TransactionInput = {
+  amount: number;
+  date: string;
+  description: string;
+};
+
+export function createTicketStore(user: User, initial: LedgerSnapshot) {
+  let snapshot = $state(initial);
+  let page = $state<Page>("month");
+  let overlay = $state<Overlay>(null);
+  let categoryId = $state("");
+  let categoryKind = $state<"expense" | "investment">("expense");
+  let pick = $state<Pick | null>(null);
+  let edit = $state<EditTarget | null>(null);
+  let status = $state("");
+
+  async function refresh(month: Month): Promise<void> {
+    const next = await loadLedger(month);
+    if (!next) {
+      status = "Could not load this Month.";
+      return;
+    }
+    snapshot = next;
+    if (page === "category") {
+      const exists =
+        categoryKind === "investment"
+          ? next.investmentCategories.some((category) => category.id === categoryId)
+          : next.categories.some((category) => category.id === categoryId);
+      if (!exists) {
+        page = "month";
+      }
+    }
+  }
+
+  async function mutate(
+    url: string,
+    request: MutationRequest,
+    options?: { deferRefresh?: boolean },
+  ): Promise<boolean> {
+    status = "";
+    const result = await sendMutation(url, request);
+    if (!result.ok) {
+      status = result.error;
+      return false;
+    }
+    if (options?.deferRefresh) {
+      return true;
+    }
+    overlay = null;
+    edit = null;
+    await refresh(snapshot.month);
+    return true;
+  }
+
+  function editRow(): TxRow | undefined {
+    if (!edit) {
+      return undefined;
+    }
+    return visibleTx(snapshot).find((row) => row.kind === edit!.kind && row.id === edit!.id);
+  }
+
+  function pickStillValid(candidate: Pick): boolean {
+    if (candidate.kind === "income") {
+      return featureOn(snapshot, "income");
+    }
+    if (candidate.kind === "investment") {
+      return (
+        featureOn(snapshot, "investments") &&
+        snapshot.investmentCategories.some((category) => category.id === candidate.id)
+      );
+    }
+    return snapshot.categories.some((category) => category.id === candidate.id);
+  }
+
+  return {
+    get user() {
+      return user;
+    },
+    get snapshot() {
+      return snapshot;
+    },
+    get month(): Month {
+      return snapshot.month;
+    },
+    get page() {
+      return page;
+    },
+    get overlay() {
+      return overlay;
+    },
+    get categoryId() {
+      return categoryId;
+    },
+    get categoryKind() {
+      return categoryKind;
+    },
+    get pick() {
+      return pick;
+    },
+    set pick(next: Pick | null) {
+      pick = next;
+    },
+    get edit() {
+      return edit;
+    },
+    get status() {
+      return status;
+    },
+
+    go(next: Page): void {
+      page = next;
+      overlay = null;
+      status = "";
+    },
+    openOverlay(next: Exclude<Overlay, null>): void {
+      overlay = next;
+      status = "";
+    },
+    closeOverlay(): void {
+      overlay = null;
+      status = "";
+    },
+    openAdd(nextPick?: Pick): void {
+      overlay = "add";
+      status = "";
+      if (nextPick) {
+        pick = nextPick;
+      } else if (page === "category") {
+        pick =
+          categoryKind === "investment"
+            ? { kind: "investment", id: categoryId }
+            : { kind: "expense", id: categoryId };
+      }
+    },
+    openEdit(target: EditTarget): void {
+      edit = target;
+      overlay = "edit";
+      status = "";
+    },
+    openCategory(id: string, kind: "expense" | "investment"): void {
+      page = "category";
+      categoryId = id;
+      categoryKind = kind;
+      overlay = null;
+      status = "";
+    },
+    async shiftMonth(delta: number): Promise<void> {
+      await refresh(addMonths(snapshot.month, delta));
+    },
+    refresh,
+    mutate,
+
+    async saveCategory(input: {
+      name: string;
+      cap: number;
+      defaultCap: number;
+    }): Promise<void> {
+      const month = snapshot.month;
+      const limitsOn = featureOn(snapshot, "limits");
+      if (categoryKind === "investment") {
+        const ok = await mutate(
+          `/investment-categories/${categoryId}`,
+          { method: "PATCH", body: { name: input.name, defaultTarget: input.defaultCap } },
+          { deferRefresh: true },
+        );
+        if (!ok) {
+          return;
+        }
+        await mutate(
+          `/month-targets/${categoryId}`,
+          {
+            method: "PATCH",
+            body: { target: input.cap, year: month.year, month: month.month },
+          },
+          { deferRefresh: true },
+        );
+        await refresh(month);
+        return;
+      }
+      const body: Record<string, unknown> = { name: input.name };
+      if (limitsOn) {
+        body.defaultLimit = input.defaultCap;
+      }
+      const ok = await mutate(
+        `/expense-categories/${categoryId}`,
+        { method: "PATCH", body },
+        { deferRefresh: true },
+      );
+      if (!ok) {
+        return;
+      }
+      if (limitsOn) {
+        await mutate(
+          `/month-limits/${categoryId}`,
+          {
+            method: "PATCH",
+            body: { limit: input.cap, year: month.year, month: month.month },
+          },
+          { deferRefresh: true },
+        );
+      }
+      await refresh(month);
+    },
+
+    get editRow(): TxRow | undefined {
+      return editRow();
+    },
+
+    ensurePick(): void {
+      if (pick && pickStillValid(pick)) {
+        return;
+      }
+      const firstExpense = snapshot.categories[0];
+      if (firstExpense) {
+        pick = { kind: "expense", id: firstExpense.id };
+        return;
+      }
+      const firstInvestment = featureOn(snapshot, "investments")
+        ? snapshot.investmentCategories[0]
+        : undefined;
+      if (firstInvestment) {
+        pick = { kind: "investment", id: firstInvestment.id };
+        return;
+      }
+      pick = featureOn(snapshot, "income") ? { kind: "income" } : null;
+    },
+
+    async addTransaction(input: TransactionInput): Promise<void> {
+      if (!pick) {
+        status = "Choose a Category or Income.";
+        return;
+      }
+      if (pick.kind === "income") {
+        await mutate("/incomes", { method: "POST", body: { ...input } });
+        return;
+      }
+      await mutate(pick.kind === "investment" ? "/investments" : "/expenses", {
+        method: "POST",
+        body: { ...input, categoryId: pick.id },
+      });
+    },
+
+    async saveEdit(input: TransactionInput): Promise<void> {
+      const row = editRow();
+      if (!row) {
+        return;
+      }
+      if (row.kind === "income") {
+        await mutate(`/incomes/${row.id}`, { method: "PATCH", body: { ...input } });
+        return;
+      }
+      await mutate(row.kind === "investment" ? `/investments/${row.id}` : `/expenses/${row.id}`, {
+        method: "PATCH",
+        body: { ...input, categoryId: row.categoryId },
+      });
+    },
+
+    async deleteEdit(): Promise<void> {
+      const row = editRow();
+      if (!row || row.id.startsWith("recurrent:")) {
+        return;
+      }
+      const path =
+        row.kind === "income"
+          ? `/incomes/${row.id}`
+          : row.kind === "investment"
+            ? `/investments/${row.id}`
+            : `/expenses/${row.id}`;
+      await mutate(path, { method: "DELETE" });
+    },
+
+    async saveOpening(opening: number): Promise<void> {
+      await mutate("/opening", { method: "PUT", body: { opening } });
+    },
+
+    async saveRecurrent(input: { amount: number; description: string }): Promise<void> {
+      await mutate("/recurrent-income", { method: "PUT", body: { ...input } });
+    },
+
+    async stopRecurrent(): Promise<void> {
+      await mutate("/recurrent-income", { method: "DELETE" });
+    },
+
+    async createCategory(kind: "expense" | "investment", input: { name: string; cap: number }): Promise<void> {
+      const cap = Number.isFinite(input.cap) ? input.cap : 0;
+      if (kind === "investment") {
+        await mutate("/investment-categories", {
+          method: "POST",
+          body: { name: input.name, defaultTarget: cap },
+        });
+        return;
+      }
+      const body: Record<string, unknown> = { name: input.name };
+      if (featureOn(snapshot, "limits")) {
+        body.defaultLimit = cap;
+      }
+      await mutate("/expense-categories", { method: "POST", body });
+    },
+  };
+}

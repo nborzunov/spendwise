@@ -1,0 +1,43 @@
+<script lang="ts">
+  import Cmd from "../Cmd.svelte";
+  import Dash from "../Dash.svelte";
+  import OverlayTitle from "./OverlayTitle.svelte";
+  import { kindLabel } from "../../lib/format";
+  import type { TicketStore } from "../../lib/store.svelte";
+
+  let { store }: { store: TicketStore } = $props();
+
+  let row = $derived(store.editRow);
+  let form: HTMLFormElement;
+
+  function onSubmit(event: SubmitEvent): void {
+    event.preventDefault();
+    const data = new FormData(form);
+    void store.saveEdit({
+      amount: Number(data.get("amount")),
+      date: String(data.get("date") ?? ""),
+      description: String(data.get("description") ?? ""),
+    });
+  }
+</script>
+
+{#if !row}
+  <OverlayTitle {store} title="EDIT" />
+  <Dash />
+  <p class="empty">That Transaction is gone.</p>
+{:else}
+  <OverlayTitle {store} title={`EDIT ${kindLabel(row.kind).toUpperCase()}`} />
+  <Dash />
+  <form bind:this={form} aria-label="Edit Transaction" onsubmit={onSubmit}>
+    <label>Amount<input type="number" name="amount" step="0.01" value={row.amount} /></label>
+    <label>Date<input type="date" name="date" required value={row.date} /></label>
+    <label>Description<input type="text" name="description" value={row.description} /></label>
+    <div class="actions">
+      <Cmd label="Save" onclick={() => form.requestSubmit()} />
+      <Cmd label="Delete" onclick={() => store.deleteEdit()} />
+    </div>
+  </form>
+  {#if store.status}
+    <p class="notice" role="status">{store.status}</p>
+  {/if}
+{/if}

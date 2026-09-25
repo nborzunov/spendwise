@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { VitePWA } from "vite-plugin-pwa";
 
 const apiOrigin = process.env.API_ORIGIN ?? "http://127.0.0.1:3000";
@@ -27,6 +28,7 @@ export default defineConfig({
     proxy: apiProxy,
   },
   plugins: [
+    svelte(),
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["icons/icon-192.png", "icons/icon-512.png", "apple-touch-icon.png", "favicon.ico"],
