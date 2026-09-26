@@ -1,5 +1,6 @@
 import type { Books, FeatureId, User } from "@finance-tracker/domain";
-import { Pool, type PoolClient } from "pg";
+// @ts-types="npm:@types/pg"
+import { Pool, type PoolClient } from "npm:pg";
 
 export type BooksStore = {
   loadUser(email: string): Promise<User | undefined>;

@@ -17,7 +17,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: "npm run start --workspace=@finance-tracker/api",
+      command: "deno task --cwd packages/api start",
       url: `${apiOrigin}/health`,
       reuseExistingServer: false,
       timeout: 60_000,

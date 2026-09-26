@@ -1,7 +1,7 @@
-import { Hono } from "hono";
-import type { Context } from "hono";
-import { cors } from "hono/cors";
-import { getCookie, setCookie } from "hono/cookie";
+import { Hono } from "jsr:@hono/hono";
+import type { Context } from "jsr:@hono/hono";
+import { cors } from "jsr:@hono/hono/cors";
+import { getCookie, setCookie } from "jsr:@hono/hono/cookie";
 import {
   createLedger,
   DuplicateCategoryError,
@@ -24,10 +24,10 @@ import {
   InvalidCodeError,
   InvalidEmailError,
   SESSION_MAX_AGE_SECONDS,
-} from "./auth";
-import type { Mailer, MemoryMailer } from "./mailer";
-import { copyOperatorBooks, type OperatorBooks } from "./operator-books";
-import { memoryStore, type BooksStore } from "./books-store";
+} from "./auth.ts";
+import type { Mailer, MemoryMailer } from "./mailer.ts";
+import { copyOperatorBooks, type OperatorBooks } from "./operator-books.ts";
+import { memoryStore, type BooksStore } from "./books-store.ts";
 
 const SESSION_COOKIE = "session";
 const DEV_SESSION_SECRET = "dev-insecure-session-secret";
@@ -82,11 +82,11 @@ export function createApp(options: AppOptions = {}): Hono {
 
   app.post("/auth/email/request", async (context) => {
     try {
-      await auth.requestCode(stringField(await readBody(context), "email"));
+      const sent = await auth.requestCode(stringField(await readBody(context), "email"));
+      return context.json({ ok: true, sent });
     } catch (error) {
       return authFailure(context, error);
     }
-    return context.json({ ok: true });
   });
 
   app.post("/auth/email/verify", async (context) => {

@@ -8,13 +8,19 @@ const form = document.querySelector<HTMLFormElement>("#sign-in");
 const heading = document.querySelector<HTMLHeadingElement>("h1");
 const codeField = document.querySelector<HTMLLabelElement>("#code-field");
 const notice = document.querySelector<HTMLParagraphElement>("#status");
-const submit = form?.querySelector("button");
+const submit = form?.querySelector<HTMLButtonElement>("button[type='submit']");
+const resend = document.querySelector<HTMLButtonElement>("#resend-code");
 const app = document.querySelector<HTMLElement>("#app");
 
-if (form && heading && codeField && notice && submit && app) {
+if (form && heading && codeField && notice && submit && resend && app) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    void onSubmit(form, heading, codeField, notice, submit, app).catch(() => {
+    void onSubmit(form, heading, codeField, notice, submit, resend, app).catch(() => {
+      notice.textContent = "Could not reach the tracker.";
+    });
+  });
+  resend.addEventListener("click", () => {
+    void onResend(form, notice).catch(() => {
       notice.textContent = "Could not reach the tracker.";
     });
   });
@@ -45,6 +51,7 @@ async function onSubmit(
   codeField: HTMLLabelElement,
   notice: HTMLParagraphElement,
   submit: HTMLButtonElement,
+  resend: HTMLButtonElement,
   app: HTMLElement,
 ): Promise<void> {
   const data = new FormData(form);
@@ -68,6 +75,7 @@ async function onSubmit(
       codeInput.required = true;
     }
     submit.textContent = "Sign in";
+    resend.hidden = false;
     notice.textContent = "We sent a one-time code to your email.";
     return;
   }
@@ -87,6 +95,25 @@ async function onSubmit(
   }
   const body = (await response.json()) as { user: User };
   await enterTicket(heading, form, app, body.user);
+}
+
+async function onResend(form: HTMLFormElement, notice: HTMLParagraphElement): Promise<void> {
+  const email = String(new FormData(form).get("email") ?? "");
+  notice.textContent = "";
+  const response = await fetch("/auth/email/request", {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  if (!response.ok) {
+    notice.textContent = "Could not send a code to that email.";
+    return;
+  }
+  const body = (await response.json()) as { sent?: boolean };
+  notice.textContent = body.sent
+    ? "We sent a new one-time code to your email."
+    : "Wait a minute before requesting another code.";
 }
 
 async function enterTicket(

@@ -11,7 +11,7 @@ Work only the frontier: `ready-for-agent`, no open blockers. Follow `.cursor/rul
 2. During TDD, run only the file you expect to go red then green. Do not rerun the full suite or Playwright after every edit.
 3. Once, before the PR: typecheck, Playwright for the essential user-visible flow, then the full suite.
 4. Branch, commit, PR with `Fixes #<n>`. In the PR body, three bullets the operator can click. Do not merge.
-5. Start (or restart) the local app: stop anything on the API/web ports, then `npm run dev --workspace=@finance-tracker/api` and `npm run dev --workspace=@finance-tracker/web`. Tell them the PWA URL (`http://127.0.0.1:5173/`). Sign-in codes print on the API console unless Resend is configured.
+5. Start (or restart) the local app: stop anything on the API/web ports, then `npm run dev:api` and `npm run dev --workspace=@finance-tracker/web`. Tell them the PWA URL (`http://127.0.0.1:5173/`). Sign-in codes print on the API console unless Resend is configured.
 6. `/review-bugbot` on the branch. Fix real findings.
 7. Stop for the operator's review.
 

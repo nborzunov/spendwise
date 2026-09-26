@@ -7,14 +7,19 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
+    "dev:api": "deno task --cwd packages/api dev",
+    "lint": "biome lint .",
+    "prepare": "husky",
+    "test": "deno task --cwd packages/domain test && deno task --cwd packages/api test && npm run test --workspace=@finance-tracker/web",
     "test:e2e": "playwright test",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "deno task --cwd packages/domain check && deno task --cwd packages/api check && npm run typecheck --workspace=@finance-tracker/web"
   },
   "engines": {
     "node": ">=22"
   },
   "devDependencies": {
-    "@playwright/test": "^1.62.1"
+    "@biomejs/biome": "^2.5.14",
+    "@playwright/test": "^1.62.1",
+    "husky": "^9.1.7"
   }
 }

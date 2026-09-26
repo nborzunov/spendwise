@@ -13,6 +13,7 @@
 html {
   max-width: 100%;
   overflow-x: hidden;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: browsers that do not know clip keep hidden */
   overflow-x: clip;
 }
 
@@ -26,6 +27,7 @@ body {
   padding: 2rem 0;
   background: #f4f1ea;
   overflow-x: hidden;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: browsers that do not know clip keep hidden */
   overflow-x: clip;
 }
 
@@ -74,6 +76,12 @@ h1 {
   cursor: pointer;
 }
 
+#sign-in button.secondary {
+  color: #1c1917;
+  background: transparent;
+  border: 1px solid #1c1917;
+}
+
 #status {
   margin: 0;
   font-size: 0.95rem;
@@ -95,6 +103,7 @@ body.ticket main {
   min-height: 100dvh;
   max-width: 100%;
   overflow-x: hidden;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: browsers that do not know clip keep hidden */
   overflow-x: clip;
 }
 
@@ -111,6 +120,7 @@ body.ticket main {
   align-content: stretch;
   padding: 0;
   overflow-x: hidden;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: browsers that do not know clip keep hidden */
   overflow-x: clip;
 }
 
@@ -121,6 +131,7 @@ body.ticket main {
   min-width: 0;
   min-height: 100dvh;
   overflow-x: hidden;
+  /* biome-ignore lint/suspicious/noDuplicateProperties: browsers that do not know clip keep hidden */
   overflow-x: clip;
   overflow-wrap: anywhere;
   display: flex;

@@ -1,7 +1,5 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { expect, test } from "vitest";
+import { expect } from "jsr:@std/expect";
+import { join } from "jsr:@std/path";
 import {
   DuplicateCategoryError,
   DuplicateInvestmentCategoryError,
@@ -21,13 +19,14 @@ import {
 
 const ada = { id: "ada", email: "ada@example.com", timezone: "UTC" };
 
-const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+const packageRoot = join(import.meta.dirname!, "..");
 
-test("domain loads without HTTP, UI, or database I/O", async () => {
-  await expect(import("./index.ts")).resolves.toBeTypeOf("object");
+Deno.test("domain loads without HTTP, UI, or database I/O", async () => {
+  const domain = await import("./index.ts");
+  expect(typeof domain).toBe("object");
 });
 
-test("Opening 2000 and Remainder 500 leave Closing 2500 in this Month", () => {
+Deno.test("Opening 2000 and Remainder 500 leave Closing 2500 in this Month", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
@@ -56,13 +55,13 @@ test("Opening 2000 and Remainder 500 leave Closing 2500 in this Month", () => {
   expect(snapshot.closing).toBe(2500);
 });
 
-test("skipping the first Opening leaves Cash at 0", () => {
+Deno.test("skipping the first Opening leaves Cash at 0", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
 
   expect(ledger.snapshot(ada)).toMatchObject({ opening: 0, remainder: 0, closing: 0 });
 });
 
-test("the next Month's Opening is this Month's Closing", () => {
+Deno.test("the next Month's Opening is this Month's Closing", () => {
   let now = new Date("2026-09-04T10:00:00Z");
   const ledger = createLedger({ now: () => now });
   ledger.setOpening(ada, 2000);
@@ -77,7 +76,7 @@ test("the next Month's Opening is this Month's Closing", () => {
   expect(ledger.snapshot(ada)).toMatchObject({ opening: 2500, remainder: 0, closing: 2500 });
 });
 
-test("snapshot of a named Month shows that Month's Transactions, not the current Month's", () => {
+Deno.test("snapshot of a named Month shows that Month's Transactions, not the current Month's", () => {
   const ledger = createLedger({ now: () => new Date("2026-10-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
   ledger.addExpense(ada, {
@@ -102,7 +101,7 @@ test("snapshot of a named Month shows that Month's Transactions, not the current
   expect(ledger.snapshot(ada).opening).toBe(-40);
 });
 
-test("editing or deleting a Transaction in a past Month updates later Openings", () => {
+Deno.test("editing or deleting a Transaction in a past Month updates later Openings", () => {
   let now = new Date("2026-09-04T10:00:00Z");
   const ledger = createLedger({ now: () => now });
   ledger.setOpening(ada, 2000);
@@ -126,7 +125,7 @@ test("editing or deleting a Transaction in a past Month updates later Openings",
   expect(ledger.snapshot(ada).opening).toBe(2000);
 });
 
-test("the first Opening can be set only in a Month with no earlier Transactions", () => {
+Deno.test("the first Opening can be set only in a Month with no earlier Transactions", () => {
   let now = new Date("2026-09-04T10:00:00Z");
   const ledger = createLedger({ now: () => now });
   expect(ledger.snapshot(ada).canSetOpening).toBe(true);
@@ -142,13 +141,13 @@ test("the first Opening can be set only in a Month with no earlier Transactions"
   expect(ledger.snapshot(ada).canSetOpening).toBe(false);
 });
 
-test("a negative Opening is refused", () => {
+Deno.test("a negative Opening is refused", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   expect(() => ledger.setOpening(ada, -1)).toThrow(InvalidOpeningError);
   expect(ledger.snapshot(ada).opening).toBe(0);
 });
 
-test("Features are on by default: Limits, Income, Investments, Cash, and Recurrent Income", () => {
+Deno.test("Features are on by default: Limits, Income, Investments, Cash, and Recurrent Income", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   expect(ledger.snapshot(ada).features).toEqual([
     { id: "limits", name: "Limits", enabled: true },
@@ -159,7 +158,7 @@ test("Features are on by default: Limits, Income, Investments, Cash, and Recurre
   ]);
 });
 
-test("turning Limits off means overspend does not apply until the Feature is on again", () => {
+Deno.test("turning Limits off means overspend does not apply until the Feature is on again", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
   ledger.addExpense(ada, {
@@ -189,7 +188,7 @@ test("turning Limits off means overspend does not apply until the Feature is on 
   ]);
 });
 
-test("turning Income off means Income and Remainder do not apply until the Feature is on again", () => {
+Deno.test("turning Income off means Income and Remainder do not apply until the Feature is on again", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
   ledger.addIncome(ada, {
@@ -216,7 +215,7 @@ test("turning Income off means Income and Remainder do not apply until the Featu
   expect(ledger.snapshot(ada)).toMatchObject({ remainder: 1000, closing: 1000 });
 });
 
-test("turning Investments off means they do not change Remainder until the Feature is on again", () => {
+Deno.test("turning Investments off means they do not change Remainder until the Feature is on again", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
@@ -256,7 +255,7 @@ test("turning Investments off means they do not change Remainder until the Featu
   ]);
 });
 
-test("turning Cash off means Opening and Closing do not apply until the Feature is on again", () => {
+Deno.test("turning Cash off means Opening and Closing do not apply until the Feature is on again", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   ledger.setOpening(ada, 2000);
   ledger.addIncome(ada, {
@@ -290,7 +289,7 @@ test("turning Cash off means Opening and Closing do not apply until the Feature 
   });
 });
 
-test("Expense Categories, Expenses, Month, and Auth are not Features and cannot be turned off", () => {
+Deno.test("Expense Categories, Expenses, Month, and Auth are not Features and cannot be turned off", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
   ledger.addExpense(ada, {
@@ -316,7 +315,7 @@ test("Expense Categories, Expenses, Month, and Auth are not Features and cannot 
   expect(ledger.snapshot(ada).month).toEqual({ year: 2026, month: 9 });
 });
 
-test("Income 3000, Expenses 2000, and Investments 500 leave Remainder 500 in this Month", () => {
+Deno.test("Income 3000, Expenses 2000, and Investments 500 leave Remainder 500 in this Month", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
@@ -351,7 +350,7 @@ test("Income 3000, Expenses 2000, and Investments 500 leave Remainder 500 in thi
   expect(snapshot.remainder).toBe(500);
 });
 
-test("an Investment Category has a default Target the User can set", () => {
+Deno.test("an Investment Category has a default Target the User can set", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
 
@@ -368,7 +367,7 @@ test("an Investment Category has a default Target the User can set", () => {
   ]);
 });
 
-test("the first time a Month is used, it copies each Investment Category's default Target", () => {
+Deno.test("the first time a Month is used, it copies each Investment Category's default Target", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
 
@@ -377,7 +376,7 @@ test("the first time a Month is used, it copies each Investment Category's defau
   ]);
 });
 
-test("changing an Investment Category's default Target does not rewrite a Month that already copied it", () => {
+Deno.test("changing an Investment Category's default Target does not rewrite a Month that already copied it", () => {
   let now = new Date("2026-06-15T10:00:00Z");
   const ledger = createLedger({ now: () => now });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
@@ -402,7 +401,7 @@ test("changing an Investment Category's default Target does not rewrite a Month 
   ]);
 });
 
-test("meeting or exceeding a Target is success, not overspend; zero invested is not a failure", () => {
+Deno.test("meeting or exceeding a Target is success, not overspend; zero invested is not a failure", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
   const crypto = ledger.createInvestmentCategory(ada, { name: "Crypto", defaultTarget: 0 });
@@ -436,7 +435,7 @@ test("meeting or exceeding a Target is success, not overspend; zero invested is 
   ]);
 });
 
-test("the User can edit and delete an Investment", () => {
+Deno.test("the User can edit and delete an Investment", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
   const crypto = ledger.createInvestmentCategory(ada, { name: "Crypto" });
@@ -469,7 +468,7 @@ test("the User can edit and delete an Investment", () => {
   expect(() => ledger.deleteInvestment(ada, investment.id)).toThrow(UnknownInvestmentError);
 });
 
-test("an Investment must belong to an existing Investment Category on that User's books", () => {
+Deno.test("an Investment must belong to an existing Investment Category on that User's books", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const sam = { id: "sam", email: "sam@example.com", timezone: "UTC" };
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
@@ -502,7 +501,7 @@ test("an Investment must belong to an existing Investment Category on that User'
   expect(ledger.snapshot(ada).investments).toEqual([]);
 });
 
-test("this Month lists only Investments whose date falls in the User's calendar month", () => {
+Deno.test("this Month lists only Investments whose date falls in the User's calendar month", () => {
   const ledger = createLedger({ now: () => new Date("2026-08-31T22:30:00Z") });
   const berlin = { id: "berlin", email: "berlin@example.com", timezone: "Europe/Berlin" };
   const etfs = ledger.createInvestmentCategory(berlin, { name: "ETFs" });
@@ -531,7 +530,7 @@ test("this Month lists only Investments whose date falls in the User's calendar 
   ]);
 });
 
-test("a blank Investment Category name, duplicate name, or non-positive Investment is refused", () => {
+Deno.test("a blank Investment Category name, duplicate name, or non-positive Investment is refused", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
 
@@ -559,7 +558,7 @@ test("a blank Investment Category name, duplicate name, or non-positive Investme
   expect(ledger.snapshot(ada).investments).toEqual([]);
 });
 
-test("a negative Target is refused", () => {
+Deno.test("a negative Target is refused", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   expect(() =>
     ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: -1 }),
@@ -573,7 +572,7 @@ test("a negative Target is refused", () => {
   expect(ledger.snapshot(ada).targets[0]?.target).toBe(500);
 });
 
-test("Income 3000 and Expenses 2000 leave Remainder 1000 in this Month", () => {
+Deno.test("Income 3000 and Expenses 2000 leave Remainder 1000 in this Month", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
   const income = ledger.addIncome(ada, {
@@ -601,7 +600,7 @@ test("Income 3000 and Expenses 2000 leave Remainder 1000 in this Month", () => {
   expect(snapshot.remainder).toBe(1000);
 });
 
-test("the User can edit and delete Income", () => {
+Deno.test("the User can edit and delete Income", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const income = ledger.addIncome(ada, {
     amount: 3000,
@@ -630,7 +629,7 @@ test("the User can edit and delete Income", () => {
   expect(() => ledger.deleteIncome(ada, income.id)).toThrow(UnknownIncomeError);
 });
 
-test("this Month lists only Income whose date falls in the User's calendar month", () => {
+Deno.test("this Month lists only Income whose date falls in the User's calendar month", () => {
   const ledger = createLedger({ now: () => new Date("2026-08-31T22:30:00Z") });
   const berlin = { id: "berlin", email: "berlin@example.com", timezone: "Europe/Berlin" };
   ledger.addIncome(berlin, {
@@ -656,7 +655,7 @@ test("this Month lists only Income whose date falls in the User's calendar month
   expect(ledger.snapshot(berlin).remainder).toBe(900);
 });
 
-test("a recurrent Income of 3000 appears in this Month without a one-off capture", () => {
+Deno.test("a recurrent Income of 3000 appears in this Month without a one-off capture", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
 
@@ -668,7 +667,7 @@ test("a recurrent Income of 3000 appears in this Month without a one-off capture
   expect(snapshot.remainder).toBe(3000);
 });
 
-test("the next Month shows the recurrent Income without setting it again", () => {
+Deno.test("the next Month shows the recurrent Income without setting it again", () => {
   let now = new Date("2026-09-04T10:00:00Z");
   const ledger = createLedger({ now: () => now });
   ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
@@ -681,7 +680,7 @@ test("the next Month shows the recurrent Income without setting it again", () =>
   expect(snapshot).toMatchObject({ opening: 3000, remainder: 3000, closing: 6000 });
 });
 
-test("stopping a recurrent Income keeps prior Months in Opening", () => {
+Deno.test("stopping a recurrent Income keeps prior Months in Opening", () => {
   let now = new Date("2026-09-04T10:00:00Z");
   const ledger = createLedger({ now: () => now });
   ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
@@ -695,7 +694,7 @@ test("stopping a recurrent Income keeps prior Months in Opening", () => {
   expect(ledger.snapshot(ada)).toMatchObject({ opening: 3000, remainder: 0, closing: 3000 });
 });
 
-test("the User can change or stop a recurrent Income", () => {
+Deno.test("the User can change or stop a recurrent Income", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
 
@@ -714,7 +713,7 @@ test("the User can change or stop a recurrent Income", () => {
   expect(ledger.snapshot(ada).remainder).toBe(0);
 });
 
-test("turning Recurrent Income off means scheduled Income does not apply; one-off Income still works", () => {
+Deno.test("turning Recurrent Income off means scheduled Income does not apply; one-off Income still works", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
   const gift = ledger.addIncome(ada, {
@@ -743,7 +742,7 @@ test("turning Recurrent Income off means scheduled Income does not apply; one-of
   expect(ledger.snapshot(ada).remainder).toBe(3200);
 });
 
-test("turning Income off does not clear the recurrent Income rule", () => {
+Deno.test("turning Income off does not clear the recurrent Income rule", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
   ledger.setFeature(ada, "income", false);
@@ -756,7 +755,7 @@ test("turning Income off does not clear the recurrent Income rule", () => {
   expect(ledger.snapshot(ada).recurrentIncome).toEqual({ amount: 3000, description: "salary" });
 });
 
-test("a non-positive recurrent Income amount is refused", () => {
+Deno.test("a non-positive recurrent Income amount is refused", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   expect(() => ledger.setRecurrentIncome(ada, { amount: 0, description: "zero" })).toThrow(
     InvalidAmountError,
@@ -769,7 +768,7 @@ test("a non-positive recurrent Income amount is refused", () => {
   expect(ledger.snapshot(ada).remainder).toBe(0);
 });
 
-test("a non-positive Income amount is refused", () => {
+Deno.test("a non-positive Income amount is refused", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   expect(() =>
     ledger.addIncome(ada, {
@@ -789,7 +788,7 @@ test("a non-positive Income amount is refused", () => {
   expect(ledger.snapshot(ada).remainder).toBe(0);
 });
 
-test("adding an Expense to a Category records it in this Month", () => {
+Deno.test("adding an Expense to a Category records it in this Month", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
   const expense = ledger.addExpense(ada, {
@@ -832,7 +831,7 @@ test("adding an Expense to a Category records it in this Month", () => {
   });
 });
 
-test("an Expense Category has a default Limit the User can set", () => {
+Deno.test("an Expense Category has a default Limit the User can set", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
 
@@ -847,7 +846,7 @@ test("an Expense Category has a default Limit the User can set", () => {
   ]);
 });
 
-test("the first time a Month is used, it copies each Category's default Limit", () => {
+Deno.test("the first time a Month is used, it copies each Category's default Limit", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
 
@@ -856,7 +855,7 @@ test("the first time a Month is used, it copies each Category's default Limit", 
   ]);
 });
 
-test("changing a Category's default Limit does not rewrite a Month that already copied it", () => {
+Deno.test("changing a Category's default Limit does not rewrite a Month that already copied it", () => {
   let now = new Date("2026-06-15T10:00:00Z");
   const ledger = createLedger({ now: () => now });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
@@ -881,7 +880,7 @@ test("changing a Category's default Limit does not rewrite a Month that already 
   ]);
 });
 
-test("the User can override this Month's Limit without changing the default", () => {
+Deno.test("the User can override this Month's Limit without changing the default", () => {
   let now = new Date("2026-09-04T10:00:00Z");
   const ledger = createLedger({ now: () => now });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
@@ -898,7 +897,7 @@ test("the User can override this Month's Limit without changing the default", ()
   ]);
 });
 
-test("the User can override this Month's Target without changing the default", () => {
+Deno.test("the User can override this Month's Target without changing the default", () => {
   let now = new Date("2026-09-04T10:00:00Z");
   const ledger = createLedger({ now: () => now });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
@@ -915,7 +914,7 @@ test("the User can override this Month's Target without changing the default", (
   ]);
 });
 
-test("this Month's Limit and Target can be set for a named Month", () => {
+Deno.test("this Month's Limit and Target can be set for a named Month", () => {
   const ledger = createLedger({ now: () => new Date("2026-10-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
@@ -928,7 +927,7 @@ test("this Month's Limit and Target can be set for a named Month", () => {
   expect(ledger.snapshot(ada).targets[0]?.target).toBe(500);
 });
 
-test("this Month shows overspend when Expenses in a Category exceed that Month's Limit", () => {
+Deno.test("this Month shows overspend when Expenses in a Category exceed that Month's Limit", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
   const transit = ledger.createExpenseCategory(ada, { name: "Transit", defaultLimit: 50 });
@@ -951,7 +950,7 @@ test("this Month shows overspend when Expenses in a Category exceed that Month's
   ]);
 });
 
-test("this Month lists only Expenses whose date falls in the User's calendar month", () => {
+Deno.test("this Month lists only Expenses whose date falls in the User's calendar month", () => {
   const ledger = createLedger({ now: () => new Date("2026-08-31T22:30:00Z") });
   const berlin = { id: "berlin", email: "berlin@example.com", timezone: "Europe/Berlin" };
   const groceries = ledger.createExpenseCategory(berlin, { name: "Groceries" });
@@ -980,7 +979,7 @@ test("this Month lists only Expenses whose date falls in the User's calendar mon
   ]);
 });
 
-test("an Expense must belong to an existing Expense Category on that User's books", () => {
+Deno.test("an Expense must belong to an existing Expense Category on that User's books", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const sam = { id: "sam", email: "sam@example.com", timezone: "UTC" };
   const sams = ledger.createExpenseCategory(sam, { name: "Rent" });
@@ -1004,7 +1003,7 @@ test("an Expense must belong to an existing Expense Category on that User's book
   expect(ledger.snapshot(ada).expenses).toEqual([]);
 });
 
-test("the User can edit an Expense Category and an Expense, and delete an Expense", () => {
+Deno.test("the User can edit an Expense Category and an Expense, and delete an Expense", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
   const transit = ledger.createExpenseCategory(ada, { name: "Transit" });
@@ -1064,7 +1063,7 @@ test("the User can edit an Expense Category and an Expense, and delete an Expens
   expect(() => ledger.deleteExpense(ada, expense.id)).toThrow(UnknownExpenseError);
 });
 
-test("a blank Category name, duplicate name, or non-positive amount is refused", () => {
+Deno.test("a blank Category name, duplicate name, or non-positive amount is refused", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
 
@@ -1094,7 +1093,7 @@ test("a blank Category name, duplicate name, or non-positive amount is refused",
   expect(ledger.snapshot(ada).expenses).toEqual([]);
 });
 
-test("a negative Limit is refused", () => {
+Deno.test("a negative Limit is refused", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   expect(() =>
     ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: -1 }),
@@ -1109,7 +1108,7 @@ test("a negative Limit is refused", () => {
   expect(ledger.snapshot(ada).limits[0]?.limit).toBe(400);
 });
 
-test("imported books keep prior Months in Opening", () => {
+Deno.test("imported books keep prior Months in Opening", () => {
   const source = createLedger({ now: () => new Date("2026-05-10T10:00:00Z") });
   const groceries = source.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
   source.setOpening(ada, 1000);
@@ -1135,26 +1134,29 @@ test("imported books keep prior Months in Opening", () => {
   ]);
 });
 
-test("domain has no HTTP, UI, or database I/O", () => {
-  const pkg = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")) as {
-    dependencies?: Record<string, string>;
+Deno.test("domain has no HTTP, UI, or database I/O", async () => {
+  const denoConfig = JSON.parse(await Deno.readTextFile(join(packageRoot, "deno.json"))) as {
+    imports?: Record<string, string>;
   };
-  expect(pkg.dependencies ?? {}).toEqual({});
+  expect(denoConfig.imports ?? {}).toEqual({});
 
   const httpUiOrDatabaseImport =
     /\bfrom\s+["'](?:node:(?:fs|http|https|net)|pg|postgres|react|react-dom|hono)["']/;
-  for (const file of sourceFiles(join(packageRoot, "src"))) {
-    expect(readFileSync(file, "utf8"), file).not.toMatch(httpUiOrDatabaseImport);
+  for (const file of await sourceFiles(join(packageRoot, "src"))) {
+    const source = await Deno.readTextFile(file);
+    if (httpUiOrDatabaseImport.test(source)) {
+      throw new Error(`${file} imports HTTP, UI, or database I/O`);
+    }
   }
 });
 
-function sourceFiles(dir: string): string[] {
+async function sourceFiles(dir: string): Promise<string[]> {
   const files: string[] = [];
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) {
-      files.push(...sourceFiles(path));
-    } else if (name.endsWith(".ts") && !name.endsWith(".test.ts")) {
+  for await (const entry of Deno.readDir(dir)) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory) {
+      files.push(...(await sourceFiles(path)));
+    } else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) {
       files.push(path);
     }
   }

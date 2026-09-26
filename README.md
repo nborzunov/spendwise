@@ -112,7 +112,7 @@ The PWA is not what Railway runs. To copy this Telegram user's books onto a loca
 
 ```bash
 OPERATOR_TELEGRAM_USER_ID=… python -m finance_tracker.dump_books > operator-books.json
-npm run dev --workspace=@finance-tracker/api
+npm run dev:api
 npm run dev --workspace=@finance-tracker/web
 ```
 

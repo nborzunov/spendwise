@@ -41,7 +41,7 @@ One issue at a time, frontier first (`ready-for-agent`, no open blockers). Start
 2. Implement with `/implement` and `/tdd` at seams agreed with the user. Confirm seams before the first test. During TDD, run only the file you expect to go red then green.
 3. Once before the PR: typecheck, Playwright for the essential flow, then the full suite.
 4. Commit on a branch, push, open a PR with `Fixes #<n>` and three click-path bullets in the body.
-5. Start (or restart) the local app so the operator can try the issue: stop anything on the API/web ports, then `npm run dev --workspace=@finance-tracker/api` and `npm run dev --workspace=@finance-tracker/web`. Tell them the PWA URL (`http://127.0.0.1:5173/`). Sign-in codes print on the API console unless Resend is configured.
+5. Start (or restart) the local app so the operator can try the issue: stop anything on the API/web ports, then `npm run dev:api` and `npm run dev --workspace=@finance-tracker/web`. Tell them the PWA URL (`http://127.0.0.1:5173/`). Sign-in codes print on the API console unless Resend is configured.
 6. `/review-bugbot` on the branch. Fix bot findings that are real.
 7. Stop. Do not merge. The operator reviews and merges. Do not run `/code-review` unless the operator asks.
 
