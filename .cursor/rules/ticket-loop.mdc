@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Ticket loop
 
-Work only the frontier: `ready-for-agent`, no open blockers. Follow `.cursor/rules/implement-brief.mdc` before exploring. How you got here (research / grill / tickets): `slovely-spec/agents/developer-flows.md`.
+Work only the frontier: `ready-for-agent`, no open blockers. Follow `.cursor/rules/implement-brief.mdc` before exploring. How you got here (research / grill / tickets): `docs/agents/developer-flows.md`.
 
 1. `/implement` the issue. Use `/tdd` (`.cursor/skills/tdd/SKILL.md`) at seams the user confirmed. No tests on unconfirmed seams.
 2. During TDD, run only the file you expect to go red then green. Do not rerun the full suite or Playwright after every edit.

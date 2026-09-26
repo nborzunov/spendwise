@@ -2,7 +2,7 @@
 
 This repo is **spendwise-bot** (GitHub: `nborzunov/spendwise-bot`). Fresh chat per skill unless you are continuing the same grilling session.
 
-Commands (`/implement`, `/grill-me`, …) are skills in `.cursor/skills/`. `slovely-spec/` is this repo’s ADRs and agent notes (the skill kit uses that folder name).
+Commands (`/implement`, `/grill-me`, …) are skills in `.cursor/skills/`. `docs/` holds this repo’s ADRs and agent notes.
 
 ## Research
 

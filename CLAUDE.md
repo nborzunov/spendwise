@@ -144,17 +144,17 @@ Overall average: **60-90% token reduction** on common development operations.
 
 ### Developer flows
 
-Research, grilling, `/to-spec` vs `/to-tickets`, and `/implement`. See `slovely-spec/agents/developer-flows.md`.
+Research, grilling, `/to-spec` vs `/to-tickets`, and `/implement`. See `docs/agents/developer-flows.md`.
 
 ### Issue tracker
 
-GitHub Issues on `nborzunov/spendwise-bot`. See `slovely-spec/agents/issue-tracker.md`.
+GitHub Issues on `nborzunov/spendwise-bot`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Using default canonical triage roles. See `slovely-spec/agents/triage-labels.md`.
+Using default canonical triage roles. See `docs/agents/triage-labels.md`.
 
 ### Domain specs
 
-Single-context repo layout. See `slovely-spec/agents/domain.md`.
+Single-context repo layout. See `docs/agents/domain.md`.
 

@@ -21,6 +21,6 @@ GitHub repo is `nborzunov/spendwise-bot` (origin). `gh` infers it from the clone
 - `/code-review`: only if the operator asks. Do not load it by default.
 - Bugbot: after the PR, via `/review-bugbot`. Not during implement.
 
-**Docs:** `CONTEXT.md` for terms. At most one file in `slovely-spec/adr/` if the issue names that decision. Skip the rest. Skip `slovely-spec/agents/issue-tracker.md` unless you are creating or labelling issues.
+**Docs:** `CONTEXT.md` for terms. At most one file in `docs/adr/` if the issue names that decision. Skip the rest. Skip `docs/agents/issue-tracker.md` unless you are creating or labelling issues.
 
 Claim with `gh issue edit <n> --add-assignee @me`. Branch from `origin/main`.
