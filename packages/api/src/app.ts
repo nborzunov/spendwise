@@ -28,6 +28,7 @@ import {
 import type { Mailer, MemoryMailer } from "./mailer.ts";
 import { copyOperatorBooks, type OperatorBooks } from "./operator-books.ts";
 import { memoryStore, type BooksStore } from "./books-store.ts";
+import { bearerMatches, InvalidTelegramError, telegramUserIdFromInitData } from "./telegram-auth.ts";
 
 const SESSION_COOKIE = "session";
 const DEV_SESSION_SECRET = "dev-insecure-session-secret";
@@ -41,6 +42,8 @@ export type AppOptions = {
   testInbox?: MemoryMailer;
   operator?: { email: string; books: OperatorBooks };
   store?: BooksStore;
+  botToken?: string;
+  botCredential?: string;
 };
 
 export function createApp(options: AppOptions = {}): Hono {
@@ -107,6 +110,30 @@ export function createApp(options: AppOptions = {}): Hono {
       return context.json({ user });
     } catch (error) {
       return authFailure(context, error);
+    }
+  });
+
+  app.post("/telegram/link", async (context) => {
+    const token = getCookie(context, SESSION_COOKIE);
+    const user = token ? auth.userForSession(token) : undefined;
+    if (!user || !options.botToken) {
+      return context.json({ error: user ? "invalid telegram payload" : "signed out" }, 401);
+    }
+    const body = await readBody(context);
+    try {
+      const telegramUserId = telegramUserIdFromInitData(
+        stringField(body, "initData"),
+        options.botToken,
+        (options.now ?? (() => new Date()))().getTime(),
+      );
+      await store.saveUser(user);
+      await store.linkTelegram(telegramUserId, user.id);
+      return context.json({ ok: true });
+    } catch (error) {
+      if (error instanceof InvalidTelegramError) {
+        return context.json({ error: "invalid telegram payload" }, 401);
+      }
+      throw error;
     }
   });
 
@@ -268,9 +295,10 @@ export function createApp(options: AppOptions = {}): Hono {
     return context.json(ledger.snapshot(user));
   }
 
-  async function sessionUser(context: Parameters<typeof getCookie>[0]): Promise<User | undefined> {
+  async function sessionUser(context: Context): Promise<User | undefined> {
     const token = getCookie(context, SESSION_COOKIE);
-    const user = token ? auth.userForSession(token) : undefined;
+    const fromSession = token ? auth.userForSession(token) : undefined;
+    const user = fromSession ?? (await userForBot(context));
     if (!user) {
       return undefined;
     }
@@ -285,6 +313,21 @@ export function createApp(options: AppOptions = {}): Hono {
       await store.saveBooks(user.id, ledger.exportBooks(user));
     }
     return user;
+  }
+
+  async function userForBot(context: Context): Promise<User | undefined> {
+    if (!options.botCredential || !bearerMatches(context.req.header("authorization"), options.botCredential)) {
+      return undefined;
+    }
+    const telegramUserId = context.req.header("x-telegram-user-id")?.trim() ?? "";
+    if (!telegramUserId) {
+      return undefined;
+    }
+    const userId = await store.userIdForTelegram(telegramUserId);
+    if (!userId) {
+      return undefined;
+    }
+    return store.loadUserById(userId);
   }
 
   async function ensureBooks(user: User): Promise<void> {

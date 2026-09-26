@@ -1,18 +1,12 @@
-FROM python:3.12-slim
-
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends tzdata \
-    && rm -rf /var/lib/apt/lists/*
+FROM denoland/deno:2.9.7
 
 WORKDIR /app
 
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+COPY deno.json deno.lock ./
+COPY packages/domain ./packages/domain
+COPY packages/api ./packages/api
+COPY packages/telegram-bot ./packages/telegram-bot
 
-COPY . .
+RUN deno cache packages/telegram-bot/src/server.ts
 
-CMD ["python", "main.py"]
+CMD ["deno", "run", "--allow-net", "--allow-env", "packages/telegram-bot/src/server.ts"]

@@ -8,11 +8,12 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "dev:api": "deno task --cwd packages/api dev",
+    "dev:bot": "deno task --cwd packages/telegram-bot dev",
     "lint": "biome lint .",
     "prepare": "husky",
-    "test": "deno task --cwd packages/domain test && deno task --cwd packages/api test && npm run test --workspace=@finance-tracker/web",
+    "test": "deno task --cwd packages/domain test && deno task --cwd packages/api test && deno task --cwd packages/telegram-bot test && npm run test --workspace=@finance-tracker/web",
     "test:e2e": "playwright test",
-    "typecheck": "deno task --cwd packages/domain check && deno task --cwd packages/api check && npm run typecheck --workspace=@finance-tracker/web"
+    "typecheck": "deno task --cwd packages/domain check && deno task --cwd packages/api check && deno task --cwd packages/telegram-bot check && npm run typecheck --workspace=@finance-tracker/web"
   },
   "engines": {
     "node": ">=22"

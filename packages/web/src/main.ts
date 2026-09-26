@@ -39,6 +39,9 @@ async function restoreSession(
       return;
     }
     const body = (await response.json()) as { user: User };
+    if (await finishInTelegram(notice)) {
+      return;
+    }
     await enterTicket(heading, form, app, body.user);
   } catch {
     notice.textContent = "";
@@ -94,7 +97,39 @@ async function onSubmit(
     return;
   }
   const body = (await response.json()) as { user: User };
+  if (await finishInTelegram(notice)) {
+    return;
+  }
   await enterTicket(heading, form, app, body.user);
+}
+
+async function finishInTelegram(notice: HTMLParagraphElement): Promise<boolean> {
+  const initData = telegramInitData();
+  if (!initData) {
+    return false;
+  }
+  const linked = await fetch("/telegram/link", {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ initData }),
+  });
+  if (!linked.ok) {
+    notice.textContent = "That sign-in could not be confirmed.";
+    return true;
+  }
+  telegramWebApp()?.close?.();
+  return true;
+}
+
+function telegramInitData(): string {
+  return telegramWebApp()?.initData ?? "";
+}
+
+function telegramWebApp(): { initData?: string; close?: () => void } | undefined {
+  const webApp = (window as Window & { Telegram?: { WebApp?: { initData?: string; close?: () => void } } })
+    .Telegram?.WebApp;
+  return webApp;
 }
 
 async function onResend(form: HTMLFormElement, notice: HTMLParagraphElement): Promise<void> {

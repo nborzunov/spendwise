@@ -1,1 +1,0 @@
-"""Telegram finance tracker package."""

@@ -19,6 +19,9 @@ if (nodeEnv === "production") {
   if (!Deno.env.get("DATABASE_URL")) {
     throw new Error("DATABASE_URL is required in production");
   }
+  if (!Deno.env.get("BOT_TOKEN") || !Deno.env.get("BOT_CREDENTIAL")) {
+    throw new Error("BOT_TOKEN and BOT_CREDENTIAL are required in production");
+  }
 }
 
 const testInbox = e2eInbox ? memoryMailer() : undefined;
@@ -29,6 +32,8 @@ const app = createApp({
   corsOrigin: Deno.env.get("APP_ORIGIN"),
   secureCookie: nodeEnv === "production",
   sessionSecret: Deno.env.get("SESSION_SECRET"),
+  botToken: Deno.env.get("BOT_TOKEN"),
+  botCredential: Deno.env.get("BOT_CREDENTIAL"),
   operator: await operatorFromEnv(),
   store: databaseUrl ? postgresStore(databaseUrl) : undefined,
 });

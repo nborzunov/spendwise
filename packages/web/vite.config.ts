@@ -19,6 +19,7 @@ const apiProxy = {
   "/month-targets": apiOrigin,
   "/opening": apiOrigin,
   "/features": apiOrigin,
+  "/telegram": apiOrigin,
 };
 
 export default defineConfig({
