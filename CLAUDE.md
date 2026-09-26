@@ -150,11 +150,7 @@ Research, grilling, `/to-spec` vs `/to-tickets`, and `/implement`. See `docs/age
 
 GitHub Issues on `nborzunov/spendwise-bot`. See `docs/agents/issue-tracker.md`.
 
-### Triage labels
-
-Using default canonical triage roles. See `docs/agents/triage-labels.md`.
-
-### Domain specs
+### Domain docs
 
 Single-context repo layout. See `docs/agents/domain.md`.
 
