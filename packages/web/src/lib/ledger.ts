@@ -7,7 +7,7 @@ import type {
 } from "@finance-tracker/domain";
 import type { Kind } from "./format";
 
-export type Page = "month" | "transactions" | "settings" | "category";
+export type Page = "month" | "transactions" | "settings" | "category" | "version";
 
 export type Overlay =
   | "add"

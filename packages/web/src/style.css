@@ -389,3 +389,21 @@ body.ticket main {
 .notice {
   margin: 0.4rem 0 0;
 }
+
+.release {
+  margin: 0 0 0.85rem;
+}
+
+.notes {
+  margin: 0.2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notes li {
+  margin: 0.15rem 0;
+}
+
+.notes li::before {
+  content: "- ";
+}

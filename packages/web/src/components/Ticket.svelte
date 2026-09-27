@@ -3,6 +3,7 @@
   import TransactionsPage from "./TransactionsPage.svelte";
   import CategoryPage from "./CategoryPage.svelte";
   import SettingsPage from "./SettingsPage.svelte";
+  import VersionPage from "./VersionPage.svelte";
   import TicketEnd from "./TicketEnd.svelte";
   import AddOverlay from "./overlays/AddOverlay.svelte";
   import EditOverlay from "./overlays/EditOverlay.svelte";
@@ -56,6 +57,8 @@
       <TransactionsPage {store} />
     {:else if store.page === "settings"}
       <SettingsPage {store} />
+    {:else if store.page === "version"}
+      <VersionPage {store} />
     {:else if store.page === "category"}
       <CategoryPage {store} />
     {:else}
