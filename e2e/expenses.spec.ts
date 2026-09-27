@@ -78,6 +78,25 @@ test("Add Transaction does not leave an empty Investment block", async ({ page, 
   await expect(dialog.locator(".dash + .dash")).toHaveCount(0);
 });
 
+test("changing Category keeps the Amount that was just typed", async ({ page, request }) => {
+  await signIn(page, request, "amount-keeps@example.com");
+  await addExpenseCategory(page, "Groceries", "400");
+  await addExpenseCategory(page, "Transit", "100");
+
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  const sheet = page.getByRole("form", { name: "Add Transaction" });
+  await sheet.getByLabel("Amount").fill("12,5");
+  await sheet.getByLabel("Description").fill("market");
+  await page.getByRole("dialog").getByRole("button", { name: /^Transit/ }).click();
+
+  await expect(sheet.getByLabel("Amount")).toHaveValue("12,5");
+  await expect(sheet.getByLabel("Description")).toHaveValue("market");
+  await sheet.getByRole("button", { name: "Add Expense", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(categoryButton(page, "Transit")).toContainText("12.5 / 100");
+  await expect(categoryButton(page, "Groceries")).toContainText("0 / 400");
+});
+
 test("a signed-in User can move an Expense to another Category", async ({ page, request }) => {
   await signIn(page, request, "move-expense@example.com");
   await addExpenseCategory(page, "Groceries", "400");
