@@ -17,6 +17,7 @@ export type TransactionInput = {
   amount: number;
   date: string;
   description: string;
+  categoryId?: string;
 };
 
 export function createTicketStore(user: User, initial: LedgerSnapshot) {
@@ -261,12 +262,20 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
         return;
       }
       if (row.kind === "income") {
-        await mutate(`/incomes/${row.id}`, { method: "PATCH", body: { ...input } });
+        await mutate(`/incomes/${row.id}`, {
+          method: "PATCH",
+          body: { amount: input.amount, date: input.date, description: input.description },
+        });
         return;
       }
       await mutate(row.kind === "investment" ? `/investments/${row.id}` : `/expenses/${row.id}`, {
         method: "PATCH",
-        body: { ...input, categoryId: row.categoryId },
+        body: {
+          amount: input.amount,
+          date: input.date,
+          description: input.description,
+          categoryId: input.categoryId || row.categoryId,
+        },
       });
     },
 

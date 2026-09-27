@@ -8,6 +8,15 @@
   let { store }: { store: TicketStore } = $props();
 
   let row = $derived(store.editRow);
+  let categories = $derived(
+    row?.kind === "investment"
+      ? store.snapshot.investmentCategories
+      : row?.kind === "expense"
+        ? store.snapshot.categories
+        : [],
+  );
+  let choiceLabel = $derived(row?.kind === "investment" ? "Investment" : "Expense");
+  let selectedId = $state(store.editRow?.categoryId ?? "");
   let form: HTMLFormElement;
 
   function onSubmit(event: SubmitEvent): void {
@@ -17,6 +26,7 @@
       amount: Number(data.get("amount")),
       date: String(data.get("date") ?? ""),
       description: String(data.get("description") ?? ""),
+      categoryId: row && row.kind !== "income" ? selectedId : undefined,
     });
   }
 </script>
@@ -28,6 +38,16 @@
 {:else}
   <OverlayTitle {store} title={`EDIT ${kindLabel(row.kind).toUpperCase()}`} />
   <Dash />
+  {#each categories as category (category.id)}
+    <button
+      type="button"
+      class="line choice"
+      aria-current={selectedId === category.id ? "true" : undefined}
+      onclick={() => (selectedId = category.id)}
+    >
+      <span>{category.name}</span><span>{choiceLabel}</span>
+    </button>
+  {/each}
   <form bind:this={form} aria-label="Edit Transaction" onsubmit={onSubmit}>
     <label>Amount<input type="number" name="amount" step="0.01" value={row.amount} /></label>
     <label>Date<input type="date" name="date" required value={row.date} /></label>
