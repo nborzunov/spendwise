@@ -1,7 +1,11 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { VitePWA } from "vite-plugin-pwa";
+
+const appVersion = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"))
+  .version as string;
 
 const apiOrigin = process.env.API_ORIGIN ?? "http://127.0.0.1:3000";
 const apiProxy = {
@@ -23,6 +27,9 @@ const apiProxy = {
 };
 
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
   resolve: {
     alias: {
       "@finance-tracker/domain": fileURLToPath(new URL("../domain/src/index.ts", import.meta.url)),

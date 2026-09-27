@@ -3,6 +3,7 @@
   import Dash from "./Dash.svelte";
   import Nav from "./Nav.svelte";
   import { money } from "../lib/format";
+  import { appVersion } from "../lib/release";
   import type { TicketStore } from "../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
@@ -56,6 +57,16 @@
     </div>
   {/if}
 {/each}
+
+<Dash />
+<button
+  type="button"
+  class="line row"
+  aria-label="Version {appVersion}"
+  onclick={() => store.go("version")}
+>
+  <span>Version</span><span>{appVersion}</span>
+</button>
 
 {#if store.status}
   <p class="notice" role="status">{store.status}</p>
