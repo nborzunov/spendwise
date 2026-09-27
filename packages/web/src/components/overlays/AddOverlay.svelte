@@ -23,18 +23,44 @@
   );
 
   let form: HTMLFormElement;
+  let amountDraft = "";
+  let descriptionDraft = "";
+
+  function captureFields(): void {
+    if (!form) {
+      return;
+    }
+    const data = new FormData(form);
+    amountDraft = String(data.get("amount") ?? "");
+    descriptionDraft = String(data.get("description") ?? "");
+  }
+
+  function restoreFields(): void {
+    const amountInput = form?.elements.namedItem("amount");
+    const descriptionInput = form?.elements.namedItem("description");
+    if (amountInput instanceof HTMLInputElement) {
+      amountInput.value = amountDraft;
+    }
+    if (descriptionInput instanceof HTMLInputElement) {
+      descriptionInput.value = descriptionDraft;
+    }
+  }
 
   function choose(pick: Pick): void {
     store.pick = pick;
+    restoreFields();
+    queueMicrotask(restoreFields);
   }
 
   function onSubmit(event: SubmitEvent): void {
     event.preventDefault();
     const data = new FormData(form);
+    const amountRaw = String(data.get("amount") ?? "") || amountDraft;
+    const description = String(data.get("description") ?? "") || descriptionDraft;
     void store.addTransaction({
-      amount: Number(data.get("amount")),
+      amount: Number(amountRaw.trim().replace(",", ".")),
       date: String(data.get("date") ?? ""),
-      description: String(data.get("description") ?? ""),
+      description,
     });
   }
 </script>
@@ -50,6 +76,7 @@
       type="button"
       class="line choice"
       aria-current={pickEquals(store.pick, { kind: "expense", id: category.id }) ? "true" : undefined}
+      onpointerdown={captureFields}
       onclick={() => choose({ kind: "expense", id: category.id })}
     >
       <span>{category.name}</span><span>Expense</span>
@@ -66,6 +93,7 @@
       aria-current={pickEquals(store.pick, { kind: "investment", id: category.id })
         ? "true"
         : undefined}
+      onpointerdown={captureFields}
       onclick={() => choose({ kind: "investment", id: category.id })}
     >
       <span>{category.name}</span><span>Investment</span>
@@ -79,18 +107,19 @@
     type="button"
     class="line choice"
     aria-current={pickEquals(store.pick, { kind: "income" }) ? "true" : undefined}
+    onpointerdown={captureFields}
     onclick={() => choose({ kind: "income" })}
   >
     <span>Income</span><span></span>
   </button>
 {/if}
 
-<form bind:this={form} aria-label="Add Transaction" onsubmit={onSubmit}>
-  <label>Amount<input type="number" name="amount" step="0.01" value="" /></label>
+<form bind:this={form} aria-label="Add Transaction" onpointerdown={captureFields} onsubmit={onSubmit}>
+  <label>Amount<input type="text" name="amount" inputmode="decimal" autocomplete="off" /></label>
   <label
     >Date<input type="date" name="date" required value={defaultDate(s.month, store.user.timezone)} /></label
   >
-  <label>Description<input type="text" name="description" value="" /></label>
+  <label>Description<input type="text" name="description" autocomplete="off" /></label>
   <div class="actions">
     <Cmd label={submitLabel} onclick={() => form.requestSubmit()} />
   </div>
