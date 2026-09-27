@@ -1,56 +1,71 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { serve } from "@hono/node-server";
-import { serveStatic } from "@hono/node-server/serve-static";
-import { createApp } from "./app";
-import { postgresStore } from "./books-store";
-import { mailerFromEnv, memoryMailer } from "./mailer";
-import type { OperatorBooks } from "./operator-books";
+import { serveStatic } from "jsr:@hono/hono/deno";
+import { createApp } from "./app.ts";
+import { postgresStore } from "./books-store.ts";
+import { mailerFromEnv, memoryMailer } from "./mailer.ts";
+import type { OperatorBooks } from "./operator-books.ts";
 
-const port = Number(process.env.PORT ?? 3000);
-const e2eInbox = process.env.E2E_MAILER === "1" && process.env.NODE_ENV !== "production";
-const webRoot = process.env.WEB_ROOT ?? "packages/web/dist";
+const port = Number(Deno.env.get("PORT") ?? 3000);
+const nodeEnv = Deno.env.get("NODE_ENV");
+const e2eInbox = Deno.env.get("E2E_MAILER") === "1" && nodeEnv !== "production";
+const webRoot = Deno.env.get("WEB_ROOT") ?? "packages/web/dist";
 
-if (process.env.NODE_ENV === "production") {
-  if (!process.env.RESEND_API_KEY || !process.env.MAIL_FROM) {
+if (nodeEnv === "production") {
+  if (!Deno.env.get("RESEND_API_KEY") || !Deno.env.get("MAIL_FROM")) {
     throw new Error("RESEND_API_KEY and MAIL_FROM are required in production");
   }
-  if (!process.env.SESSION_SECRET) {
+  if (!Deno.env.get("SESSION_SECRET")) {
     throw new Error("SESSION_SECRET is required in production");
   }
-  if (!process.env.DATABASE_URL) {
+  if (!Deno.env.get("DATABASE_URL")) {
     throw new Error("DATABASE_URL is required in production");
+  }
+  if (!Deno.env.get("BOT_TOKEN") || !Deno.env.get("BOT_CREDENTIAL")) {
+    throw new Error("BOT_TOKEN and BOT_CREDENTIAL are required in production");
   }
 }
 
 const testInbox = e2eInbox ? memoryMailer() : undefined;
+const databaseUrl = Deno.env.get("DATABASE_URL");
 const app = createApp({
   mailer: testInbox ?? mailerFromEnv(),
   testInbox,
-  corsOrigin: process.env.APP_ORIGIN,
-  secureCookie: process.env.NODE_ENV === "production",
-  sessionSecret: process.env.SESSION_SECRET,
-  operator: operatorFromEnv(),
-  store: process.env.DATABASE_URL ? postgresStore(process.env.DATABASE_URL) : undefined,
+  corsOrigin: Deno.env.get("APP_ORIGIN"),
+  secureCookie: nodeEnv === "production",
+  sessionSecret: Deno.env.get("SESSION_SECRET"),
+  botToken: Deno.env.get("BOT_TOKEN"),
+  botCredential: Deno.env.get("BOT_CREDENTIAL"),
+  operator: await operatorFromEnv(),
+  store: databaseUrl ? postgresStore(databaseUrl) : undefined,
 });
 
-if (existsSync(join(webRoot, "index.html"))) {
+const indexPath = `${webRoot}/index.html`;
+if (await exists(indexPath)) {
   app.use("*", serveStatic({ root: webRoot }));
-  app.get("*", (context) => context.html(readFileSync(join(webRoot, "index.html"), "utf8")));
+  app.get("*", async (context) => context.html(await Deno.readTextFile(indexPath)));
 }
 
-serve({
-  fetch: app.fetch,
-  port,
-});
+Deno.serve({ port }, app.fetch);
 console.log(`api listening on ${port}`);
 
-function operatorFromEnv(env: NodeJS.ProcessEnv = process.env): { email: string; books: OperatorBooks } | undefined {
-  const email = env.OPERATOR_EMAIL?.trim().toLowerCase();
+async function exists(path: string): Promise<boolean> {
+  try {
+    await Deno.stat(path);
+    return true;
+  } catch (error) {
+    if (error instanceof Deno.errors.NotFound) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+async function operatorFromEnv(): Promise<{ email: string; books: OperatorBooks } | undefined> {
+  const email = Deno.env.get("OPERATOR_EMAIL")?.trim().toLowerCase();
   if (!email) {
     return undefined;
   }
-  const raw = env.OPERATOR_BOOKS ?? (env.OPERATOR_BOOKS_PATH ? readFileSync(env.OPERATOR_BOOKS_PATH, "utf8") : "");
+  const booksPath = Deno.env.get("OPERATOR_BOOKS_PATH");
+  const raw = Deno.env.get("OPERATOR_BOOKS") ?? (booksPath ? await Deno.readTextFile(booksPath) : "");
   if (!raw) {
     return undefined;
   }

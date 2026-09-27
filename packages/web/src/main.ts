@@ -8,13 +8,19 @@ const form = document.querySelector<HTMLFormElement>("#sign-in");
 const heading = document.querySelector<HTMLHeadingElement>("h1");
 const codeField = document.querySelector<HTMLLabelElement>("#code-field");
 const notice = document.querySelector<HTMLParagraphElement>("#status");
-const submit = form?.querySelector("button");
+const submit = form?.querySelector<HTMLButtonElement>("button[type='submit']");
+const resend = document.querySelector<HTMLButtonElement>("#resend-code");
 const app = document.querySelector<HTMLElement>("#app");
 
-if (form && heading && codeField && notice && submit && app) {
+if (form && heading && codeField && notice && submit && resend && app) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    void onSubmit(form, heading, codeField, notice, submit, app).catch(() => {
+    void onSubmit(form, heading, codeField, notice, submit, resend, app).catch(() => {
+      notice.textContent = "Could not reach the tracker.";
+    });
+  });
+  resend.addEventListener("click", () => {
+    void onResend(form, notice).catch(() => {
       notice.textContent = "Could not reach the tracker.";
     });
   });
@@ -33,6 +39,9 @@ async function restoreSession(
       return;
     }
     const body = (await response.json()) as { user: User };
+    if (await finishInTelegram(notice)) {
+      return;
+    }
     await enterTicket(heading, form, app, body.user);
   } catch {
     notice.textContent = "";
@@ -45,6 +54,7 @@ async function onSubmit(
   codeField: HTMLLabelElement,
   notice: HTMLParagraphElement,
   submit: HTMLButtonElement,
+  resend: HTMLButtonElement,
   app: HTMLElement,
 ): Promise<void> {
   const data = new FormData(form);
@@ -68,6 +78,7 @@ async function onSubmit(
       codeInput.required = true;
     }
     submit.textContent = "Sign in";
+    resend.hidden = false;
     notice.textContent = "We sent a one-time code to your email.";
     return;
   }
@@ -86,7 +97,58 @@ async function onSubmit(
     return;
   }
   const body = (await response.json()) as { user: User };
+  if (await finishInTelegram(notice)) {
+    return;
+  }
   await enterTicket(heading, form, app, body.user);
+}
+
+async function finishInTelegram(notice: HTMLParagraphElement): Promise<boolean> {
+  const initData = telegramInitData();
+  if (!initData) {
+    return false;
+  }
+  const linked = await fetch("/telegram/link", {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ initData }),
+  });
+  if (!linked.ok) {
+    notice.textContent = "That sign-in could not be confirmed.";
+    return true;
+  }
+  telegramWebApp()?.close?.();
+  return true;
+}
+
+function telegramInitData(): string {
+  return telegramWebApp()?.initData ?? "";
+}
+
+function telegramWebApp(): { initData?: string; close?: () => void } | undefined {
+  const webApp = (window as Window & { Telegram?: { WebApp?: { initData?: string; close?: () => void } } })
+    .Telegram?.WebApp;
+  return webApp;
+}
+
+async function onResend(form: HTMLFormElement, notice: HTMLParagraphElement): Promise<void> {
+  const email = String(new FormData(form).get("email") ?? "");
+  notice.textContent = "";
+  const response = await fetch("/auth/email/request", {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  if (!response.ok) {
+    notice.textContent = "Could not send a code to that email.";
+    return;
+  }
+  const body = (await response.json()) as { sent?: boolean };
+  notice.textContent = body.sent
+    ? "We sent a new one-time code to your email."
+    : "Wait a minute before requesting another code.";
 }
 
 async function enterTicket(

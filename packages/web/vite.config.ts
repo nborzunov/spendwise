@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { VitePWA } from "vite-plugin-pwa";
@@ -18,9 +19,15 @@ const apiProxy = {
   "/month-targets": apiOrigin,
   "/opening": apiOrigin,
   "/features": apiOrigin,
+  "/telegram": apiOrigin,
 };
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@finance-tracker/domain": fileURLToPath(new URL("../domain/src/index.ts", import.meta.url)),
+    },
+  },
   server: {
     proxy: apiProxy,
   },

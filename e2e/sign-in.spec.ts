@@ -40,3 +40,22 @@ test("an invalid code does not sign them in", async ({ page }) => {
   await expect(page.getByText("THIS MONTH")).toHaveCount(0);
   await expect(page.getByLabel("Email")).toBeVisible();
 });
+
+test("resend within a minute keeps the same code", async ({ page, request }) => {
+  const email = "ada-resend@example.com";
+  await page.goto("/");
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Send code" }).click();
+  await expect(page.getByRole("button", { name: "Resend code" })).toBeVisible();
+  const first = await request.get("http://127.0.0.1:3100/__test__/inbox", { params: { email } });
+  expect(first.ok()).toBeTruthy();
+  const original = ((await first.json()) as { code: string }).code;
+
+  await page.getByRole("button", { name: "Resend code" }).click();
+  await expect(page.getByRole("status")).toContainText("Wait a minute");
+  const again = await request.get("http://127.0.0.1:3100/__test__/inbox", { params: { email } });
+  expect(((await again.json()) as { code: string }).code).toBe(original);
+  await page.getByLabel("One-time code").fill(original);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("THIS MONTH")).toBeVisible();
+});

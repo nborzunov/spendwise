@@ -1,23 +1,34 @@
 import type { Books, FeatureId, User } from "@finance-tracker/domain";
-import { Pool, type PoolClient } from "pg";
+// @ts-types="npm:@types/pg"
+import { Pool, type PoolClient } from "npm:pg";
 
 export type BooksStore = {
   loadUser(email: string): Promise<User | undefined>;
+  loadUserById(id: string): Promise<User | undefined>;
   saveUser(user: User): Promise<void>;
   loadBooks(userId: string): Promise<Books | undefined>;
   saveBooks(userId: string, books: Books): Promise<void>;
+  linkTelegram(telegramUserId: string, userId: string): Promise<void>;
+  userIdForTelegram(telegramUserId: string): Promise<string | undefined>;
 };
 
 export function memoryStore(): BooksStore {
   const users = new Map<string, User>();
+  const usersById = new Map<string, User>();
   const books = new Map<string, Books>();
+  const telegramLinks = new Map<string, string>();
   return {
     async loadUser(email) {
       const user = users.get(email);
       return user ? { ...user } : undefined;
     },
+    async loadUserById(id) {
+      const user = usersById.get(id);
+      return user ? { ...user } : undefined;
+    },
     async saveUser(user) {
       users.set(user.email, { ...user });
+      usersById.set(user.id, { ...user });
     },
     async loadBooks(userId) {
       const stored = books.get(userId);
@@ -25,6 +36,12 @@ export function memoryStore(): BooksStore {
     },
     async saveBooks(userId, state) {
       books.set(userId, structuredClone(state));
+    },
+    async linkTelegram(telegramUserId, userId) {
+      telegramLinks.set(telegramUserId, userId);
+    },
+    async userIdForTelegram(telegramUserId) {
+      return telegramLinks.get(telegramUserId);
     },
   };
 }
@@ -37,6 +54,12 @@ export function postgresStore(url: string): BooksStore {
         id TEXT PRIMARY KEY,
         email TEXT UNIQUE NOT NULL,
         timezone TEXT NOT NULL
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS telegram_links (
+        telegram_user_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users (id)
       )
     `);
     await pool.query(`
@@ -155,6 +178,13 @@ export function postgresStore(url: string): BooksStore {
       );
       return result.rows[0];
     },
+    async loadUserById(id) {
+      const result = await (await db()).query<User>(
+        "SELECT id, email, timezone FROM users WHERE id = $1",
+        [id],
+      );
+      return result.rows[0];
+    },
     async saveUser(user) {
       await (
         await db()
@@ -179,6 +209,23 @@ export function postgresStore(url: string): BooksStore {
       } finally {
         client.release();
       }
+    },
+    async linkTelegram(telegramUserId, userId) {
+      await (
+        await db()
+      ).query(
+        `INSERT INTO telegram_links (telegram_user_id, user_id) VALUES ($1, $2)
+         ON CONFLICT (telegram_user_id) DO UPDATE SET user_id = EXCLUDED.user_id`,
+        [telegramUserId, userId],
+      );
+    },
+    async userIdForTelegram(telegramUserId) {
+      const result = await (
+        await db()
+      ).query<{ user_id: string }>("SELECT user_id FROM telegram_links WHERE telegram_user_id = $1", [
+        telegramUserId,
+      ]);
+      return result.rows[0]?.user_id;
     },
   };
 }

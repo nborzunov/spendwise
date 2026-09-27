@@ -1,25 +1,26 @@
-import { expect, test } from "vitest";
-import { createApp } from "./app";
-import { memoryStore } from "./books-store";
+import { expect } from "jsr:@std/expect";
+import { createApp } from "./app.ts";
+import { memoryStore } from "./books-store.ts";
 
-test("api answers health and can import domain", async () => {
-  await expect(import("@finance-tracker/domain")).resolves.toBeTypeOf("object");
-  const { createApp } = await import("./app");
+Deno.test("api answers health and can import domain", async () => {
+  const domain = await import("@finance-tracker/domain");
+  expect(typeof domain).toBe("object");
+  const { createApp } = await import("./app.ts");
   const response = await createApp().request("/health");
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ ok: true });
   expect((await createApp().request("/__test__/inbox?email=ada@example.com")).status).toBe(404);
 });
 
-test("user can request a one-time code to an email address", async () => {
+Deno.test("user can request a one-time code to an email address", async () => {
   const mailer = recordingMailer();
   const { response } = await requestCode(createApp({ mailer }), mailer, "ada@example.com");
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ ok: true });
+  expect(await response.json()).toEqual({ ok: true, sent: true });
   expect(mailer.sent).toEqual([{ to: "ada@example.com", code: expect.stringMatching(/^\d{6}$/) }]);
 });
 
-test("a valid code signs them in and keeps a session", async () => {
+Deno.test("a valid code signs them in and keeps a session", async () => {
   const mailer = recordingMailer();
   const app = createApp({ mailer });
   const { code } = await requestCode(app, mailer, "ada@example.com");
@@ -39,7 +40,7 @@ test("a valid code signs them in and keeps a session", async () => {
   expect(await me.json()).toEqual({ user: body.user });
 });
 
-test("an Expense survives a process restart when the store is shared", async () => {
+Deno.test("an Expense survives a process restart when the store is shared", async () => {
   const store = memoryStore();
   const sessionSecret = "test-session-secret";
   const mailer = recordingMailer();
@@ -68,7 +69,7 @@ test("an Expense survives a process restart when the store is shared", async () 
   });
 });
 
-test("a session survives a process restart", async () => {
+Deno.test("a session survives a process restart", async () => {
   const mailer = recordingMailer();
   const sessionSecret = "test-session-secret";
   const first = createApp({ mailer, sessionSecret });
@@ -87,7 +88,7 @@ test("a session survives a process restart", async () => {
   expect(await me.json()).toEqual({ user: body.user });
 });
 
-test("an invalid code does not sign them in", async () => {
+Deno.test("an invalid code does not sign them in", async () => {
   const mailer = recordingMailer();
   const app = createApp({ mailer });
   await requestCode(app, mailer, "ada@example.com");
@@ -101,7 +102,7 @@ test("an invalid code does not sign them in", async () => {
   expect((await app.request("/me")).status).toBe(401);
 });
 
-test("a fifth wrong guess burns the code", async () => {
+Deno.test("a fifth wrong guess burns the code", async () => {
   const mailer = recordingMailer();
   const app = createApp({ mailer });
   const { code } = await requestCode(app, mailer, "ada@example.com");
@@ -122,16 +123,30 @@ test("a fifth wrong guess burns the code", async () => {
   expect(sessionCookie(late)).toBe("");
 });
 
-test("a second request within a minute does not send another code", async () => {
+Deno.test("a second request within a minute does not send another code", async () => {
   const mailer = recordingMailer();
   const app = createApp({ mailer });
   await requestCode(app, mailer, "ada@example.com");
   const second = await requestCode(app, mailer, "ada@example.com");
   expect(second.response.status).toBe(200);
+  expect(await second.response.json()).toEqual({ ok: true, sent: false });
   expect(mailer.sent).toHaveLength(1);
 });
 
-test("an expired code does not sign them in", async () => {
+Deno.test("a request a minute later sends a new code", async () => {
+  const mailer = recordingMailer();
+  let now = new Date("2026-09-04T10:00:00Z");
+  const app = createApp({ mailer, now: () => now });
+  const first = await requestCode(app, mailer, "ada@example.com");
+  now = new Date("2026-09-04T10:01:00Z");
+  const second = await requestCode(app, mailer, "ada@example.com");
+  expect(second.response.status).toBe(200);
+  expect(await second.response.json()).toEqual({ ok: true, sent: true });
+  expect(mailer.sent).toHaveLength(2);
+  expect(second.code).not.toBe(first.code);
+});
+
+Deno.test("an expired code does not sign them in", async () => {
   const mailer = recordingMailer();
   let now = new Date("2026-09-04T10:00:00Z");
   const app = createApp({ mailer, now: () => now });
@@ -146,7 +161,7 @@ test("an expired code does not sign them in", async () => {
   expect(sessionCookie(expired)).toBe("");
 });
 
-test("timezone defaults on signup", async () => {
+Deno.test("timezone defaults on signup", async () => {
   const mailer = recordingMailer();
   const app = createApp({ mailer });
   const { code } = await requestCode(app, mailer, "ada@example.com");
@@ -159,7 +174,7 @@ test("timezone defaults on signup", async () => {
   expect(((await verify.json()) as { user: { timezone: string } }).user.timezone).toBe("UTC");
 });
 
-test("signup can take the User timezone from the client", async () => {
+Deno.test("signup can take the User timezone from the client", async () => {
   const mailer = recordingMailer();
   const app = createApp({ mailer });
   const { code } = await requestCode(app, mailer, "ada@example.com");
@@ -177,7 +192,7 @@ test("signup can take the User timezone from the client", async () => {
   );
 });
 
-test("a signed-in User can create an Expense Category, add an Expense, and see it in this Month", async () => {
+Deno.test("a signed-in User can create an Expense Category, add an Expense, and see it in this Month", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   expect((await app.request("/ledger")).status).toBe(401);
 
@@ -222,7 +237,7 @@ test("a signed-in User can create an Expense Category, add an Expense, and see i
   expect(await listed.json()).toEqual(ledger);
 });
 
-test("GET /ledger accepts a named Month", async () => {
+Deno.test("GET /ledger accepts a named Month", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-10-04T10:00:00Z");
   const groceries = await createCategory(app, cookie, "Groceries");
   await app.request("/expenses", {
@@ -261,7 +276,7 @@ test("GET /ledger accepts a named Month", async () => {
   expect(named.expenses).toEqual([expect.objectContaining({ description: "market" })]);
 });
 
-test("a signed-in User can set a default Limit, override this Month's Limit, and see overspend", async () => {
+Deno.test("a signed-in User can set a default Limit, override this Month's Limit, and see overspend", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const created = await app.request("/expense-categories", {
     method: "POST",
@@ -301,7 +316,7 @@ test("a signed-in User can set a default Limit, override this Month's Limit, and
   expect(body.limits).toEqual([{ categoryId: category.id, limit: 500, spent: 450, overspend: false }]);
 });
 
-test("a signed-in User can override this Month's Target for a named Month", async () => {
+Deno.test("a signed-in User can override this Month's Target for a named Month", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-10-04T10:00:00Z");
   const created = await app.request("/investment-categories", {
     method: "POST",
@@ -326,7 +341,7 @@ test("a signed-in User can override this Month's Target for a named Month", asyn
   expect(((await october.json()) as { targets: { target: number }[] }).targets[0]?.target).toBe(500);
 });
 
-test("a negative Limit is refused", async () => {
+Deno.test("a negative Limit is refused", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const refused = await app.request("/expense-categories", {
     method: "POST",
@@ -338,7 +353,7 @@ test("a negative Limit is refused", async () => {
   expect(((await listed.json()) as { categories: unknown[] }).categories).toEqual([]);
 });
 
-test("a signed-in User can edit Categories and Expenses and delete an Expense", async () => {
+Deno.test("a signed-in User can edit Categories and Expenses and delete an Expense", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const groceries = await createCategory(app, cookie, "Groceries");
   const transit = await createCategory(app, cookie, "Transit");
@@ -387,7 +402,7 @@ test("a signed-in User can edit Categories and Expenses and delete an Expense", 
   expect(((await deleted.json()) as { expenses: unknown[] }).expenses).toEqual([]);
 });
 
-test("a zero-amount Expense is refused and does not appear in this Month", async () => {
+Deno.test("a zero-amount Expense is refused and does not appear in this Month", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const groceries = await createCategory(app, cookie, "Groceries");
   const refused = await app.request("/expenses", {
@@ -405,7 +420,7 @@ test("a zero-amount Expense is refused and does not appear in this Month", async
   expect(((await listed.json()) as { expenses: unknown[] }).expenses).toEqual([]);
 });
 
-test("a signed-in User can add Income and see Remainder in this Month", async () => {
+Deno.test("a signed-in User can add Income and see Remainder in this Month", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const groceries = await createCategory(app, cookie, "Groceries");
   await app.request("/expenses", {
@@ -449,7 +464,7 @@ test("a signed-in User can add Income and see Remainder in this Month", async ()
   expect(await listed.json()).toEqual(ledger);
 });
 
-test("a signed-in User can edit and delete Income", async () => {
+Deno.test("a signed-in User can edit and delete Income", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const created = await app.request("/incomes", {
     method: "POST",
@@ -489,7 +504,7 @@ test("a signed-in User can edit and delete Income", async () => {
   expect(afterDelete.remainder).toBe(0);
 });
 
-test("a zero-amount Income is refused and does not appear in this Month", async () => {
+Deno.test("a zero-amount Income is refused and does not appear in this Month", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const refused = await app.request("/incomes", {
     method: "POST",
@@ -507,7 +522,7 @@ test("a zero-amount Income is refused and does not appear in this Month", async 
   expect(body.remainder).toBe(0);
 });
 
-test("a signed-in User can set, change, and stop a recurrent Income", async () => {
+Deno.test("a signed-in User can set, change, and stop a recurrent Income", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const saved = await app.request("/recurrent-income", {
     method: "PUT",
@@ -553,7 +568,7 @@ test("a signed-in User can set, change, and stop a recurrent Income", async () =
   });
 });
 
-test("a zero-amount recurrent Income is refused and does not appear in this Month", async () => {
+Deno.test("a zero-amount recurrent Income is refused and does not appear in this Month", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const refused = await app.request("/recurrent-income", {
     method: "PUT",
@@ -572,7 +587,7 @@ test("a zero-amount recurrent Income is refused and does not appear in this Mont
   expect(body.remainder).toBe(0);
 });
 
-test("a signed-in User can add an Investment and see Remainder subtract it", async () => {
+Deno.test("a signed-in User can add an Investment and see Remainder subtract it", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const groceries = await createCategory(app, cookie, "Groceries");
   const etfs = await createInvestmentCategory(app, cookie, "ETFs", 500);
@@ -632,7 +647,7 @@ test("a signed-in User can add an Investment and see Remainder subtract it", asy
   expect(await listed.json()).toEqual(ledger);
 });
 
-test("a signed-in User can edit and delete an Investment", async () => {
+Deno.test("a signed-in User can edit and delete an Investment", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const etfs = await createInvestmentCategory(app, cookie, "ETFs");
   const crypto = await createInvestmentCategory(app, cookie, "Crypto");
@@ -679,7 +694,7 @@ test("a signed-in User can edit and delete an Investment", async () => {
   expect(afterDelete.remainder).toBe(0);
 });
 
-test("a zero-amount Investment is refused and does not appear in this Month", async () => {
+Deno.test("a zero-amount Investment is refused and does not appear in this Month", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const etfs = await createInvestmentCategory(app, cookie, "ETFs");
   const refused = await app.request("/investments", {
@@ -699,7 +714,7 @@ test("a zero-amount Investment is refused and does not appear in this Month", as
   expect(body.remainder).toBe(0);
 });
 
-test("a negative Target is refused", async () => {
+Deno.test("a negative Target is refused", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const refused = await app.request("/investment-categories", {
     method: "POST",
@@ -714,7 +729,7 @@ test("a negative Target is refused", async () => {
   );
 });
 
-test("a signed-in User can set the first Opening and see Closing", async () => {
+Deno.test("a signed-in User can set the first Opening and see Closing", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const groceries = await createCategory(app, cookie, "Groceries");
   const etfs = await createInvestmentCategory(app, cookie, "ETFs", 500);
@@ -769,7 +784,7 @@ test("a signed-in User can set the first Opening and see Closing", async () => {
   expect(await listed.json()).toEqual(ledger);
 });
 
-test("a negative Opening is refused and Cash stays 0", async () => {
+Deno.test("a negative Opening is refused and Cash stays 0", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const refused = await app.request("/opening", {
     method: "PUT",
@@ -782,7 +797,7 @@ test("a negative Opening is refused and Cash stays 0", async () => {
   expect(await listed.json()).toMatchObject({ opening: 0, closing: 0 });
 });
 
-test("a signed-in User can turn Limits off so overspend does not apply", async () => {
+Deno.test("a signed-in User can turn Limits off so overspend does not apply", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const created = await app.request("/expense-categories", {
     method: "POST",
@@ -833,7 +848,7 @@ test("a signed-in User can turn Limits off so overspend does not apply", async (
   });
 });
 
-test("the operator's old books appear on their signed-in User, and other Users start empty", async () => {
+Deno.test("the operator's old books appear on their signed-in User, and other Users start empty", async () => {
   const mailer = recordingMailer();
   const app = createApp({
     mailer,
@@ -894,7 +909,7 @@ test("the operator's old books appear on their signed-in User, and other Users s
   });
 });
 
-test("a failed operator copy is retried instead of leaving the User empty", async () => {
+Deno.test("a failed operator copy is retried instead of leaving the User empty", async () => {
   const mailer = recordingMailer();
   const app = createApp({
     mailer,
@@ -911,7 +926,7 @@ test("a failed operator copy is retried instead of leaving the User empty", asyn
   expect(second.status).toBe(500);
 });
 
-test("Auth is not a Feature and cannot be turned off", async () => {
+Deno.test("Auth is not a Feature and cannot be turned off", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const refused = await app.request("/features/auth", {
     method: "PATCH",

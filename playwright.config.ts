@@ -17,7 +17,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: "npm run start --workspace=@finance-tracker/api",
+      command: "deno task --cwd packages/api start",
       url: `${apiOrigin}/health`,
       reuseExistingServer: false,
       timeout: 60_000,
@@ -29,6 +29,8 @@ export default defineConfig({
         NODE_ENV: "test",
         OPERATOR_EMAIL: "nico@example.com",
         OPERATOR_BOOKS: operatorBooksJson(),
+        BOT_TOKEN: "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw",
+        BOT_CREDENTIAL: "bot-credential-test",
       },
     },
     {

@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import type { User } from "@finance-tracker/domain";
-import type { Mailer } from "./mailer";
-import type { BooksStore } from "./books-store";
+import type { Mailer } from "./mailer.ts";
+import type { BooksStore } from "./books-store.ts";
 
 const CODE_LIFETIME_MS = 10 * 60 * 1000;
 const MIN_RESEND_MS = 60 * 1000;
@@ -10,7 +10,7 @@ export const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 const DEFAULT_TIMEZONE = "UTC";
 
 export type Auth = {
-  requestCode(email: string): Promise<void>;
+  requestCode(email: string): Promise<boolean>;
   verifyCode(email: string, code: string, timezone?: string): Promise<{ user: User; token: string }>;
   userForSession(token: string): User | undefined;
 };
@@ -29,7 +29,7 @@ export function createAuth(options: {
       const normalized = normalizeEmail(email);
       const pending = codes.get(normalized);
       if (pending && now().getTime() - pending.sentAt < MIN_RESEND_MS) {
-        return;
+        return false;
       }
       const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
       codes.set(normalized, {
@@ -39,6 +39,7 @@ export function createAuth(options: {
         attempts: 0,
       });
       await options.mailer.sendSignInCode({ to: normalized, code });
+      return true;
     },
 
     async verifyCode(email, code, timezone = DEFAULT_TIMEZONE) {

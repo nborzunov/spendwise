@@ -9,7 +9,11 @@
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "types": ["svelte", "vite/client"],
-    "noEmit": true
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@finance-tracker/domain": ["../domain/src/index.ts"]
+    }
   },
   "include": ["src/**/*.ts", "src/**/*.svelte"],
   "exclude": ["src/**/*.test.ts"]

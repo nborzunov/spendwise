@@ -49,7 +49,7 @@ export function consoleMailer(): Mailer {
   };
 }
 
-export function mailerFromEnv(env: NodeJS.ProcessEnv = process.env): Mailer {
+export function mailerFromEnv(env: { RESEND_API_KEY?: string; MAIL_FROM?: string } = Deno.env.toObject()): Mailer {
   const apiKey = env.RESEND_API_KEY;
   const from = env.MAIL_FROM;
   if (apiKey && from) {

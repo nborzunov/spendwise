@@ -1,0 +1,4 @@
+{
+  "workspace": ["./packages/domain", "./packages/api", "./packages/telegram-bot"],
+  "nodeModulesDir": "none"
+}
