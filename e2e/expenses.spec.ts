@@ -78,6 +78,78 @@ test("Add Transaction does not leave an empty Investment block", async ({ page, 
   await expect(dialog.locator(".dash + .dash")).toHaveCount(0);
 });
 
+test("a signed-in User can move an Expense to another Category", async ({ page, request }) => {
+  await signIn(page, request, "move-expense@example.com");
+  await addExpenseCategory(page, "Groceries", "400");
+  await addExpenseCategory(page, "Transit", "100");
+  await addTransaction(page, {
+    amount: "12.5",
+    description: "market",
+    pick: "Groceries",
+    submit: "Add Expense",
+  });
+  await expect(categoryButton(page, "Groceries")).toContainText("12.5 / 400");
+  await expect(categoryButton(page, "Transit")).toContainText("0 / 100");
+
+  await page.getByRole("button", { name: "Transactions" }).click();
+  await page.getByRole("button", { name: /market/ }).click();
+  const edit = page.getByRole("dialog");
+  await expect(edit.getByRole("button", { name: "Groceries Expense" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await edit.getByRole("button", { name: "Transit Expense" }).click();
+  await expect(edit.getByRole("button", { name: "Transit Expense" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await expect(edit.getByRole("button", { name: "Groceries Expense" })).not.toHaveAttribute(
+    "aria-current",
+  );
+  await edit.getByRole("form", { name: "Edit Transaction" }).getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Month", exact: true }).click();
+  await expect(categoryButton(page, "Groceries")).toContainText("0 / 400");
+  await expect(categoryButton(page, "Transit")).toContainText("12.5 / 100");
+
+  await page.getByRole("button", { name: "Transactions" }).click();
+  await page.getByRole("button", { name: /market/ }).click();
+  const again = page.getByRole("dialog");
+  await expect(again.getByRole("button", { name: "Transit Expense" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await expect(again.getByRole("button", { name: "Groceries Expense" })).not.toHaveAttribute(
+    "aria-current",
+  );
+});
+
+test("a refused edit does not move an Expense to another Category", async ({ page, request }) => {
+  await signIn(page, request, "move-expense-refused@example.com");
+  await addExpenseCategory(page, "Groceries", "400");
+  await addExpenseCategory(page, "Transit", "100");
+  await addTransaction(page, {
+    amount: "12.5",
+    description: "market",
+    pick: "Groceries",
+    submit: "Add Expense",
+  });
+
+  await page.getByRole("button", { name: "Transactions" }).click();
+  await page.getByRole("button", { name: /market/ }).click();
+  const edit = page.getByRole("dialog");
+  await edit.getByRole("button", { name: "Transit Expense" }).click();
+  await edit.getByRole("form", { name: "Edit Transaction" }).getByLabel("Amount").fill("0");
+  await edit.getByRole("form", { name: "Edit Transaction" }).getByRole("button", { name: "Save" }).click();
+  await expect(expectStatus(page)).toContainText("greater than zero");
+  await edit.getByRole("button", { name: "Close" }).click();
+
+  await page.getByRole("button", { name: "Month", exact: true }).click();
+  await expect(categoryButton(page, "Groceries")).toContainText("12.5 / 400");
+  await expect(categoryButton(page, "Transit")).toContainText("0 / 100");
+});
+
 test("a zero-amount Expense is refused and does not appear in this Month", async ({
   page,
   request,

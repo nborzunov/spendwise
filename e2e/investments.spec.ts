@@ -55,6 +55,36 @@ test("Investments are not Spent; Closing still moves with them; no success word"
   await expect(categoryButton(page, "ETFs")).toContainText("0 / 500");
 });
 
+test("a signed-in User can move an Investment to another Category", async ({ page, request }) => {
+  await signIn(page, request, "move-investment@example.com");
+  await addInvestmentCategory(page, "ETFs", "500");
+  await addInvestmentCategory(page, "Crypto", "200");
+  await addTransaction(page, {
+    amount: "40",
+    description: "buy",
+    pick: "ETFs",
+    submit: "Add Investment",
+  });
+  await expect(categoryButton(page, "ETFs")).toContainText("40 / 500");
+  await expect(categoryButton(page, "Crypto")).toContainText("0 / 200");
+
+  await page.getByRole("button", { name: "Transactions" }).click();
+  await page.getByRole("button", { name: /buy/ }).click();
+  const edit = page.getByRole("dialog");
+  await expect(edit.getByRole("button", { name: "ETFs Investment" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await expect(edit.getByRole("button", { name: /Expense/ })).toHaveCount(0);
+  await edit.getByRole("button", { name: "Crypto Investment" }).click();
+  await edit.getByRole("form", { name: "Edit Transaction" }).getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await monthCommand(page).click();
+  await expect(categoryButton(page, "ETFs")).toContainText("0 / 500");
+  await expect(categoryButton(page, "Crypto")).toContainText("40 / 200");
+});
+
 test("a zero-amount Investment is refused and does not appear in this Month", async ({
   page,
   request,
