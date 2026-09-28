@@ -1,5 +1,5 @@
 import type { Books } from "./books.ts";
-import { monthRemainder, openingCash } from "./cash.ts";
+import { canSetOpening, closing, monthRemainder, openingCash } from "./cash.ts";
 import {
   categoriesInMonth,
   type ExpenseCategory,
@@ -132,8 +132,8 @@ export function viewMonth(
       recurrentIncome: recurrentOn ? openRecurrent(books.recurrent) : null,
       opening,
       remainder,
-      closing: opening + remainder,
-      canSetOpening: cashOn && priorToCurrent.length === 0,
+      closing: closing(opening, remainder),
+      canSetOpening: canSetOpening(cashOn, priorToCurrent.length),
       openingSet: books.opening !== undefined,
       limits: limitsOn ? limitRows(categories, limits, viewed, expenses) : [],
       targets: targetRows(investmentCategories, targets, viewed, investments),

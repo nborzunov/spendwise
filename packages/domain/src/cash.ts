@@ -39,3 +39,14 @@ export function openingCash(
     monthRemainder(priorIncomes, priorExpenses, priorInvestments)
   );
 }
+
+export function closing(opening: number, remainder: number): number {
+  return opening + remainder;
+}
+
+export function canSetOpening(
+  cashOn: boolean,
+  earlierTransactions: number,
+): boolean {
+  return cashOn && earlierTransactions === 0;
+}
