@@ -81,7 +81,7 @@ Deno.test("a signed-in User can create an Expense Category, add an Expense, and 
   expect(await listed.json()).toEqual(ledger);
 });
 
-Deno.test("GET /ledger accepts a named Month", async () => {
+Deno.test("a signed-in User can read a named Month", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-10-04T10:00:00Z");
   const groceries = await createCategory(app, cookie, "Groceries");
   await app.request("/expenses", {
@@ -692,7 +692,7 @@ Deno.test("a signed-in User can turn Limits off so overspend does not apply", as
   });
 });
 
-Deno.test("Auth is not a Feature and cannot be turned off", async () => {
+Deno.test("sign-in stays on, so it is not a Feature", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const refused = await app.request("/features/auth", {
     method: "PATCH",
@@ -735,7 +735,7 @@ Deno.test("a signed-in User can put their Categories in their own order", async 
   ).toEqual(["Travel", "Groceries", "Rent"]);
 });
 
-Deno.test("reordering with an unknown Category or an unknown kind is refused", async () => {
+Deno.test("reordering with an unknown Category is refused", async () => {
   const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
   const groceries = await createCategory(app, cookie, "Groceries");
 
@@ -746,6 +746,11 @@ Deno.test("reordering with an unknown Category or an unknown kind is refused", a
   });
   expect(unknownCategory.status).toBe(404);
   expect(await unknownCategory.json()).toEqual({ error: "unknown expense category" });
+});
+
+Deno.test("reordering with an unknown kind is refused", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const groceries = await createCategory(app, cookie, "Groceries");
 
   const unknownKind = await app.request("/category-order", {
     method: "PUT",

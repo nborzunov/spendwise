@@ -1,4 +1,5 @@
-import type { Hono } from "jsr:@hono/hono";
+import type { User } from "@finance-tracker/domain";
+import type { Context, Hono } from "jsr:@hono/hono";
 import { getCookie } from "jsr:@hono/hono/cookie";
 import type { Auth } from "./auth.ts";
 import type { BooksStore } from "./books-store.ts";
@@ -15,9 +16,10 @@ export function mountTelegramLink(
     now: () => Date;
   },
 ): void {
-  app.post("/telegram/link", async (context) => {
-    const token = getCookie(context, SESSION_COOKIE);
-    const user = token ? options.auth.userForSession(token) : undefined;
+  app.post("/telegram/link", linkVerifiedChat);
+
+  async function linkVerifiedChat(context: Context) {
+    const user = userFromCookie(context);
     if (!user || !options.botToken) {
       return context.json({ error: user ? "invalid telegram payload" : "signed out" }, 401);
     }
@@ -32,12 +34,24 @@ export function mountTelegramLink(
       await options.store.linkTelegram(telegramUserId, user.id);
       return context.json({ ok: true });
     } catch (error) {
-      if (error instanceof InvalidTelegramError) {
-        return context.json({ error: "invalid telegram payload" }, 401);
-      }
-      throw error;
+      return refuseUnverifiedPayload(context, error);
     }
-  });
+  }
+
+  function userFromCookie(context: Context): User | undefined {
+    const token = getCookie(context, SESSION_COOKIE);
+    return token ? options.auth.userForSession(token) : undefined;
+  }
+}
+
+function refuseUnverifiedPayload(
+  context: { json: (body: { error: string }, status: 401) => Response },
+  error: unknown,
+) {
+  if (error instanceof InvalidTelegramError) {
+    return context.json({ error: "invalid telegram payload" }, 401);
+  }
+  throw error;
 }
 
 async function readBody(context: { req: { json: () => Promise<unknown> } }): Promise<Record<string, unknown>> {

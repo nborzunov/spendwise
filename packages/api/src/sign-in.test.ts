@@ -1,7 +1,7 @@
 import { expect } from "jsr:@std/expect";
 import { createApp } from "./app.ts";
 
-Deno.test("user can request a one-time code to an email address", async () => {
+Deno.test("a User can request a one-time code to their email", async () => {
   const mailer = recordingMailer();
   const { response } = await requestCode(createApp({ mailer }), mailer, "ada@example.com");
   expect(response.status).toBe(200);
@@ -61,7 +61,7 @@ Deno.test("signing out tells the browser to drop the session cookie", async () =
   expect((await app.request("/me")).status).toBe(401);
 });
 
-Deno.test("an invalid code does not sign them in", async () => {
+Deno.test("an invalid code leaves the User signed out", async () => {
   const mailer = recordingMailer();
   const app = createApp({ mailer });
   await requestCode(app, mailer, "ada@example.com");
@@ -96,7 +96,7 @@ Deno.test("a fifth wrong guess burns the code", async () => {
   expect(sessionCookie(late)).toBe("");
 });
 
-Deno.test("a second request within a minute does not send another code", async () => {
+Deno.test("a second request within a minute sends no extra code", async () => {
   const mailer = recordingMailer();
   const app = createApp({ mailer });
   await requestCode(app, mailer, "ada@example.com");
@@ -119,7 +119,7 @@ Deno.test("a request a minute later sends a new code", async () => {
   expect(second.code).not.toBe(first.code);
 });
 
-Deno.test("an expired code does not sign them in", async () => {
+Deno.test("an expired code leaves the User signed out", async () => {
   const mailer = recordingMailer();
   let now = new Date("2026-09-04T10:00:00Z");
   const app = createApp({ mailer, now: () => now });
@@ -165,7 +165,7 @@ Deno.test("signup can take the User timezone from the client", async () => {
   );
 });
 
-Deno.test("the operator's old books appear on their signed-in User, and other Users start empty", async () => {
+Deno.test("the operator's old books appear on their signed-in User", async () => {
   const mailer = recordingMailer();
   const app = createApp({
     mailer,
@@ -215,7 +215,21 @@ Deno.test("the operator's old books appear on their signed-in User, and other Us
 
   const again = await app.request("/ledger", { headers: { cookie } });
   expect(((await again.json()) as { expenses: unknown[] }).expenses).toHaveLength(1);
+});
 
+Deno.test("another User starts with empty books", async () => {
+  const mailer = recordingMailer();
+  const app = createApp({
+    mailer,
+    now: () => new Date("2026-09-04T10:00:00Z"),
+    operator: {
+      email: "nico@example.com",
+      books: {
+        expenseCategories: [{ name: "food", defaultLimit: 300 }],
+      },
+    },
+  });
+  await signInOn(app, mailer, "nico@example.com");
   const other = await signInOn(app, mailer, "ada@example.com");
   const empty = await app.request("/ledger", { headers: { cookie: other } });
   expect(await empty.json()).toMatchObject({

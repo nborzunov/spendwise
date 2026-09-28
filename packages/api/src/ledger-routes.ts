@@ -31,153 +31,172 @@ export function mountLedgerRoutes(
 ): void {
   const { ledger, store, sessionUser } = options;
 
-  app.get("/ledger", async (context) => {
+  app.get("/ledger", readMonth);
+  app.post("/expense-categories", createExpenseCategory);
+  app.patch("/expense-categories/:id", editExpenseCategory);
+  app.post("/investment-categories", createInvestmentCategory);
+  app.patch("/investment-categories/:id", editInvestmentCategory);
+  app.put("/category-order", reorderCategories);
+  app.patch("/categories/:id/kind", changeCategoryKind);
+  app.patch("/categories/:id/archived", setCategoryArchived);
+  app.patch("/month-limits/:categoryId", setMonthLimit);
+  app.patch("/month-targets/:categoryId", setMonthTarget);
+  app.put("/opening", setOpening);
+  app.patch("/features/:id", setFeature);
+  app.post("/expenses", addExpense);
+  app.patch("/expenses/:id", editExpense);
+  app.delete("/expenses/:id", deleteExpense);
+  app.post("/investments", addInvestment);
+  app.patch("/investments/:id", editInvestment);
+  app.delete("/investments/:id", deleteInvestment);
+  app.post("/incomes", addIncome);
+  app.patch("/incomes/:id", editIncome);
+  app.delete("/incomes/:id", deleteIncome);
+  app.put("/recurrent-income", setRecurrentIncome);
+  app.delete("/recurrent-income", clearRecurrentIncome);
+
+  async function readMonth(context: Context) {
     const user = await sessionUser(context);
     if (!user) {
       return context.json({ error: "signed out" }, 401);
     }
     return context.json(ledger.snapshot(user, monthFromQuery(context)));
-  });
+  }
 
-  app.post("/expense-categories", (context) =>
-    mutateLedger(context, (user, body) => {
+  function createExpenseCategory(context: Context) {
+    return mutateLedger(context, (user, body) => {
       ledger.createExpenseCategory(user, categoryFields(body));
-    }),
-  );
+    });
+  }
 
-  app.patch("/expense-categories/:id", (context) =>
-    mutateLedger(context, (user, body) => {
-      ledger.editExpenseCategory(user, context.req.param("id"), categoryFields(body));
-    }),
-  );
+  function editExpenseCategory(context: Context) {
+    return mutateLedger(context, (user, body) => {
+      ledger.editExpenseCategory(user, context.req.param("id") ?? "", categoryFields(body));
+    });
+  }
 
-  app.post("/investment-categories", (context) =>
-    mutateLedger(context, (user, body) => {
+  function createInvestmentCategory(context: Context) {
+    return mutateLedger(context, (user, body) => {
       ledger.createInvestmentCategory(user, investmentCategoryFields(body));
-    }),
-  );
+    });
+  }
 
-  app.patch("/investment-categories/:id", (context) =>
-    mutateLedger(context, (user, body) => {
-      ledger.editInvestmentCategory(user, context.req.param("id"), investmentCategoryFields(body));
-    }),
-  );
+  function editInvestmentCategory(context: Context) {
+    return mutateLedger(context, (user, body) => {
+      ledger.editInvestmentCategory(user, context.req.param("id") ?? "", investmentCategoryFields(body));
+    });
+  }
 
-  app.put("/category-order", (context) =>
-    mutateLedger(context, (user, body) => {
+  function reorderCategories(context: Context) {
+    return mutateLedger(context, (user, body) => {
       ledger.reorderCategories(user, requireCategoryKind(body.kind), stringListField(body, "ids"));
-    }),
-  );
+    });
+  }
 
-  app.patch("/categories/:id/kind", (context) =>
-    mutateLedger(context, (user, body) => {
-      ledger.changeCategoryKind(user, context.req.param("id"), requireCategoryKind(body.kind));
-    }),
-  );
+  function changeCategoryKind(context: Context) {
+    return mutateLedger(context, (user, body) => {
+      ledger.changeCategoryKind(user, context.req.param("id") ?? "", requireCategoryKind(body.kind));
+    });
+  }
 
-  app.patch("/categories/:id/archived", (context) =>
-    mutateLedger(context, (user, body) => {
-      ledger.setCategoryArchived(user, context.req.param("id"), body.archived === true);
-    }),
-  );
+  function setCategoryArchived(context: Context) {
+    return mutateLedger(context, (user, body) => {
+      ledger.setCategoryArchived(user, context.req.param("id") ?? "", body.archived === true);
+    });
+  }
 
-  app.patch("/month-limits/:categoryId", (context) =>
-    mutateLedger(context, (user, body) => {
-      ledger.setMonthLimit(user, context.req.param("categoryId"), numberField(body, "limit"), monthFromBody(body));
-    }),
-  );
+  function setMonthLimit(context: Context) {
+    return mutateLedger(context, (user, body) => {
+      ledger.setMonthLimit(user, context.req.param("categoryId") ?? "", numberField(body, "limit"), monthFromBody(body));
+    });
+  }
 
-  app.patch("/month-targets/:categoryId", (context) =>
-    mutateLedger(context, (user, body) => {
-      ledger.setMonthTarget(
-        user,
-        context.req.param("categoryId"),
-        numberField(body, "target"),
-        monthFromBody(body),
-      );
-    }),
-  );
+  function setMonthTarget(context: Context) {
+    return mutateLedger(context, (user, body) => {
+      ledger.setMonthTarget(user, context.req.param("categoryId") ?? "", numberField(body, "target"), monthFromBody(body));
+    });
+  }
 
-  app.put("/opening", (context) =>
-    mutateLedger(context, (user, body) => {
+  function setOpening(context: Context) {
+    return mutateLedger(context, (user, body) => {
       ledger.setOpening(user, numberField(body, "opening"));
-    }),
-  );
+    });
+  }
 
-  app.patch("/features/:id", (context) =>
-    mutateLedger(context, (user, body) => {
-      ledger.setFeature(user, context.req.param("id"), body.enabled !== false);
-    }),
-  );
+  function setFeature(context: Context) {
+    return mutateLedger(context, (user, body) => {
+      ledger.setFeature(user, context.req.param("id") ?? "", body.enabled !== false);
+    });
+  }
 
-  app.post("/expenses", (context) =>
-    mutateLedger(context, (user, body) => {
+  function addExpense(context: Context) {
+    return mutateLedger(context, (user, body) => {
       ledger.addExpense(user, expenseFields(body));
-    }),
-  );
+    });
+  }
 
-  app.patch("/expenses/:id", (context) =>
-    mutateLedger(context, (user, body) => {
-      ledger.editExpense(user, context.req.param("id"), expenseFields(body));
-    }),
-  );
+  function editExpense(context: Context) {
+    return mutateLedger(context, (user, body) => {
+      ledger.editExpense(user, context.req.param("id") ?? "", expenseFields(body));
+    });
+  }
 
-  app.delete("/expenses/:id", (context) =>
-    mutateLedger(context, (user) => {
-      ledger.deleteExpense(user, context.req.param("id"));
-    }),
-  );
+  function deleteExpense(context: Context) {
+    return mutateLedger(context, (user) => {
+      ledger.deleteExpense(user, context.req.param("id") ?? "");
+    });
+  }
 
-  app.post("/investments", (context) =>
-    mutateLedger(context, (user, body) => {
+  function addInvestment(context: Context) {
+    return mutateLedger(context, (user, body) => {
       ledger.addInvestment(user, investmentFields(body));
-    }),
-  );
+    });
+  }
 
-  app.patch("/investments/:id", (context) =>
-    mutateLedger(context, (user, body) => {
-      ledger.editInvestment(user, context.req.param("id"), investmentFields(body));
-    }),
-  );
+  function editInvestment(context: Context) {
+    return mutateLedger(context, (user, body) => {
+      ledger.editInvestment(user, context.req.param("id") ?? "", investmentFields(body));
+    });
+  }
 
-  app.delete("/investments/:id", (context) =>
-    mutateLedger(context, (user) => {
-      ledger.deleteInvestment(user, context.req.param("id"));
-    }),
-  );
+  function deleteInvestment(context: Context) {
+    return mutateLedger(context, (user) => {
+      ledger.deleteInvestment(user, context.req.param("id") ?? "");
+    });
+  }
 
-  app.post("/incomes", (context) =>
-    mutateLedger(context, (user, body) => {
+  function addIncome(context: Context) {
+    return mutateLedger(context, (user, body) => {
       ledger.addIncome(user, incomeFields(body));
-    }),
-  );
+    });
+  }
 
-  app.patch("/incomes/:id", (context) =>
-    mutateLedger(context, (user, body) => {
-      ledger.editIncome(user, context.req.param("id"), incomeFields(body));
-    }),
-  );
+  function editIncome(context: Context) {
+    return mutateLedger(context, (user, body) => {
+      ledger.editIncome(user, context.req.param("id") ?? "", incomeFields(body));
+    });
+  }
 
-  app.delete("/incomes/:id", (context) =>
-    mutateLedger(context, (user) => {
-      ledger.deleteIncome(user, context.req.param("id"));
-    }),
-  );
+  function deleteIncome(context: Context) {
+    return mutateLedger(context, (user) => {
+      ledger.deleteIncome(user, context.req.param("id") ?? "");
+    });
+  }
 
-  app.put("/recurrent-income", (context) =>
-    mutateLedger(context, (user, body) => {
+  function setRecurrentIncome(context: Context) {
+    return mutateLedger(context, (user, body) => {
       ledger.setRecurrentIncome(user, {
         amount: numberField(body, "amount"),
         description: stringField(body, "description"),
       });
-    }),
-  );
+    });
+  }
 
-  app.delete("/recurrent-income", (context) =>
-    mutateLedger(context, (user) => {
+  function clearRecurrentIncome(context: Context) {
+    return mutateLedger(context, (user) => {
       ledger.clearRecurrentIncome(user);
-    }),
-  );
+    });
+  }
 
   async function mutateLedger(context: Context, run: (user: User, body: Record<string, unknown>) => void) {
     const user = await sessionUser(context);

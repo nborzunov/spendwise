@@ -26,65 +26,66 @@ export function createSignIn(options: {
   const loaded = new Set<string>();
 
   function mount(app: Hono): void {
-    app.post("/auth/email/request", async (context) => {
-      try {
-        const sent = await options.auth.requestCode(stringField(await readBody(context), "email"));
-        return context.json({ ok: true, sent });
-      } catch (error) {
-        return authFailure(context, error);
-      }
-    });
+    app.post("/auth/email/request", requestCode);
+    app.post("/auth/email/verify", verifyCode);
+    app.post("/auth/sign-out", signOut);
+    app.get("/me", currentUser);
+  }
 
-    app.post("/auth/email/verify", async (context) => {
-      const body = await readBody(context);
-      try {
-        const { user, token } = await options.auth.verifyCode(
-          stringField(body, "email"),
-          stringField(body, "code"),
-          stringField(body, "timezone") || undefined,
-        );
-        setCookie(context, SESSION_COOKIE, token, sessionCookieOptions());
-        return context.json({ user });
-      } catch (error) {
-        return authFailure(context, error);
-      }
-    });
+  async function requestCode(context: Context) {
+    try {
+      const sent = await options.auth.requestCode(stringField(await readBody(context), "email"));
+      return context.json({ ok: true, sent });
+    } catch (error) {
+      return authFailure(context, error);
+    }
+  }
 
-    app.post("/auth/sign-out", (context) => {
-      clearSession(context);
-      return context.json({ ok: true });
-    });
-
-    app.get("/me", async (context) => {
-      const user = await sessionUser(context);
-      if (!user) {
-        return context.json({ error: "signed out" }, 401);
-      }
+  async function verifyCode(context: Context) {
+    const body = await readBody(context);
+    try {
+      const { user, token } = await options.auth.verifyCode(
+        stringField(body, "email"),
+        stringField(body, "code"),
+        stringField(body, "timezone") || undefined,
+      );
+      setCookie(context, SESSION_COOKIE, token, sessionCookieOptions());
       return context.json({ user });
-    });
+    } catch (error) {
+      return authFailure(context, error);
+    }
+  }
+
+  function signOut(context: Context) {
+    clearSession(context);
+    return context.json({ ok: true });
+  }
+
+  async function currentUser(context: Context) {
+    const user = await sessionUser(context);
+    if (!user) {
+      return context.json({ error: "signed out" }, 401);
+    }
+    return context.json({ user });
   }
 
   async function sessionUser(context: Context): Promise<User | undefined> {
-    const token = getCookie(context, SESSION_COOKIE);
-    const fromSession = token ? options.auth.userForSession(token) : undefined;
-    const user = fromSession ?? (await userForBot(context));
+    const user = userFromCookie(context) ?? (await userForLinkedChat(context));
     if (!user) {
       return undefined;
     }
     await options.store.saveUser(user);
-    await ensureBooks(user);
-    if (operatorEmail && user.email === operatorEmail && !copied.has(user.id)) {
-      const books = options.ledger.exportBooks(user);
-      if (books.categories.length === 0 && books.investmentCategories.length === 0) {
-        copyOperatorBooks(options.ledger, user, options.operator?.books ?? {});
-      }
-      copied.add(user.id);
-      await options.store.saveBooks(user.id, options.ledger.exportBooks(user));
-    }
+    await loadStoredBooks(user);
+    await copyOperatorBooksOnce(user);
     return user;
   }
 
-  async function userForBot(context: Context): Promise<User | undefined> {
+  function userFromCookie(context: Context): User | undefined {
+    const token = getCookie(context, SESSION_COOKIE);
+    return token ? options.auth.userForSession(token) : undefined;
+  }
+
+  async function userForLinkedChat(context: Context): Promise<User | undefined> {
     if (!options.botCredential || !bearerMatches(context.req.header("authorization"), options.botCredential)) {
       return undefined;
     }
@@ -99,7 +100,19 @@ export function createSignIn(options: {
     return options.store.loadUserById(userId);
   }
 
-  async function ensureBooks(user: User): Promise<void> {
+  async function copyOperatorBooksOnce(user: User): Promise<void> {
+    if (!operatorEmail || user.email !== operatorEmail || copied.has(user.id)) {
+      return;
+    }
+    const books = options.ledger.exportBooks(user);
+    if (books.categories.length === 0 && books.investmentCategories.length === 0) {
+      copyOperatorBooks(options.ledger, user, options.operator?.books ?? {});
+    }
+    copied.add(user.id);
+    await options.store.saveBooks(user.id, options.ledger.exportBooks(user));
+  }
+
+  async function loadStoredBooks(user: User): Promise<void> {
     if (loaded.has(user.id)) {
       return;
     }
