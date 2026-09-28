@@ -91,7 +91,7 @@
     {:else}
       {#if s.categories.length > 1}
         <Cmd
-          label="Reorder"
+          label="↑↓"
           ariaLabel="Reorder Expense Categories"
           onclick={() => (reordering = "expense")}
         />
@@ -132,7 +132,7 @@
       {:else}
         {#if s.investmentCategories.length > 1}
           <Cmd
-            label="Reorder"
+            label="↑↓"
             ariaLabel="Reorder Investment Categories"
             onclick={() => (reordering = "investment")}
           />
