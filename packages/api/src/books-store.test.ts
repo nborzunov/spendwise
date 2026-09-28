@@ -21,7 +21,7 @@ Deno.test({
     expect(await store.loadUser(user.email)).toEqual(user);
 
     const books = {
-      categories: [{ id: "1", name: "Groceries", defaultLimit: 400 }],
+      categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
       investmentCategories: [],
       expenses: [
         {
@@ -62,7 +62,7 @@ Deno.test({
       timezone: "UTC",
     };
     const books = {
-      categories: [{ id: "1", name: "Groceries", defaultLimit: 400 }],
+      categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
       investmentCategories: [],
       expenses: [
         {
@@ -126,6 +126,122 @@ Deno.test({
 });
 
 Deno.test({
+  name: "postgres store keeps the order the User chose for their Categories",
+  ignore: !url,
+  fn: async () => {
+    const store = postgresStore(url as string);
+    const user = {
+      id: randomBytes(16).toString("hex"),
+      email: `ada-${randomBytes(8).toString("hex")}@example.com`,
+      timezone: "UTC",
+    };
+    await store.saveUser(user);
+    const books = {
+      categories: [
+        { id: "3", name: "Travel", defaultLimit: 0, archived: false },
+        { id: "1", name: "Groceries", defaultLimit: 400, archived: false },
+        { id: "2", name: "Rent", defaultLimit: 900, archived: false },
+      ],
+      investmentCategories: [
+        { id: "5", name: "Crypto", defaultTarget: 100, archived: false },
+        { id: "4", name: "ETFs", defaultTarget: 200, archived: false },
+      ],
+      expenses: [],
+      investments: [],
+      incomes: [],
+      recurrent: [],
+      limits: [],
+      targets: [],
+      disabledFeatures: [],
+    };
+    await store.saveBooks(user.id, books);
+
+    const reloaded = await store.loadBooks(user.id);
+    expect(reloaded?.categories.map((category) => category.name)).toEqual([
+      "Travel",
+      "Groceries",
+      "Rent",
+    ]);
+    expect(reloaded?.investmentCategories.map((category) => category.name)).toEqual([
+      "Crypto",
+      "ETFs",
+    ]);
+  },
+});
+
+Deno.test({
+  name: "postgres store round-trips an archived Category",
+  ignore: !url,
+  fn: async () => {
+    const store = postgresStore(url as string);
+    const user = {
+      id: randomBytes(16).toString("hex"),
+      email: `ada-${randomBytes(8).toString("hex")}@example.com`,
+      timezone: "UTC",
+    };
+    await store.saveUser(user);
+    await store.saveBooks(user.id, {
+      categories: [
+        { id: "1", name: "Gym", defaultLimit: 50, archived: true },
+        { id: "2", name: "Groceries", defaultLimit: 400, archived: false },
+      ],
+      investmentCategories: [],
+      expenses: [],
+      investments: [],
+      incomes: [],
+      recurrent: [],
+      limits: [],
+      targets: [],
+      disabledFeatures: [],
+    });
+
+    expect(await store.loadBooks(user.id)).toMatchObject({
+      categories: [
+        { id: "1", name: "Gym", archived: true },
+        { id: "2", name: "Groceries", archived: false },
+      ],
+    });
+  },
+});
+
+Deno.test({
+  name: "postgres store reads Categories written before ordering in insertion order",
+  ignore: !url,
+  fn: async () => {
+    const store = postgresStore(url as string);
+    const user = {
+      id: randomBytes(16).toString("hex"),
+      email: `ada-${randomBytes(8).toString("hex")}@example.com`,
+      timezone: "UTC",
+    };
+    await store.saveUser(user);
+
+    const pool = new Pool({ connectionString: url });
+    try {
+      for (const [id, name] of [
+        ["10", "Travel"],
+        ["2", "Rent"],
+        ["1", "Groceries"],
+      ]) {
+        await pool.query(
+          "INSERT INTO expense_categories (user_id, id, name, default_limit) VALUES ($1, $2, $3, 0)",
+          [user.id, id, name],
+        );
+      }
+    } finally {
+      await pool.end();
+    }
+
+    const reloaded = await store.loadBooks(user.id);
+    expect(reloaded?.categories.map((category) => category.name)).toEqual([
+      "Groceries",
+      "Rent",
+      "Travel",
+    ]);
+  },
+});
+
+Deno.test({
   name: "postgres store keeps an Expense as its own row",
   ignore: !url,
   fn: async () => {
@@ -137,7 +253,7 @@ Deno.test({
     };
     await store.saveUser(user);
     await store.saveBooks(user.id, {
-      categories: [{ id: "1", name: "Groceries", defaultLimit: 400 }],
+      categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
       investmentCategories: [],
       expenses: [
         {

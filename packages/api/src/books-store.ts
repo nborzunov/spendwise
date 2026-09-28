@@ -80,6 +80,16 @@ export function postgresStore(url: string): BooksStore {
         PRIMARY KEY (user_id, id)
       )
     `);
+    // Categories are ordered by the User. Rows written before ordering existed have a NULL
+    // ord and fall back to insertion order, which the next save replaces with real positions.
+    await pool.query("ALTER TABLE expense_categories ADD COLUMN IF NOT EXISTS ord INT");
+    await pool.query("ALTER TABLE investment_categories ADD COLUMN IF NOT EXISTS ord INT");
+    await pool.query(
+      "ALTER TABLE expense_categories ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
+    );
+    await pool.query(
+      "ALTER TABLE investment_categories ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
+    );
     await pool.query(`
       CREATE TABLE IF NOT EXISTS expenses (
         user_id TEXT NOT NULL,
@@ -268,16 +278,18 @@ async function writeBooks(client: PoolClient, userId: string, books: Books): Pro
   await client.query("DELETE FROM expense_categories WHERE user_id = $1", [userId]);
   await client.query("DELETE FROM investment_categories WHERE user_id = $1", [userId]);
 
-  for (const category of books.categories) {
+  for (const [ord, category] of books.categories.entries()) {
     await client.query(
-      "INSERT INTO expense_categories (user_id, id, name, default_limit) VALUES ($1, $2, $3, $4)",
-      [userId, category.id, category.name, category.defaultLimit],
+      `INSERT INTO expense_categories (user_id, id, name, default_limit, ord, archived)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [userId, category.id, category.name, category.defaultLimit, ord, category.archived === true],
     );
   }
-  for (const category of books.investmentCategories) {
+  for (const [ord, category] of books.investmentCategories.entries()) {
     await client.query(
-      "INSERT INTO investment_categories (user_id, id, name, default_target) VALUES ($1, $2, $3, $4)",
-      [userId, category.id, category.name, category.defaultTarget],
+      `INSERT INTO investment_categories (user_id, id, name, default_target, ord, archived)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [userId, category.id, category.name, category.defaultTarget, ord, category.archived === true],
     );
   }
   for (const expense of books.expenses) {
@@ -357,12 +369,22 @@ async function readBooks(pool: Pool, userId: string): Promise<Books | undefined>
     id: string;
     name: string;
     default_limit: number;
-  }>("SELECT id, name, default_limit FROM expense_categories WHERE user_id = $1", [userId]);
+    archived: boolean;
+  }>(
+    `SELECT id, name, default_limit, archived FROM expense_categories WHERE user_id = $1
+     ORDER BY ord NULLS LAST, length(id), id`,
+    [userId],
+  );
   const investmentCategories = await pool.query<{
     id: string;
     name: string;
     default_target: number;
-  }>("SELECT id, name, default_target FROM investment_categories WHERE user_id = $1", [userId]);
+    archived: boolean;
+  }>(
+    `SELECT id, name, default_target, archived FROM investment_categories WHERE user_id = $1
+     ORDER BY ord NULLS LAST, length(id), id`,
+    [userId],
+  );
   const expenses = await pool.query<{
     id: string;
     category_id: string;
@@ -424,11 +446,13 @@ async function readBooks(pool: Pool, userId: string): Promise<Books | undefined>
       id: row.id,
       name: row.name,
       defaultLimit: row.default_limit,
+      archived: row.archived === true,
     })),
     investmentCategories: investmentCategories.rows.map((row) => ({
       id: row.id,
       name: row.name,
       defaultTarget: row.default_target,
+      archived: row.archived === true,
     })),
     expenses: expenses.rows.map((row) => ({
       id: row.id,

@@ -3,16 +3,17 @@
   import Dash from "../Dash.svelte";
   import OverlayTitle from "./OverlayTitle.svelte";
   import { kindLabel } from "../../lib/format";
+  import { pickerWithCurrent } from "../../lib/ledger";
   import type { TicketStore } from "../../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
 
   let row = $derived(store.editRow);
-  let categories = $derived(
+  let listed = $derived(
     row?.kind === "investment"
-      ? store.snapshot.investmentCategories
+      ? pickerWithCurrent(store.snapshot.investmentCategories, row.categoryId)
       : row?.kind === "expense"
-        ? store.snapshot.categories
+        ? pickerWithCurrent(store.snapshot.categories, row.categoryId)
         : [],
   );
   let choiceLabel = $derived(row?.kind === "investment" ? "Investment" : "Expense");
@@ -38,7 +39,7 @@
 {:else}
   <OverlayTitle {store} title={`EDIT ${kindLabel(row.kind).toUpperCase()}`} />
   <Dash />
-  {#each categories as category (category.id)}
+  {#each listed as category (category.id)}
     <button
       type="button"
       class="line choice"

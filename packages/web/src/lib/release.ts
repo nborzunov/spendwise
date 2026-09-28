@@ -11,6 +11,17 @@ export type Release = {
 /** Newest release first. Its version matches `version` in the root package.json. */
 export const releases: Release[] = [
   {
+    version: "1.1.0",
+    date: "2026-09-28",
+    changes: [
+      "Open a Category to see its Transactions, and edit it from there.",
+      "Show an overspent Category in bold and an untouched one dimmed.",
+      "Put Categories in your own order.",
+      "Turn an Expense Category into an Investment Category, or back.",
+      "Archive a Category you no longer use.",
+    ],
+  },
+  {
     version: "1.0.0",
     date: "2026-09-27",
     changes: [

@@ -12,6 +12,7 @@ export type Page = "month" | "transactions" | "settings" | "category" | "version
 export type Overlay =
   | "add"
   | "edit"
+  | "edit-category"
   | "opening"
   | "new-expense-cat"
   | "new-investment-cat"
@@ -34,6 +35,27 @@ export type TxRow = {
   amount: number;
   mark: string;
 };
+
+export function liveCategories<T extends { archived?: boolean }>(categories: readonly T[]): T[] {
+  return categories.filter((category) => !category.archived);
+}
+
+export function pickerWithCurrent<T extends { id: string; archived?: boolean }>(
+  categories: readonly T[],
+  currentId: string,
+): T[] {
+  const current = categories.find((category) => category.id === currentId && category.archived);
+  return current ? [...liveCategories(categories), current] : liveCategories(categories);
+}
+
+export function hiddenArchived<T extends { id: string; archived?: boolean }>(
+  visible: readonly T[],
+  archived: readonly T[] | undefined,
+): T[] {
+  return (archived ?? []).filter(
+    (category) => category.archived && !visible.some((entry) => entry.id === category.id),
+  );
+}
 
 export function featureOn(snapshot: LedgerSnapshot, id: FeatureId): boolean {
   return snapshot.features.find((feature) => feature.id === id)?.enabled !== false;

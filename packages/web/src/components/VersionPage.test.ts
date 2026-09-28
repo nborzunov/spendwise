@@ -14,6 +14,8 @@ function snapshot(): LedgerSnapshot {
     month: { year: 2026, month: 9 },
     categories: [],
     investmentCategories: [],
+    archivedCategories: [],
+    archivedInvestmentCategories: [],
     expenses: [],
     investments: [],
     incomes: [],

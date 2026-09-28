@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addExpenseCategory, addTransaction, categoryButton, expectStatus, monthCommand, signIn } from "./helpers";
+import { addExpenseCategory, addTransaction, categoryButton, expectStatus, monthCommand, openCategoryEdit, signIn } from "./helpers";
 
 test("Groceries Limit 400 and spend 450 shows used / cap with no overspend word", async ({
   page,
@@ -11,17 +11,19 @@ test("Groceries Limit 400 and spend 450 shows used / cap with no overspend word"
   await expect(categoryButton(page, "Groceries")).toContainText("450 / 400");
   await expect(page.getByText("overspend")).toHaveCount(0);
 
-  await categoryButton(page, "Groceries").click();
-  await expect(page.getByLabel("This Month's Limit")).toHaveValue("400");
-  await expect(page.getByLabel("Default Limit")).toHaveValue("400");
-  await page.getByLabel("This Month's Limit").fill("500");
-  await page.getByRole("button", { name: "Save" }).click();
+  const edit = await openCategoryEdit(page, "Groceries");
+  await expect(edit.getByLabel("This Month's Limit")).toHaveValue("400");
+  await expect(edit.getByLabel("Default Limit")).toHaveValue("400");
+  await edit.getByLabel("This Month's Limit").fill("500");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await monthCommand(page).click();
   await expect(categoryButton(page, "Groceries")).toContainText("450 / 500");
   await expect(page.getByText("overspend")).toHaveCount(0);
 
-  await categoryButton(page, "Groceries").click();
-  await expect(page.getByLabel("Default Limit")).toHaveValue("400");
+  await expect((await openCategoryEdit(page, "Groceries")).getByLabel("Default Limit")).toHaveValue(
+    "400",
+  );
 });
 
 test("a negative Limit is refused and no Category is created", async ({ page, request }) => {

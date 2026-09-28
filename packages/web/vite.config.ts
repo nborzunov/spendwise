@@ -15,6 +15,8 @@ const apiProxy = {
   "/ledger": apiOrigin,
   "/expense-categories": apiOrigin,
   "/investment-categories": apiOrigin,
+  "/categories": apiOrigin,
+  "/category-order": apiOrigin,
   "/expenses": apiOrigin,
   "/investments": apiOrigin,
   "/incomes": apiOrigin,

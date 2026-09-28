@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { render, screen } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Feature, LedgerSnapshot, User } from "@finance-tracker/domain";
 import { createTicketStore } from "../lib/store.svelte";
 import MonthPage from "./MonthPage.svelte";
+
+const { loadLedger, sendMutation } = vi.hoisted(() => ({
+  loadLedger: vi.fn(),
+  sendMutation: vi.fn(),
+}));
+vi.mock("../lib/api", () => ({ loadLedger, sendMutation }));
 
 const user: User = { id: "u1", email: "ada@example.com", timezone: "UTC" };
 
@@ -18,8 +24,8 @@ const allFeatures: Feature[] = [
 function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
   return {
     month: { year: 2026, month: 9 },
-    categories: [{ id: "c1", name: "food", defaultLimit: 300 }],
-    investmentCategories: [{ id: "i1", name: "Crypto", defaultTarget: 100 }],
+    categories: [{ id: "c1", name: "food", defaultLimit: 300, archived: false }],
+    investmentCategories: [{ id: "i1", name: "Crypto", defaultTarget: 100, archived: false }],
     expenses: [],
     investments: [],
     incomes: [],
@@ -31,6 +37,8 @@ function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
     openingSet: false,
     limits: [],
     targets: [],
+    archivedCategories: [],
+    archivedInvestmentCategories: [],
     features: allFeatures,
     ...overrides,
   };
@@ -39,6 +47,13 @@ function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
 function renderMonth(snapshot: LedgerSnapshot) {
   return render(MonthPage, { props: { store: createTicketStore(user, snapshot) } });
 }
+
+beforeEach(() => {
+  loadLedger.mockReset();
+  sendMutation.mockReset();
+  loadLedger.mockResolvedValue(makeSnapshot());
+  sendMutation.mockResolvedValue({ ok: true });
+});
 
 describe("MonthPage feature gating", () => {
   it("shows the Investment section when the investments feature is on", () => {
@@ -81,5 +96,155 @@ describe("MonthPage feature gating", () => {
     );
     expect(screen.getByText("food")).toBeInTheDocument();
     expect(screen.queryByText("80 / 300")).toBeNull();
+  });
+});
+
+function categoryRow(name: string): HTMLElement {
+  const row = screen.getByText(name).closest("button");
+  if (!row) {
+    throw new Error(`no Category row for ${name}`);
+  }
+  return row;
+}
+
+describe("MonthPage Category emphasis", () => {
+  it("marks a Category over its Limit as overspent", () => {
+    renderMonth(
+      makeSnapshot({
+        expenses: [{ id: "e1", categoryId: "c1", amount: 450, date: "2026-09-04", description: "market" }],
+        limits: [{ categoryId: "c1", limit: 300, spent: 450, overspend: true }],
+      }),
+    );
+    expect(categoryRow("food")).toHaveClass("over");
+  });
+
+  it("leaves a Category within its Limit unmarked", () => {
+    renderMonth(
+      makeSnapshot({
+        expenses: [{ id: "e1", categoryId: "c1", amount: 80, date: "2026-09-04", description: "lidl" }],
+        limits: [{ categoryId: "c1", limit: 300, spent: 80, overspend: false }],
+      }),
+    );
+    expect(categoryRow("food")).not.toHaveClass("over");
+    expect(categoryRow("food")).not.toHaveClass("idle");
+  });
+
+  it("marks a Category with no spending as idle", () => {
+    renderMonth(makeSnapshot({ limits: [{ categoryId: "c1", limit: 300, spent: 0, overspend: false }] }));
+    expect(categoryRow("food")).toHaveClass("idle");
+  });
+
+  it("marks an Investment Category with nothing invested as idle", () => {
+    renderMonth(makeSnapshot({ targets: [{ categoryId: "i1", target: 100, invested: 0, success: false }] }));
+    expect(categoryRow("Crypto")).toHaveClass("idle");
+  });
+
+  it("does not mark an Investment Category that has money in it", () => {
+    renderMonth(
+      makeSnapshot({
+        investments: [
+          { id: "v1", categoryId: "i1", amount: 120, date: "2026-09-04", description: "btc" },
+        ],
+        targets: [{ categoryId: "i1", target: 100, invested: 120, success: true }],
+      }),
+    );
+    expect(categoryRow("Crypto")).not.toHaveClass("idle");
+  });
+});
+
+const threeCategories = [
+  { id: "c1", name: "food", defaultLimit: 300, archived: false },
+  { id: "c2", name: "rent", defaultLimit: 900, archived: false },
+  { id: "c3", name: "travel", defaultLimit: 100, archived: false },
+];
+
+describe("MonthPage Category reordering", () => {
+  it("offers Reorder once there is more than one Expense Category", () => {
+    renderMonth(makeSnapshot({ categories: threeCategories }));
+    expect(screen.getByRole("button", { name: "Reorder Expense Categories" })).toBeInTheDocument();
+  });
+
+  it("does not offer Reorder for a lone Category", () => {
+    renderMonth(makeSnapshot({ investmentCategories: [] }));
+    expect(screen.queryByRole("button", { name: "Reorder Expense Categories" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reorder Investment Categories" })).toBeNull();
+  });
+
+  it("swaps a Category with the one below it and saves the new order", async () => {
+    renderMonth(makeSnapshot({ categories: threeCategories }));
+    screen.getByRole("button", { name: "Reorder Expense Categories" }).click();
+
+    const down = await screen.findByRole("button", { name: "Move food down" });
+    down.click();
+
+    expect(sendMutation).toHaveBeenCalledWith("/category-order", {
+      method: "PUT",
+      body: { kind: "expense", ids: ["c2", "c1", "c3"] },
+    });
+  });
+
+  it("ignores a second move while the first is still in flight", async () => {
+    let settle = () => {};
+    sendMutation.mockReturnValue(
+      new Promise((resolve) => {
+        settle = () => resolve({ ok: true });
+      }),
+    );
+    renderMonth(makeSnapshot({ categories: threeCategories }));
+    screen.getByRole("button", { name: "Reorder Expense Categories" }).click();
+
+    const down = await screen.findByRole("button", { name: "Move food down" });
+    down.click();
+    down.click();
+
+    expect(sendMutation).toHaveBeenCalledTimes(1);
+    settle();
+  });
+
+  it("leaves the ends of the list without a way to fall off them", async () => {
+    renderMonth(makeSnapshot({ categories: threeCategories }));
+    screen.getByRole("button", { name: "Reorder Expense Categories" }).click();
+
+    expect(await screen.findByRole("button", { name: "Move food down" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Move food up" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move travel down" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Move travel up" })).toBeInTheDocument();
+  });
+
+  it("stops reordering on Done and goes back to openable Categories", async () => {
+    renderMonth(makeSnapshot({ categories: threeCategories }));
+    screen.getByRole("button", { name: "Reorder Expense Categories" }).click();
+
+    const done = await screen.findByRole("button", { name: "Done", exact: true });
+    done.click();
+
+    expect(await screen.findByRole("button", { name: "Reorder Expense Categories" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Move food down" })).toBeNull();
+  });
+});
+
+describe("MonthPage archived Categories", () => {
+  it("lists an archived Category with no spending under Archived", () => {
+    renderMonth(
+      makeSnapshot({
+        categories: [threeCategories[0]],
+        archivedCategories: [{ id: "c2", name: "rent", defaultLimit: 900, archived: true }],
+      }),
+    );
+    expect(screen.getByText("Archived")).toBeInTheDocument();
+    expect(categoryRow("rent")).toHaveClass("idle");
+  });
+
+  it("keeps an archived Category with spending on the Month list", () => {
+    renderMonth(
+      makeSnapshot({
+        categories: [{ id: "c2", name: "rent", defaultLimit: 900, archived: true }],
+        archivedCategories: [{ id: "c2", name: "rent", defaultLimit: 900, archived: true }],
+        expenses: [{ id: "e1", categoryId: "c2", amount: 80, date: "2026-09-04", description: "flat" }],
+        limits: [{ categoryId: "c2", limit: 900, spent: 80, overspend: false }],
+      }),
+    );
+    expect(screen.queryByText("Archived")).toBeNull();
+    expect(categoryRow("rent")).toBeInTheDocument();
   });
 });

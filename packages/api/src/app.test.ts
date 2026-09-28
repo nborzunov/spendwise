@@ -204,7 +204,12 @@ Deno.test("a signed-in User can create an Expense Category, add an Expense, and 
   expect(created.status).toBe(200);
   const category = ((await created.json()) as { categories: { id: string; name: string }[] })
     .categories[0];
-  expect(category).toEqual({ id: expect.any(String), name: "Groceries", defaultLimit: 0 });
+  expect(category).toEqual({
+    id: expect.any(String),
+    name: "Groceries",
+    defaultLimit: 0,
+    archived: false,
+  });
 
   const added = await app.request("/expenses", {
     method: "POST",
@@ -945,6 +950,111 @@ Deno.test("Auth is not a Feature and cannot be turned off", async () => {
       { id: "recurrentIncome", name: "Recurrent Income", enabled: true },
     ],
   });
+});
+
+Deno.test("a signed-in User can put their Categories in their own order", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const groceries = await createCategory(app, cookie, "Groceries");
+  const rent = await createCategory(app, cookie, "Rent");
+  const travel = await createCategory(app, cookie, "Travel");
+
+  const reordered = await app.request("/category-order", {
+    method: "PUT",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ kind: "expense", ids: [travel, groceries, rent] }),
+  });
+  expect(reordered.status).toBe(200);
+  expect(
+    ((await reordered.json()) as { categories: { name: string }[] }).categories.map((c) => c.name),
+  ).toEqual(["Travel", "Groceries", "Rent"]);
+
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(
+    ((await listed.json()) as { categories: { name: string }[] }).categories.map((c) => c.name),
+  ).toEqual(["Travel", "Groceries", "Rent"]);
+});
+
+Deno.test("reordering with an unknown Category or an unknown kind is refused", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const groceries = await createCategory(app, cookie, "Groceries");
+
+  const unknownCategory = await app.request("/category-order", {
+    method: "PUT",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ kind: "expense", ids: [groceries, "nope"] }),
+  });
+  expect(unknownCategory.status).toBe(404);
+  expect(await unknownCategory.json()).toEqual({ error: "unknown expense category" });
+
+  const unknownKind = await app.request("/category-order", {
+    method: "PUT",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ kind: "income", ids: [groceries] }),
+  });
+  expect(unknownKind.status).toBe(400);
+  expect(await unknownKind.json()).toEqual({ error: "category kind must be expense or investment" });
+});
+
+Deno.test("a signed-in User can turn an Expense Category into an Investment Category", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const crypto = await createCategory(app, cookie, "Crypto");
+  await app.request("/expenses", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ categoryId: crypto, amount: 250, date: "2026-09-04", description: "btc" }),
+  });
+
+  const changed = await app.request(`/categories/${crypto}/kind`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ kind: "investment" }),
+  });
+  expect(changed.status).toBe(200);
+  expect(await changed.json()).toMatchObject({
+    categories: [],
+    investmentCategories: [{ id: crypto, name: "Crypto", defaultTarget: 0 }],
+    expenses: [],
+    investments: [{ categoryId: crypto, amount: 250, description: "btc" }],
+  });
+});
+
+Deno.test("changing the kind of an unknown Category is refused", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const refused = await app.request("/categories/nope/kind", {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ kind: "investment" }),
+  });
+  expect(refused.status).toBe(404);
+  expect(await refused.json()).toEqual({ error: "unknown expense category" });
+});
+
+Deno.test("a signed-in User can archive a Category so it leaves this Month's list", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const gym = await createCategory(app, cookie, "Gym");
+  await createCategory(app, cookie, "Groceries");
+
+  const archived = await app.request(`/categories/${gym}/archived`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ archived: true }),
+  });
+  expect(archived.status).toBe(200);
+  expect(await archived.json()).toMatchObject({
+    categories: [{ name: "Groceries", archived: false }],
+    archivedCategories: [{ id: gym, name: "Gym", archived: true }],
+  });
+});
+
+Deno.test("archiving an unknown Category is refused", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const refused = await app.request("/categories/nope/archived", {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ archived: true }),
+  });
+  expect(refused.status).toBe(404);
+  expect(await refused.json()).toEqual({ error: "unknown expense category" });
 });
 
 async function signedInApp(email: string, now: string) {

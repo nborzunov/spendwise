@@ -344,6 +344,20 @@ body.ticket main {
   font-size: 0.88em;
 }
 
+.thermal button.line.over {
+  font-weight: 700;
+}
+
+.thermal button.line.idle {
+  opacity: 0.45;
+}
+
+.moves {
+  display: flex;
+  gap: 0.85rem;
+  align-items: baseline;
+}
+
 .foot .line {
   margin: 0.1rem 0;
 }

@@ -7,6 +7,25 @@ import type {
   Month,
 } from "@finance-tracker/domain";
 
+export function pickerCategories(
+  snapshot: LedgerSnapshot,
+  kind: "expense" | "investment",
+): { id: string; name: string; archived: boolean }[] {
+  const list = kind === "expense" ? snapshot.categories : snapshot.investmentCategories;
+  return list.filter((category) => !category.archived);
+}
+
+export function editorCategories(
+  snapshot: LedgerSnapshot,
+  kind: "expense" | "investment",
+): { id: string; name: string; archived: boolean }[] {
+  const live = kind === "expense" ? snapshot.categories : snapshot.investmentCategories;
+  const archived =
+    kind === "expense" ? snapshot.archivedCategories : snapshot.archivedInvestmentCategories;
+  const extra = archived.filter((category) => !live.some((entry) => entry.id === category.id));
+  return [...live, ...extra];
+}
+
 export function featureOn(snapshot: LedgerSnapshot, id: FeatureId): boolean {
   return snapshot.features.find((feature) => feature.id === id)?.enabled !== false;
 }
@@ -52,25 +71,29 @@ export function previousMonths(month: Month, count: number): Month[] {
 
 export function categoryList(snapshot: LedgerSnapshot): string {
   const lines = ["Expense Categories"];
-  if (snapshot.categories.length === 0) {
+  const expenses = editorCategories(snapshot, "expense");
+  if (expenses.length === 0) {
     lines.push("No Expense Categories yet.");
   }
-  for (const category of snapshot.categories) {
+  for (const category of expenses) {
     const limit = snapshot.limits.find((entry) => entry.categoryId === category.id);
+    const name = category.archived ? `${category.name} (archived)` : category.name;
     lines.push(
       featureOn(snapshot, "limits") && limit
-        ? `${category.name} ${formatAmount(limit.limit)}`
-        : category.name,
+        ? `${name} ${formatAmount(limit.limit)}`
+        : name,
     );
   }
   if (featureOn(snapshot, "investments")) {
+    const investments = editorCategories(snapshot, "investment");
     lines.push("", "Investment Categories");
-    if (snapshot.investmentCategories.length === 0) {
+    if (investments.length === 0) {
       lines.push("No Investment Categories yet.");
     }
-    for (const category of snapshot.investmentCategories) {
+    for (const category of investments) {
       const target = snapshot.targets.find((entry) => entry.categoryId === category.id);
-      lines.push(target ? `${category.name} ${formatAmount(target.target)}` : category.name);
+      const name = category.archived ? `${category.name} (archived)` : category.name;
+      lines.push(target ? `${name} ${formatAmount(target.target)}` : name);
     }
   }
   return lines.join("\n");
@@ -196,8 +219,7 @@ export function transactionLine(
   item: Expense | Investment,
   kind: "expense" | "investment",
 ): string {
-  const categories = kind === "expense" ? snapshot.categories : snapshot.investmentCategories;
-  const name = categories.find((category) => category.id === item.categoryId)?.name ?? "Category";
+  const name = categoryName(snapshot, kind, item.categoryId);
   return `${name} ${formatAmount(item.amount)} ${item.description}`.trim();
 }
 
@@ -206,6 +228,5 @@ export function incomeLine(income: Income): string {
 }
 
 export function categoryName(snapshot: LedgerSnapshot, kind: "expense" | "investment", id: string): string {
-  const categories = kind === "expense" ? snapshot.categories : snapshot.investmentCategories;
-  return categories.find((category) => category.id === id)?.name ?? "Category";
+  return editorCategories(snapshot, kind).find((category) => category.id === id)?.name ?? "Category";
 }

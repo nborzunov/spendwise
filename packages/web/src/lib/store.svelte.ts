@@ -2,6 +2,7 @@ import type { LedgerSnapshot, Month, User } from "@finance-tracker/domain";
 import { addMonths } from "./format";
 import {
   featureOn,
+  liveCategories,
   visibleTx,
   type EditTarget,
   type Overlay,
@@ -38,11 +39,19 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
     }
     snapshot = next;
     if (page === "category") {
-      const exists =
-        categoryKind === "investment"
-          ? next.investmentCategories.some((category) => category.id === categoryId)
-          : next.categories.some((category) => category.id === categoryId);
-      if (!exists) {
+      // A Category can change kind under us, so follow it rather than bouncing to the Month.
+      // Archived Categories leave the Month list but still live on the snapshot, so stay put.
+      if (
+        next.categories.some((category) => category.id === categoryId) ||
+        next.archivedCategories.some((category) => category.id === categoryId)
+      ) {
+        categoryKind = "expense";
+      } else if (
+        next.investmentCategories.some((category) => category.id === categoryId) ||
+        next.archivedInvestmentCategories.some((category) => category.id === categoryId)
+      ) {
+        categoryKind = "investment";
+      } else {
         page = "month";
       }
     }
@@ -82,10 +91,10 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
     if (candidate.kind === "investment") {
       return (
         featureOn(snapshot, "investments") &&
-        snapshot.investmentCategories.some((category) => category.id === candidate.id)
+        liveCategories(snapshot.investmentCategories).some((category) => category.id === candidate.id)
       );
     }
-    return snapshot.categories.some((category) => category.id === candidate.id);
+    return liveCategories(snapshot.categories).some((category) => category.id === candidate.id);
   }
 
   return {
@@ -139,13 +148,16 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
     openAdd(nextPick?: Pick): void {
       overlay = "add";
       status = "";
-      if (nextPick) {
-        pick = nextPick;
-      } else if (page === "category") {
-        pick =
-          categoryKind === "investment"
-            ? { kind: "investment", id: categoryId }
-            : { kind: "expense", id: categoryId };
+      const chosen =
+        nextPick ??
+        (page === "category"
+          ? categoryKind === "investment"
+            ? { kind: "investment" as const, id: categoryId }
+            : { kind: "expense" as const, id: categoryId }
+          : undefined);
+      // Archived Categories are not offered when adding, so do not preselect one.
+      if (chosen && pickStillValid(chosen)) {
+        pick = chosen;
       }
     },
     openEdit(target: EditTarget): void {
@@ -166,56 +178,75 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
     refresh,
     mutate,
 
+    async reorderCategories(kind: "expense" | "investment", ids: string[]): Promise<void> {
+      await mutate("/category-order", { method: "PUT", body: { kind, ids } });
+    },
+
+    async setCategoryArchived(archived: boolean): Promise<void> {
+      await mutate(`/categories/${categoryId}/archived`, { method: "PATCH", body: { archived } });
+    },
+
     async saveCategory(input: {
       name: string;
       cap: number;
       defaultCap: number;
+      kind?: "expense" | "investment";
     }): Promise<void> {
       const month = snapshot.month;
       const limitsOn = featureOn(snapshot, "limits");
-      if (categoryKind === "investment") {
-        const ok = await mutate(
-          `/investment-categories/${categoryId}`,
-          { method: "PATCH", body: { name: input.name, defaultTarget: input.defaultCap } },
-          { deferRefresh: true },
-        );
-        if (!ok) {
+      const kind = input.kind ?? categoryKind;
+      // A kind change lands on its own. Once it has, a later step failing still
+      // leaves the server ahead of us, so reload rather than keep a stale snapshot.
+      let moved = false;
+      if (kind !== categoryKind) {
+        if (
+          !(await mutate(
+            `/categories/${categoryId}/kind`,
+            { method: "PATCH", body: { kind } },
+            { deferRefresh: true },
+          ))
+        ) {
           return;
         }
-        await mutate(
+        moved = true;
+      }
+      const named =
+        kind === "investment"
+          ? await mutate(
+              `/investment-categories/${categoryId}`,
+              { method: "PATCH", body: { name: input.name, defaultTarget: input.defaultCap } },
+              { deferRefresh: true },
+            )
+          : await mutate(
+              `/expense-categories/${categoryId}`,
+              {
+                method: "PATCH",
+                body: limitsOn
+                  ? { name: input.name, defaultLimit: input.defaultCap }
+                  : { name: input.name },
+              },
+              { deferRefresh: true },
+            );
+      let capped = named;
+      if (named && kind === "investment") {
+        capped = await mutate(
           `/month-targets/${categoryId}`,
-          {
-            method: "PATCH",
-            body: { target: input.cap, year: month.year, month: month.month },
-          },
+          { method: "PATCH", body: { target: input.cap, year: month.year, month: month.month } },
           { deferRefresh: true },
         );
-        await refresh(month);
-        return;
-      }
-      const body: Record<string, unknown> = { name: input.name };
-      if (limitsOn) {
-        body.defaultLimit = input.defaultCap;
-      }
-      const ok = await mutate(
-        `/expense-categories/${categoryId}`,
-        { method: "PATCH", body },
-        { deferRefresh: true },
-      );
-      if (!ok) {
-        return;
-      }
-      if (limitsOn) {
-        await mutate(
+      } else if (named && limitsOn) {
+        capped = await mutate(
           `/month-limits/${categoryId}`,
-          {
-            method: "PATCH",
-            body: { limit: input.cap, year: month.year, month: month.month },
-          },
+          { method: "PATCH", body: { limit: input.cap, year: month.year, month: month.month } },
           { deferRefresh: true },
         );
       }
-      await refresh(month);
+      if (capped) {
+        overlay = null;
+      }
+      if (capped || moved) {
+        await refresh(month);
+      }
     },
 
     get editRow(): TxRow | undefined {
@@ -226,13 +257,13 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
       if (pick && pickStillValid(pick)) {
         return;
       }
-      const firstExpense = snapshot.categories[0];
+      const firstExpense = liveCategories(snapshot.categories)[0];
       if (firstExpense) {
         pick = { kind: "expense", id: firstExpense.id };
         return;
       }
       const firstInvestment = featureOn(snapshot, "investments")
-        ? snapshot.investmentCategories[0]
+        ? liveCategories(snapshot.investmentCategories)[0]
         : undefined;
       if (firstInvestment) {
         pick = { kind: "investment", id: firstInvestment.id };

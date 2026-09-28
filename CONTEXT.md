@@ -16,6 +16,10 @@ _Avoid_: income setting, monthly_incomes, income category
 A named grouping of either Expenses or Investments. An Expense Category has a default Limit; an Investment Category has a default Target. A Category is one kind or the other, not both. Income is not grouped here.
 _Avoid_: envelope, budget, assigned money, income category
 
+**Archived Category**:
+A Category the User has put aside. It leaves Months it has no Transactions in, and it is not offered when adding a Transaction. Its name stays reserved. It can be brought back.
+_Avoid_: delete, hide, disable
+
 **Limit**:
 The amount of Expense a User is comfortable posting to an Expense Category in one Month. Each Month holds its own copy, taken from the Category default when that Month is first used. Exceeding it is overspend. It is not cash sitting in the Category.
 _Avoid_: assigned money, envelope, budget, planned_amount, target
