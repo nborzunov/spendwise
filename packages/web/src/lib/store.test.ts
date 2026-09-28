@@ -49,8 +49,8 @@ beforeEach(() => {
   sendMutation.mockResolvedValue({ ok: true });
 });
 
-describe("mutate", () => {
-  it("clears the overlay and refreshes on success", async () => {
+describe("a mutation", () => {
+  it("closes the overlay and reloads the Month when the change lands", async () => {
     const store = createTicketStore(user, makeSnapshot());
     store.openOverlay("recurrent");
     const ok = await store.mutate("/recurrent-income", { method: "DELETE" });
@@ -60,7 +60,7 @@ describe("mutate", () => {
     expect(store.status).toBe("");
   });
 
-  it("sets the status and does not refresh on failure", async () => {
+  it("says why a change failed and leaves the overlay open", async () => {
     sendMutation.mockResolvedValue({ ok: false, error: "Nope." });
     const store = createTicketStore(user, makeSnapshot());
     store.openOverlay("recurrent");
@@ -72,8 +72,8 @@ describe("mutate", () => {
   });
 });
 
-describe("saveCategory deferRefresh two-step", () => {
-  it("patches the Expense Category then its Month Limit, refreshing once", async () => {
+describe("saving a Category", () => {
+  it("records an Expense Category's name and this Month's Limit, then reloads once", async () => {
     const store = createTicketStore(user, makeSnapshot());
     store.openCategory("c1", "expense");
     await store.saveCategory({ name: "groceries", cap: 250, defaultCap: 400 });
@@ -92,7 +92,7 @@ describe("saveCategory deferRefresh two-step", () => {
     expect(loadLedger).toHaveBeenCalledTimes(1);
   });
 
-  it("skips the Month Limit patch when the Limits feature is off", async () => {
+  it("records only an Expense Category's name when Limits are off", async () => {
     const snapshot = makeSnapshot({
       features: [{ id: "limits", name: "Limits", enabled: false }],
     });
@@ -109,7 +109,7 @@ describe("saveCategory deferRefresh two-step", () => {
     expect(loadLedger).toHaveBeenCalledTimes(1);
   });
 
-  it("patches the Investment Category then its Month Target", async () => {
+  it("records an Investment Category's name and this Month's Target", async () => {
     const store = createTicketStore(user, makeSnapshot());
     store.openCategory("i1", "investment");
     await store.saveCategory({ name: "coins", cap: 150, defaultCap: 200 });
@@ -127,13 +127,7 @@ describe("saveCategory deferRefresh two-step", () => {
     expect(loadLedger).toHaveBeenCalledTimes(1);
   });
 
-  it("changes the kind first, then saves the Category on its new side", async () => {
-    loadLedger.mockResolvedValue(
-      makeSnapshot({
-        categories: [],
-        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200, archived: false }],
-      }),
-    );
+  it("records a kind change before saving the Category on its new side", async () => {
     const store = createTicketStore(user, makeSnapshot());
     store.openCategory("c1", "expense");
     await store.saveCategory({ name: "food", cap: 150, defaultCap: 200, kind: "investment" });
@@ -150,11 +144,24 @@ describe("saveCategory deferRefresh two-step", () => {
       method: "PATCH",
       body: { target: 150, year: 2026, month: 9 },
     });
+  });
+
+  it("leaves the Category page on the new side after a kind change", async () => {
+    loadLedger.mockResolvedValue(
+      makeSnapshot({
+        categories: [],
+        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200, archived: false }],
+      }),
+    );
+    const store = createTicketStore(user, makeSnapshot());
+    store.openCategory("c1", "expense");
+    await store.saveCategory({ name: "food", cap: 150, defaultCap: 200, kind: "investment" });
+
     expect(store.categoryKind).toBe("investment");
     expect(loadLedger).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves the Category where it was when the kind change fails", async () => {
+  it("leaves the Category on its current side when the kind change fails", async () => {
     sendMutation.mockResolvedValueOnce({ ok: false, error: "an investment category with that name already exists" });
     const store = createTicketStore(user, makeSnapshot());
     store.openCategory("c1", "expense");
@@ -165,7 +172,7 @@ describe("saveCategory deferRefresh two-step", () => {
     expect(loadLedger).not.toHaveBeenCalled();
   });
 
-  it("does not touch the kind route when the kind is unchanged", async () => {
+  it("does not record a kind change when the kind stays the same", async () => {
     const store = createTicketStore(user, makeSnapshot());
     store.openCategory("c1", "expense");
     await store.saveCategory({ name: "food", cap: 150, defaultCap: 200, kind: "expense" });
@@ -177,7 +184,7 @@ describe("saveCategory deferRefresh two-step", () => {
     });
   });
 
-  it("closes the overlay once the whole save lands", async () => {
+  it("closes the overlay once the Category save lands", async () => {
     const store = createTicketStore(user, makeSnapshot());
     store.openCategory("c1", "expense");
     store.openOverlay("edit-category");
@@ -186,7 +193,7 @@ describe("saveCategory deferRefresh two-step", () => {
     expect(store.overlay).toBeNull();
   });
 
-  it("reloads when a kind change landed but a later step did not", async () => {
+  it("reloads the Month and keeps the reason on the open overlay when a later step fails", async () => {
     sendMutation.mockResolvedValueOnce({ ok: true });
     sendMutation.mockResolvedValueOnce({ ok: false, error: "an investment category with that name already exists" });
     loadLedger.mockResolvedValue(
@@ -206,7 +213,7 @@ describe("saveCategory deferRefresh two-step", () => {
     expect(store.status).toBe("an investment category with that name already exists");
   });
 
-  it("keeps the overlay open so the User can see why a save failed", async () => {
+  it("keeps the overlay open and says why a Category save failed", async () => {
     sendMutation.mockResolvedValue({ ok: false, error: "an expense category with that name already exists" });
     const store = createTicketStore(user, makeSnapshot());
     store.openCategory("c1", "expense");
@@ -218,8 +225,8 @@ describe("saveCategory deferRefresh two-step", () => {
   });
 });
 
-describe("refresh on the Category page", () => {
-  it("follows a Category that changed kind instead of leaving the page", async () => {
+describe("a loaded Month", () => {
+  it("stays on a Category that changed kind", async () => {
     loadLedger.mockResolvedValue(
       makeSnapshot({
         categories: [],
@@ -234,7 +241,7 @@ describe("refresh on the Category page", () => {
     expect(store.categoryKind).toBe("investment");
   });
 
-  it("goes back to the Month when the Category is gone entirely", async () => {
+  it("returns to the Month when the Category is gone", async () => {
     loadLedger.mockResolvedValue(makeSnapshot({ categories: [], investmentCategories: [] }));
     const store = createTicketStore(user, makeSnapshot());
     store.openCategory("c1", "expense");
@@ -243,7 +250,7 @@ describe("refresh on the Category page", () => {
     expect(store.page).toBe("month");
   });
 
-  it("stays on an archived Category that left the Month list", async () => {
+  it("stays on an archived Category", async () => {
     loadLedger.mockResolvedValue(
       makeSnapshot({
         categories: [],
@@ -259,8 +266,8 @@ describe("refresh on the Category page", () => {
   });
 });
 
-describe("openAdd", () => {
-  it("does not select an archived Category", () => {
+describe("opening Add", () => {
+  it("does not remember an archived Category", () => {
     const store = createTicketStore(
       user,
       makeSnapshot({
@@ -275,8 +282,8 @@ describe("openAdd", () => {
   });
 });
 
-describe("setCategoryArchived", () => {
-  it("patches archived on the open Category", async () => {
+describe("archiving a Category", () => {
+  it("records that the open Category is archived", async () => {
     const store = createTicketStore(user, makeSnapshot());
     store.openCategory("c1", "expense");
     await store.setCategoryArchived(true);
@@ -288,8 +295,8 @@ describe("setCategoryArchived", () => {
   });
 });
 
-describe("reorderCategories", () => {
-  it("puts the whole order on the wire", async () => {
+describe("reordering Categories", () => {
+  it("records the full order and reloads the Month", async () => {
     const store = createTicketStore(user, makeSnapshot());
     await store.reorderCategories("expense", ["c2", "c1"]);
 
@@ -301,8 +308,8 @@ describe("reorderCategories", () => {
   });
 });
 
-describe("saveCategory failures", () => {
-  it("aborts the second step and does not refresh when the first patch fails", async () => {
+describe("a failed Category name", () => {
+  it("does not record this Month's Limit or reload the Month", async () => {
     sendMutation.mockResolvedValueOnce({ ok: false, error: "Duplicate name." });
     const store = createTicketStore(user, makeSnapshot());
     store.openCategory("c1", "expense");

@@ -36,6 +36,80 @@ export function createMutations(deps: {
     return true;
   }
 
+  async function recordKindChange(
+    categoryId: string,
+    kind: "expense" | "investment",
+  ): Promise<"unchanged" | "moved" | "failed"> {
+    if (kind === deps.screen.categoryKind) {
+      return "unchanged";
+    }
+    const ok = await mutate(
+      `/categories/${categoryId}/kind`,
+      { method: "PATCH", body: { kind } },
+      { deferRefresh: true },
+    );
+    return ok ? "moved" : "failed";
+  }
+
+  async function recordCategoryName(
+    categoryId: string,
+    kind: "expense" | "investment",
+    input: { name: string; defaultCap: number },
+  ): Promise<boolean> {
+    if (kind === "investment") {
+      return mutate(
+        `/investment-categories/${categoryId}`,
+        { method: "PATCH", body: { name: input.name, defaultTarget: input.defaultCap } },
+        { deferRefresh: true },
+      );
+    }
+    const limitsOn = featureOn(deps.snapshot(), "limits");
+    return mutate(
+      `/expense-categories/${categoryId}`,
+      {
+        method: "PATCH",
+        body: limitsOn
+          ? { name: input.name, defaultLimit: input.defaultCap }
+          : { name: input.name },
+      },
+      { deferRefresh: true },
+    );
+  }
+
+  async function recordMonthCap(
+    categoryId: string,
+    kind: "expense" | "investment",
+    cap: number,
+    month: Month,
+  ): Promise<boolean> {
+    if (kind === "investment") {
+      return mutate(
+        `/month-targets/${categoryId}`,
+        { method: "PATCH", body: { target: cap, year: month.year, month: month.month } },
+        { deferRefresh: true },
+      );
+    }
+    if (!featureOn(deps.snapshot(), "limits")) {
+      return true;
+    }
+    return mutate(
+      `/month-limits/${categoryId}`,
+      { method: "PATCH", body: { limit: cap, year: month.year, month: month.month } },
+      { deferRefresh: true },
+    );
+  }
+
+  async function finishCategorySave(capped: boolean, moved: boolean, month: Month): Promise<void> {
+    if (capped) {
+      deps.screen.dismissOverlay();
+    }
+    // A kind change lands on its own. Once it has, a later step failing still
+    // leaves the server ahead of us, so reload rather than keep a stale snapshot.
+    if (capped || moved) {
+      await deps.refresh(month);
+    }
+  }
+
   return {
     mutate,
 
@@ -57,61 +131,15 @@ export function createMutations(deps: {
       kind?: "expense" | "investment";
     }): Promise<void> {
       const month = deps.snapshot().month;
-      const limitsOn = featureOn(deps.snapshot(), "limits");
       const kind = input.kind ?? deps.screen.categoryKind;
       const categoryId = deps.screen.categoryId;
-      // A kind change lands on its own. Once it has, a later step failing still
-      // leaves the server ahead of us, so reload rather than keep a stale snapshot.
-      let moved = false;
-      if (kind !== deps.screen.categoryKind) {
-        if (
-          !(await mutate(
-            `/categories/${categoryId}/kind`,
-            { method: "PATCH", body: { kind } },
-            { deferRefresh: true },
-          ))
-        ) {
-          return;
-        }
-        moved = true;
+      const kindChange = await recordKindChange(categoryId, kind);
+      if (kindChange === "failed") {
+        return;
       }
-      const named =
-        kind === "investment"
-          ? await mutate(
-              `/investment-categories/${categoryId}`,
-              { method: "PATCH", body: { name: input.name, defaultTarget: input.defaultCap } },
-              { deferRefresh: true },
-            )
-          : await mutate(
-              `/expense-categories/${categoryId}`,
-              {
-                method: "PATCH",
-                body: limitsOn
-                  ? { name: input.name, defaultLimit: input.defaultCap }
-                  : { name: input.name },
-              },
-              { deferRefresh: true },
-            );
-      let capped = named;
-      if (named && kind === "investment") {
-        capped = await mutate(
-          `/month-targets/${categoryId}`,
-          { method: "PATCH", body: { target: input.cap, year: month.year, month: month.month } },
-          { deferRefresh: true },
-        );
-      } else if (named && limitsOn) {
-        capped = await mutate(
-          `/month-limits/${categoryId}`,
-          { method: "PATCH", body: { limit: input.cap, year: month.year, month: month.month } },
-          { deferRefresh: true },
-        );
-      }
-      if (capped) {
-        deps.screen.dismissOverlay();
-      }
-      if (capped || moved) {
-        await deps.refresh(month);
-      }
+      const named = await recordCategoryName(categoryId, kind, input);
+      const capped = named && (await recordMonthCap(categoryId, kind, input.cap, month));
+      await finishCategorySave(Boolean(capped), kindChange === "moved", month);
     },
 
     async addTransaction(input: TransactionInput): Promise<void> {
