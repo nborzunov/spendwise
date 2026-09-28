@@ -88,6 +88,19 @@ Deno.test("a session survives a process restart", async () => {
   expect(await me.json()).toEqual({ user: body.user });
 });
 
+Deno.test("signing out tells the browser to drop the session cookie", async () => {
+  const mailer = recordingMailer();
+  const app = createApp({ mailer });
+  const cookie = await signInOn(app, mailer, "ada@example.com");
+  const out = await app.request("/auth/sign-out", { method: "POST", headers: { cookie } });
+  expect(out.status).toBe(200);
+  expect(await out.json()).toEqual({ ok: true });
+  const cleared = (out.headers.getSetCookie?.() ?? []).find((header) => header.startsWith("session="));
+  expect(cleared).toMatch(/Max-Age=0/i);
+  expect(cleared).toMatch(/Path=\//);
+  expect((await app.request("/me")).status).toBe(401);
+});
+
 Deno.test("an invalid code does not sign them in", async () => {
   const mailer = recordingMailer();
   const app = createApp({ mailer });

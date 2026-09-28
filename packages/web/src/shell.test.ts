@@ -18,10 +18,15 @@ test("the shell offers email one-time code sign-in", async () => {
     expect(html).toMatch(/type=["']email["']/);
     expect(html).toMatch(/one-time code/i);
     expect(html).not.toMatch(/type=["']password["']/i);
-    expect(html).not.toMatch(/telegram/i);
     expect(html).not.toMatch(/google/i);
     expect(html).not.toMatch(/wizard/i);
     expect(html).not.toMatch(/link telegram/i);
+    const telegramScript = html.indexOf("https://telegram.org/js/telegram-web-app.js");
+    const appScript = html.search(/<script type=["']module["']/);
+    expect(telegramScript).toBeGreaterThan(-1);
+    expect(appScript).toBeGreaterThan(telegramScript);
+    const body = html.slice(html.search(/<body/i));
+    expect(body).not.toMatch(/telegram/i);
   });
 });
 

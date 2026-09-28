@@ -2,6 +2,7 @@
   import Cmd from "./Cmd.svelte";
   import Dash from "./Dash.svelte";
   import Nav from "./Nav.svelte";
+  import { requestSignOut } from "../lib/api";
   import { money } from "../lib/format";
   import { appVersion } from "../lib/release";
   import type { TicketStore } from "../lib/store.svelte";
@@ -9,16 +10,31 @@
   let { store }: { store: TicketStore } = $props();
 
   let s = $derived(store.snapshot);
-  let archived = $derived(
-    s.archivedCategories.length > 0 || s.archivedInvestmentCategories.length > 0,
-  );
+  let archivedCount = $derived(s.archivedCategories.length + s.archivedInvestmentCategories.length);
+  let signOutError = $state("");
 
   function toggle(id: string, enabled: boolean): void {
     void store.mutate(`/features/${id}`, { method: "PATCH", body: { enabled: !enabled } });
   }
+
+  async function onSignOut(): Promise<void> {
+    signOutError = "";
+    if (await requestSignOut()) {
+      location.reload();
+      return;
+    }
+    signOutError = "Could not sign out.";
+  }
 </script>
 
 <Nav {store} active="settings" />
+<p class="brand">ACCOUNT</p>
+<p class="muted">Email</p>
+<p class="line"><span>{store.user.email}</span></p>
+<button type="button" class="line row" aria-label="Sign out" onclick={() => void onSignOut()}>
+  <span>Sign out</span><span></span>
+</button>
+
 <p class="brand">FEATURES</p>
 <Dash />
 
@@ -61,30 +77,16 @@
   {/if}
 {/each}
 
-{#if archived}
+{#if archivedCount > 0}
   <Dash />
-  <p class="brand">ARCHIVED</p>
-  <Dash />
-  {#each s.archivedCategories as category (category.id)}
-    <button
-      type="button"
-      class="line row"
-      aria-label={category.name}
-      onclick={() => store.openCategory(category.id, "expense")}
-    >
-      <span>{category.name}</span><span></span>
-    </button>
-  {/each}
-  {#each s.archivedInvestmentCategories as category (category.id)}
-    <button
-      type="button"
-      class="line row"
-      aria-label={category.name}
-      onclick={() => store.openCategory(category.id, "investment")}
-    >
-      <span>{category.name}</span><span></span>
-    </button>
-  {/each}
+  <button
+    type="button"
+    class="line row"
+    aria-label="Archived"
+    onclick={() => store.openOverlay("archived")}
+  >
+    <span>Archived</span><span>{archivedCount}</span>
+  </button>
 {/if}
 
 <Dash />
@@ -97,6 +99,6 @@
   <span>Version</span><span>{appVersion}</span>
 </button>
 
-{#if store.status}
-  <p class="notice" role="status">{store.status}</p>
+{#if signOutError || store.status}
+  <p class="notice" role="status">{signOutError || store.status}</p>
 {/if}
