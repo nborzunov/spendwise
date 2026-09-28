@@ -6,6 +6,6 @@
     "dev": "deno run --watch --allow-net --allow-env --allow-read src/server.ts",
     "start": "deno run --allow-net --allow-env --allow-read src/server.ts",
     "test": "deno test --allow-net --allow-env --allow-read",
-    "check": "deno check src/server.ts src/app.test.ts src/books-store.test.ts src/telegram.test.ts"
+    "check": "deno check src/server.ts src/app.test.ts src/sign-in.test.ts src/telegram-link.test.ts src/ledger-routes.test.ts src/books-store.test.ts"
   }
 }
