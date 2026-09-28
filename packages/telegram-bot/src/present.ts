@@ -123,42 +123,34 @@ export function transactionList(snapshot: LedgerSnapshot): string {
   return lines.join("\n");
 }
 
-export function monthReport(snapshot: LedgerSnapshot): string {
-  const lines = [monthTitle(snapshot.month), "", "Expenses"];
-  if (snapshot.categories.length === 0) {
-    lines.push("No Expense Categories yet.");
-  }
-  for (const category of snapshot.categories) {
-    const limit = snapshot.limits.find((entry) => entry.categoryId === category.id);
-    const spent = limit?.spent ?? 0;
-    lines.push(
-      featureOn(snapshot, "limits") && limit
-        ? `${category.name} ${formatAmount(spent)} / ${formatAmount(limit.limit)}`
-        : `${category.name} ${formatAmount(spent)}`,
-    );
+export function monthReport(snapshot: LedgerSnapshot, today: string): string {
+  const lines = [
+    `📊 <b>${escapeHtml(reportTitle(snapshot, today))}</b>`,
+    `🗓️ <b>Period:</b> ${monthStart(snapshot.month)} - ${nextMonthStart(snapshot.month)}`,
+    `💸 <b>Spendings:</b> ${formatAmount(totalAmount(snapshot.expenses))}`,
+  ];
+  if (featureOn(snapshot, "income") && snapshot.incomes.length > 0) {
+    const savings = totalAmount(snapshot.incomes) - totalAmount(snapshot.expenses);
+    lines.push(`🏦 <b>Monthly savings:</b> ${formatAmount(savings)}`);
+    lines.push(`📅 <b>Daily savings:</b> ${formatAmount(savings / daysLeft(snapshot.month, today))}`);
   }
   if (featureOn(snapshot, "investments")) {
-    lines.push("", "Investments");
-    if (snapshot.investmentCategories.length === 0) {
-      lines.push("No Investment Categories yet.");
-    }
+    lines.push(`📈 <b>Investments:</b> ${formatAmount(totalAmount(snapshot.investments))}`);
+  }
+  lines.push("");
+  const limitsOn = featureOn(snapshot, "limits");
+  lines.push(limitsOn ? "🧾 <b>Categories (actual/planned)</b>" : "🧾 <b>Categories</b>");
+  if (snapshot.categories.length === 0) {
+    lines.push("• No categories in this period");
+  }
+  for (const category of snapshot.categories) {
+    lines.push(expenseCategoryLine(snapshot, category.name, category.id, limitsOn));
+  }
+  if (featureOn(snapshot, "investments") && snapshot.investmentCategories.length > 0) {
+    lines.push("", "📈 <b>Investments (actual/target)</b>");
     for (const category of snapshot.investmentCategories) {
-      const target = snapshot.targets.find((entry) => entry.categoryId === category.id);
-      const invested = target?.invested ?? 0;
-      lines.push(
-        target
-          ? `${category.name} ${formatAmount(invested)} / ${formatAmount(target.target)}`
-          : `${category.name} ${formatAmount(invested)}`,
-      );
+      lines.push(investmentCategoryLine(snapshot, category.name, category.id));
     }
-  }
-  if (featureOn(snapshot, "income")) {
-    const total = snapshot.incomes.reduce((sum, income) => sum + income.amount, 0);
-    lines.push("", `Income ${formatAmount(total)}`);
-  }
-  lines.push(`Remainder ${formatAmount(snapshot.remainder)}`);
-  if (featureOn(snapshot, "cash")) {
-    lines.push(`Closing ${formatAmount(snapshot.closing)}`);
   }
   return lines.join("\n");
 }
@@ -229,4 +221,75 @@ export function incomeLine(income: Income): string {
 
 export function categoryName(snapshot: LedgerSnapshot, kind: "expense" | "investment", id: string): string {
   return editorCategories(snapshot, kind).find((category) => category.id === id)?.name ?? "Category";
+}
+
+function reportTitle(snapshot: LedgerSnapshot, today: string): string {
+  const [year, month] = today.split("-").map(Number);
+  if (year === snapshot.month.year && month === snapshot.month.month) {
+    return "Monthly Report";
+  }
+  return `Monthly Report — ${monthTitle(snapshot.month)}`;
+}
+
+function monthStart(month: Month): string {
+  return `${month.year}-${String(month.month).padStart(2, "0")}-01`;
+}
+
+function nextMonthStart(month: Month): string {
+  if (month.month === 12) {
+    return monthStart({ year: month.year + 1, month: 1 });
+  }
+  return monthStart({ year: month.year, month: month.month + 1 });
+}
+
+function daysLeft(month: Month, today: string): number {
+  const [year, mon, day] = today.split("-").map(Number);
+  const daysInMonth = new Date(Date.UTC(month.year, month.month, 0)).getUTCDate();
+  const dayOfMonth = year === month.year && mon === month.month ? day : daysInMonth;
+  return Math.max(1, daysInMonth - dayOfMonth + 1);
+}
+
+function totalAmount(items: { amount: number }[]): number {
+  return items.reduce((sum, item) => sum + item.amount, 0);
+}
+
+function expenseCategoryLine(
+  snapshot: LedgerSnapshot,
+  name: string,
+  categoryId: string,
+  limitsOn: boolean,
+): string {
+  const spent = snapshot.expenses
+    .filter((expense) => expense.categoryId === categoryId)
+    .reduce((sum, expense) => sum + expense.amount, 0);
+  const label = escapeHtml(name);
+  if (!limitsOn) {
+    return `• ${label}: ${formatAmount(spent)}`;
+  }
+  const limit = snapshot.limits.find((entry) => entry.categoryId === categoryId);
+  const planned = limit?.limit ?? 0;
+  const overspent = spent > planned;
+  const shown = overspent ? `🔴 ${label}` : label;
+  const suffix = overspent ? ` (${overspentPercent(spent, planned)}% overspent)` : "";
+  return `• ${shown}: ${formatAmount(spent)}/${formatAmount(planned)}${suffix}`;
+}
+
+function investmentCategoryLine(snapshot: LedgerSnapshot, name: string, categoryId: string): string {
+  const invested = snapshot.investments
+    .filter((investment) => investment.categoryId === categoryId)
+    .reduce((sum, investment) => sum + investment.amount, 0);
+  const target = snapshot.targets.find((entry) => entry.categoryId === categoryId);
+  const label = escapeHtml(name);
+  return target
+    ? `• ${label}: ${formatAmount(invested)}/${formatAmount(target.target)}`
+    : `• ${label}: ${formatAmount(invested)}`;
+}
+
+function overspentPercent(spent: number, planned: number): number {
+  const ratio = planned > 0 ? ((spent - planned) / planned) * 100 : 100;
+  return Math.round(ratio);
+}
+
+function escapeHtml(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }

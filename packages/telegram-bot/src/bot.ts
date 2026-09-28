@@ -24,6 +24,7 @@ export type ChatReply = {
   chatId: number;
   text: string;
   buttons: ChatButton[][];
+  parseMode?: "HTML";
 };
 
 export type TelegramUpdate = {
@@ -302,7 +303,7 @@ export function createBot(options: {
       return reply(event.chatId, "Repeating Income cleared.", transactionMenu(saved.snapshot));
     }
     if (data === "report:month") {
-      return reply(event.chatId, monthReport(snapshot), [[button("Back", "menu:reports")]]);
+      return reply(event.chatId, monthReport(snapshot, today), [[button("Back", "menu:reports")]], "HTML");
     }
     if (data === "report:today") {
       return reply(event.chatId, todayReport(snapshot, today), [[button("Back", "menu:reports")]]);
@@ -320,7 +321,7 @@ export function createBot(options: {
       if (!past) {
         return signIn(event.chatId, options.signInUrl);
       }
-      return reply(event.chatId, monthReport(past), [[button("Back", "menu:reports")]]);
+      return reply(event.chatId, monthReport(past, today), [[button("Back", "menu:reports")]], "HTML");
     }
     return reply(event.chatId, "Ledger", mainMenu());
   }
@@ -850,8 +851,13 @@ function signIn(chatId: number, url: string): ChatReply {
   return reply(chatId, SIGN_IN_TEXT, [[{ label: "Sign in", url }]]);
 }
 
-function reply(chatId: number, text: string, buttons: ChatButton[][]): ChatReply {
-  return { chatId, text, buttons };
+function reply(
+  chatId: number,
+  text: string,
+  buttons: ChatButton[][],
+  parseMode?: "HTML",
+): ChatReply {
+  return parseMode ? { chatId, text, buttons, parseMode } : { chatId, text, buttons };
 }
 
 function button(label: string, data: string): ChatButton {

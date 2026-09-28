@@ -276,11 +276,14 @@ Deno.test("a linked chat can set and clear a repeating Income", async () => {
 Deno.test("a Month report, today, and a past Month are chat replies", async () => {
   const { app, bot } = await session();
   await addExpenseCategory(bot, "Groceries", "400");
+  await addExpenseCategory(bot, "Housing", "300");
+  await addExpenseCategory(bot, "R&D", "10");
   await addInvestmentCategory(bot, "Stocks", "100");
   const body = await ledger(app, "4242");
   await postExpense(app, body.categories[0].id, 12, "2025-06-15", "lidl");
   await postExpense(app, body.categories[0].id, 80, "2025-06-14", "old");
   await postExpense(app, body.categories[0].id, 7, "2025-05-10", "may");
+  await postExpense(app, body.categories[1].id, 370, "2025-06-15", "rent");
   const investment = body.investmentCategories[0].id;
   await app.request("/investments", {
     method: "POST",
@@ -295,11 +298,25 @@ Deno.test("a Month report, today, and a past Month are chat replies", async () =
 
   const reports = await tap(bot, 4242, await say(bot, 4242, "/menu"), "Reports");
   const month = await tap(bot, 4242, reports, "This month");
-  expect(month.text).toContain("Groceries 92 / 400");
-  expect(month.text).toContain("Stocks 40 / 100");
-  expect(month.text).toContain("Income 1000");
-  expect(month.text).toContain("Remainder 868");
-  expect(month.text).toContain("Closing");
+  expect(month.parseMode).toBe("HTML");
+  expect(month.text).toBe(
+    [
+      "📊 <b>Monthly Report</b>",
+      "🗓️ <b>Period:</b> 2025-06-01 - 2025-07-01",
+      "💸 <b>Spendings:</b> 462",
+      "🏦 <b>Monthly savings:</b> 538",
+      "📅 <b>Daily savings:</b> 33.63",
+      "📈 <b>Investments:</b> 40",
+      "",
+      "🧾 <b>Categories (actual/planned)</b>",
+      "• Groceries: 92/400",
+      "• 🔴 Housing: 370/300 (23% overspent)",
+      "• R&amp;D: 0/10",
+      "",
+      "📈 <b>Investments (actual/target)</b>",
+      "• Stocks: 40/100",
+    ].join("\n"),
+  );
   expect(webUrls(month)).toEqual([]);
 
   const today = await tap(bot, 4242, await tap(bot, 4242, await say(bot, 4242, "/menu"), "Reports"), "Today");
@@ -312,8 +329,23 @@ Deno.test("a Month report, today, and a past Month are chat replies", async () =
   const past = await tap(bot, 4242, await tap(bot, 4242, await say(bot, 4242, "/menu"), "Reports"), "Past months");
   expect(labels(past)).toContain("May 2025");
   const may = await tap(bot, 4242, past, "May 2025");
-  expect(may.text).toContain("May 2025");
-  expect(may.text).toContain("Groceries 7 / 400");
+  expect(may.parseMode).toBe("HTML");
+  expect(may.text).toBe(
+    [
+      "📊 <b>Monthly Report — May 2025</b>",
+      "🗓️ <b>Period:</b> 2025-05-01 - 2025-06-01",
+      "💸 <b>Spendings:</b> 7",
+      "📈 <b>Investments:</b> 0",
+      "",
+      "🧾 <b>Categories (actual/planned)</b>",
+      "• Groceries: 7/400",
+      "• Housing: 0/300",
+      "• R&amp;D: 0/10",
+      "",
+      "📈 <b>Investments (actual/target)</b>",
+      "• Stocks: 0/100",
+    ].join("\n"),
+  );
   expect(may.text).not.toContain("lidl");
 });
 
@@ -398,12 +430,14 @@ Deno.test("a disabled Feature is absent from the chat", async () => {
     await tap(bot, 4242, await say(bot, 4242, "/menu"), "Reports"),
     "This month",
   );
+  expect(report.parseMode).toBe("HTML");
   expect(report.text).not.toContain("Investments");
   expect(report.text).not.toContain("Income");
+  expect(report.text).not.toContain("savings");
   expect(report.text).not.toContain("Closing");
-  expect(report.text).toContain("Remainder");
-  expect(report.text).toContain("Groceries 0");
-  expect(report.text).not.toContain(" / ");
+  expect(report.text).toContain("• Groceries: 0");
+  expect(report.text).not.toContain("actual/planned");
+  expect(report.text).not.toContain("Groceries: 0/");
 });
 
 type LedgerBody = {

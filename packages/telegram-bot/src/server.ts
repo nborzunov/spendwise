@@ -36,6 +36,7 @@ async function sendMessage(botToken: string, message: ChatReply): Promise<void> 
   await telegram(botToken, "sendMessage", {
     chat_id: message.chatId,
     text: message.text,
+    parse_mode: message.parseMode,
     reply_markup: message.buttons.length ? { inline_keyboard: message.buttons.map(toRow) } : undefined,
   });
 }
