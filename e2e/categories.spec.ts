@@ -133,7 +133,8 @@ test("archiving a Category takes it off this Month until it is restored from Set
   await expect(page.getByText("Archived")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Settings" }).click();
-  await expect(page.getByText("ARCHIVED")).toHaveCount(0);
+  await expect(page.getByText("ARCHIVED", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Gym", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Archived", exact: true }).click();
   const archived = page.getByRole("dialog");
   await expect(archived.getByText("ARCHIVED")).toBeVisible();

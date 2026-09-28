@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
 
 const BOT_TOKEN = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
@@ -9,9 +9,9 @@ test("opened from Telegram, a code links the chat and closes without the Month t
   request,
 }) => {
   const context = await browser.newContext();
+  await stubTelegramScript(context);
   const page = await context.newPage();
-  await page.addInitScript(installTelegram, signedInitData(4242));
-  await page.goto("/");
+  await openFromTelegram(page, 4242);
   await expect(page.getByText(/telegram/i)).toHaveCount(0);
   await expect(page.getByLabel("Email")).toBeVisible();
   await submitCode(page, request, "telegram-ada@example.com");
@@ -27,11 +27,11 @@ test("an existing session opened from Telegram links and closes without the Mont
   request,
 }) => {
   const context = await browser.newContext();
+  await stubTelegramScript(context);
   const page = await context.newPage();
   await signIn(page, request, "telegram-session@example.com");
   const mini = await context.newPage();
-  await mini.addInitScript(installTelegram, signedInitData(4242));
-  await mini.goto("/");
+  await openFromTelegram(mini, 4242);
   await expect.poll(() => closed(mini)).toBe(true);
   await expect(mini.getByText("THIS MONTH")).toHaveCount(0);
   await expect(mini.getByText(/telegram/i)).toHaveCount(0);
@@ -42,9 +42,9 @@ test("an existing session opened from Telegram links and closes without the Mont
 
 test("a bad code inside Telegram stays on the form and links nothing", async ({ browser, request }) => {
   const context = await browser.newContext();
+  await stubTelegramScript(context);
   const page = await context.newPage();
-  await page.addInitScript(installTelegram, signedInitData(7777));
-  await page.goto("/");
+  await openFromTelegram(page, 7777);
   await page.getByLabel("Email").fill("telegram-bad@example.com");
   await page.getByRole("button", { name: "Send code" }).click();
   await expect(page.getByRole("status")).toContainText("We sent a one-time code");
@@ -97,6 +97,17 @@ function signedInitData(userId: number): string {
   const secret = createHmac("sha256", "WebAppData").update(BOT_TOKEN).digest();
   const hash = createHmac("sha256", secret).update(dataCheck).digest("hex");
   return `auth_date=${fields.auth_date}&query_id=AAE&user=${encodeURIComponent(user)}&hash=${hash}`;
+}
+
+async function stubTelegramScript(context: BrowserContext) {
+  await context.route("https://telegram.org/js/telegram-web-app.js", (route) =>
+    route.fulfill({ status: 200, contentType: "application/javascript", body: "" }),
+  );
+}
+
+async function openFromTelegram(page: Page, userId: number) {
+  await page.addInitScript(installTelegram, signedInitData(userId));
+  await page.goto("/");
 }
 
 function installTelegram(initData: string) {
