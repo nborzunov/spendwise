@@ -69,13 +69,34 @@ export async function listOrReport(
   now: () => Date,
   signInUrl: string,
 ): Promise<ChatReply> {
-  const today = dateInTimezone(now(), user.timezone);
   if (data === "cat:list") {
-    return reply(chatId, categoryList(snapshot), [[button("Back", "menu:categories")]]);
+    return categoryListReply(chatId, snapshot);
   }
   if (data === "tx:list") {
-    return reply(chatId, transactionList(snapshot), [[button("Back", "menu:transactions")]]);
+    return transactionListReply(chatId, snapshot);
   }
+  return await reportReply(chatId, userId, data, user, snapshot, client, now, signInUrl);
+}
+
+function categoryListReply(chatId: number, snapshot: LedgerSnapshot): ChatReply {
+  return reply(chatId, categoryList(snapshot), [[button("Back", "menu:categories")]]);
+}
+
+function transactionListReply(chatId: number, snapshot: LedgerSnapshot): ChatReply {
+  return reply(chatId, transactionList(snapshot), [[button("Back", "menu:transactions")]]);
+}
+
+async function reportReply(
+  chatId: number,
+  userId: string,
+  data: string,
+  user: User,
+  snapshot: LedgerSnapshot,
+  client: LedgerClient,
+  now: () => Date,
+  signInUrl: string,
+): Promise<ChatReply> {
+  const today = dateInTimezone(now(), user.timezone);
   if (data === "report:month") {
     return reply(chatId, monthReport(snapshot, today), [[button("Back", "menu:reports")]], "HTML");
   }

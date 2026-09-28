@@ -25,7 +25,32 @@ export function createPosting(options: {
 
   async function onButton(event: ChatEvent, user: User, snapshot: LedgerSnapshot): Promise<ChatReply> {
     const data = event.data ?? "";
-    const today = dateInTimezone(now(), user.timezone);
+    if (data.startsWith("cat")) {
+      return await categoryButton(event, snapshot);
+    }
+    if (data === "tx:edit" || data.startsWith("edit") || data.startsWith("setcat:")) {
+      return await editButton(event, snapshot);
+    }
+    if (data === "tx:add:income") {
+      return beginIncome(event);
+    }
+    if (data.startsWith("tx")) {
+      return transactionButton(event, snapshot);
+    }
+    if (data.startsWith("summary:")) {
+      return await summaryButton(event, user, snapshot);
+    }
+    if (data.startsWith("typed:")) {
+      return await chooseTypedCategory(event, snapshot);
+    }
+    if (data.startsWith("income:")) {
+      return await repeatingButton(event, snapshot);
+    }
+    return reply(event.chatId, "Ledger", mainMenu());
+  }
+
+  async function categoryButton(event: ChatEvent, snapshot: LedgerSnapshot): Promise<ChatReply> {
+    const data = event.data ?? "";
     if (data === "cat:add") {
       if (!featureOn(snapshot, "investments")) {
         prompts.ask(event.chatId, { type: "category-name", kind: "expense" });
@@ -81,6 +106,11 @@ export function createPosting(options: {
         cancelOnly(),
       );
     }
+    return reply(event.chatId, "Ledger", mainMenu());
+  }
+
+  function transactionButton(event: ChatEvent, snapshot: LedgerSnapshot): ChatReply {
+    const data = event.data ?? "";
     if (data === "tx:add:expense" || data === "tx:add:investment") {
       const kind: Kind = data.endsWith("investment") ? "investment" : "expense";
       const categories = pickerCategories(snapshot, kind);
@@ -99,10 +129,16 @@ export function createPosting(options: {
       prompts.ask(event.chatId, { type: "tx-amount", kind, categoryId: categoryId ?? "" });
       return reply(event.chatId, "Amount?", cancelOnly());
     }
-    if (data === "tx:add:income") {
-      prompts.ask(event.chatId, { type: "income-amount" });
-      return reply(event.chatId, "Amount?", cancelOnly());
-    }
+    return reply(event.chatId, "Ledger", mainMenu());
+  }
+
+  function beginIncome(event: ChatEvent): ChatReply {
+    prompts.ask(event.chatId, { type: "income-amount" });
+    return reply(event.chatId, "Amount?", cancelOnly());
+  }
+
+  async function editButton(event: ChatEvent, snapshot: LedgerSnapshot): Promise<ChatReply> {
+    const data = event.data ?? "";
     if (data === "tx:edit") {
       const rows = editRows(snapshot);
       if (rows.length === 0) {
@@ -138,9 +174,34 @@ export function createPosting(options: {
       }
       return editMenu(event.chatId, saved.snapshot, kind, id ?? "");
     }
-    if (data === "summary:description" || data === "summary:date" || data === "summary:save") {
-      return await onSummaryAction(event, snapshot, data, today);
+    return reply(event.chatId, "Ledger", mainMenu());
+  }
+
+  async function summaryButton(event: ChatEvent, user: User, snapshot: LedgerSnapshot): Promise<ChatReply> {
+    const data = event.data ?? "";
+    const prompt = prompts.current(event.chatId);
+    if (prompt?.type !== "tx-summary" && prompt?.type !== "income-summary") {
+      return reply(event.chatId, "Ledger", mainMenu());
     }
+    const editing = summaryEdit(event.chatId, prompt, data);
+    if (editing) {
+      return editing;
+    }
+    prompts.clear(event.chatId);
+    if (prompt.type === "income-summary") {
+      return await saveIncome(event, snapshot, prompt, todayFor(user));
+    }
+    return await saveExpense(event, snapshot, {
+      kind: prompt.kind,
+      categoryId: prompt.categoryId,
+      amount: prompt.amount,
+      description: prompt.description,
+      date: prompt.date,
+    });
+  }
+
+  async function chooseTypedCategory(event: ChatEvent, snapshot: LedgerSnapshot): Promise<ChatReply> {
+    const data = event.data ?? "";
     if (data.startsWith("typed:")) {
       const categoryId = data.slice("typed:".length);
       const prompt = prompts.current(event.chatId);
@@ -155,6 +216,11 @@ export function createPosting(options: {
         date: prompt.date,
       });
     }
+    return reply(event.chatId, "Ledger", mainMenu());
+  }
+
+  async function repeatingButton(event: ChatEvent, snapshot: LedgerSnapshot): Promise<ChatReply> {
+    const data = event.data ?? "";
     if (data === "income:recurrent") {
       prompts.ask(event.chatId, { type: "recurrent-amount" });
       return reply(event.chatId, "Amount for the repeating Income?", cancelOnly());
@@ -169,43 +235,37 @@ export function createPosting(options: {
     return reply(event.chatId, "Ledger", mainMenu());
   }
 
-  async function onSummaryAction(
-    event: ChatEvent,
-    snapshot: LedgerSnapshot,
+  function summaryEdit(
+    chatId: number,
+    prompt: Extract<Prompt, { type: "tx-summary" | "income-summary" }>,
     data: string,
-    today: string,
-  ): Promise<ChatReply> {
-    const prompt = prompts.current(event.chatId);
-    if (prompt?.type !== "tx-summary" && prompt?.type !== "income-summary") {
-      return reply(event.chatId, "Ledger", mainMenu());
-    }
+  ): ChatReply | undefined {
     if (data === "summary:description") {
-      prompts.ask(event.chatId, { ...prompt, editing: "description" });
-      return reply(event.chatId, "Description?", cancelOnly());
+      prompts.ask(chatId, { ...prompt, editing: "description" });
+      return reply(chatId, "Description?", cancelOnly());
     }
     if (data === "summary:date") {
-      prompts.ask(event.chatId, { ...prompt, editing: "date" });
-      return reply(event.chatId, "Date?", cancelOnly());
+      prompts.ask(chatId, { ...prompt, editing: "date" });
+      return reply(chatId, "Date?", cancelOnly());
     }
-    prompts.clear(event.chatId);
-    if (prompt.type === "income-summary") {
-      const saved = await client.send(String(event.userId), "/incomes", "POST", {
-        amount: prompt.amount,
-        date: prompt.date || today,
-        description: prompt.description,
-      });
-      if (!saved.ok) {
-        return reply(event.chatId, saved.error, transactionMenu(snapshot));
-      }
-      return reply(event.chatId, "Saved.", transactionMenu(saved.snapshot));
-    }
-    return await saveExpense(event, snapshot, {
-      kind: prompt.kind,
-      categoryId: prompt.categoryId,
+    return undefined;
+  }
+
+  async function saveIncome(
+    event: ChatEvent,
+    snapshot: LedgerSnapshot,
+    prompt: Extract<Prompt, { type: "income-summary" }>,
+    today: string,
+  ): Promise<ChatReply> {
+    const saved = await client.send(String(event.userId), "/incomes", "POST", {
       amount: prompt.amount,
+      date: prompt.date || today,
       description: prompt.description,
-      date: prompt.date,
     });
+    if (!saved.ok) {
+      return reply(event.chatId, saved.error, transactionMenu(snapshot));
+    }
+    return reply(event.chatId, "Saved.", transactionMenu(saved.snapshot));
   }
 
   async function onPrompt(
@@ -215,7 +275,41 @@ export function createPosting(options: {
     prompt: Prompt,
   ): Promise<ChatReply> {
     const text = event.text ?? "";
-    const today = dateInTimezone(now(), user.timezone);
+    if (
+      prompt.type === "category-name" ||
+      prompt.type === "category-amount" ||
+      prompt.type === "category-rename" ||
+      prompt.type === "category-default" ||
+      prompt.type === "category-month"
+    ) {
+      return await categoryAnswer(event, snapshot, prompt, text);
+    }
+    if (prompt.type === "tx-amount" || prompt.type === "tx-summary") {
+      return transactionAnswer(event, snapshot, prompt, text, todayFor(user));
+    }
+    if (prompt.type === "income-amount" || prompt.type === "income-summary") {
+      return incomeAnswer(event, prompt, text, todayFor(user));
+    }
+    if (prompt.type === "edit-amount" || prompt.type === "edit-description" || prompt.type === "edit-date") {
+      return await onEditText(event, snapshot, prompt, text);
+    }
+    if (prompt.type === "recurrent-amount" || prompt.type === "recurrent-description") {
+      return await repeatingAnswer(event, snapshot, prompt, text);
+    }
+    return reply(event.chatId, "Ledger", mainMenu());
+  }
+
+  async function categoryAnswer(
+    event: ChatEvent,
+    snapshot: LedgerSnapshot,
+    prompt: Extract<
+      Prompt,
+      {
+        type: "category-name" | "category-amount" | "category-rename" | "category-default" | "category-month";
+      }
+    >,
+    text: string,
+  ): Promise<ChatReply> {
     if (prompt.type === "category-name") {
       if (!text.trim()) {
         return reply(event.chatId, "A name is required.", cancelOnly());
@@ -288,6 +382,16 @@ export function createPosting(options: {
       const label = prompt.kind === "expense" ? "Limit" : "Target";
       return reply(event.chatId, `Default ${label} is ${formatAmount(amount)}.`, categoryMenu());
     }
+    return reply(event.chatId, "Ledger", mainMenu());
+  }
+
+  function transactionAnswer(
+    event: ChatEvent,
+    snapshot: LedgerSnapshot,
+    prompt: Extract<Prompt, { type: "tx-amount" | "tx-summary" }>,
+    text: string,
+    today: string,
+  ): ChatReply {
     if (prompt.type === "tx-amount") {
       const amount = parseAmount(text, false);
       if (amount === undefined) {
@@ -319,6 +423,15 @@ export function createPosting(options: {
       prompts.ask(event.chatId, next);
       return summaryReply(event.chatId, snapshot, next);
     }
+    return reply(event.chatId, "Ledger", mainMenu());
+  }
+
+  function incomeAnswer(
+    event: ChatEvent,
+    prompt: Extract<Prompt, { type: "income-amount" | "income-summary" }>,
+    text: string,
+    today: string,
+  ): ChatReply {
     if (prompt.type === "income-summary") {
       if (prompt.editing === "date") {
         const date = parseDate(text);
@@ -348,9 +461,15 @@ export function createPosting(options: {
       prompts.ask(event.chatId, next);
       return incomeSummary(event.chatId, next);
     }
-    if (prompt.type === "edit-amount" || prompt.type === "edit-description" || prompt.type === "edit-date") {
-      return await onEditText(event, snapshot, prompt, text);
-    }
+    return reply(event.chatId, "Ledger", mainMenu());
+  }
+
+  async function repeatingAnswer(
+    event: ChatEvent,
+    snapshot: LedgerSnapshot,
+    prompt: Extract<Prompt, { type: "recurrent-amount" | "recurrent-description" }>,
+    text: string,
+  ): Promise<ChatReply> {
     if (prompt.type === "recurrent-amount") {
       const amount = parseAmount(text, false);
       if (amount === undefined) {
@@ -406,7 +525,7 @@ export function createPosting(options: {
     }
     const note =
       prompt.kind === "expense" && patch.amount !== undefined
-        ? overspendNote(snapshot, saved.snapshot, entryCategoryId(snapshot, prompt.kind, prompt.id))
+        ? newlyOverLimitNote(snapshot, saved.snapshot, entryCategoryId(snapshot, prompt.kind, prompt.id))
         : "";
     const menu = editMenu(event.chatId, saved.snapshot, prompt.kind, prompt.id);
     return reply(event.chatId, `${menu.text}${note}`, menu.buttons);
@@ -418,21 +537,39 @@ export function createPosting(options: {
     snapshot: LedgerSnapshot,
     typed: { amount: number; description: string },
   ): Promise<ChatReply> {
-    const today = dateInTimezone(now(), user.timezone);
+    const today = todayFor(user);
     const live = pickerCategories(snapshot, "expense");
     if (live.length === 0) {
       return reply(event.chatId, "Add an Expense Category first.", mainMenu());
     }
-    const matches = live.filter((category) => nameMatches(category.name, typed.description));
-    const match = matches.length === 1 ? matches[0] : undefined;
+    const match = soleCategoryMatch(live, typed.description);
     if (match) {
-      return await saveExpense(event, snapshot, {
-        categoryId: match.id,
-        amount: typed.amount,
-        description: typed.description || match.name,
-        date: today,
-      });
+      return await postMatchedExpense(event, snapshot, match, typed, today);
     }
+    return askWhichCategory(event, live, typed, today);
+  }
+
+  function postMatchedExpense(
+    event: ChatEvent,
+    snapshot: LedgerSnapshot,
+    match: { id: string; name: string },
+    typed: { amount: number; description: string },
+    today: string,
+  ): Promise<ChatReply> {
+    return saveExpense(event, snapshot, {
+      categoryId: match.id,
+      amount: typed.amount,
+      description: typed.description || match.name,
+      date: today,
+    });
+  }
+
+  function askWhichCategory(
+    event: ChatEvent,
+    live: { id: string; name: string }[],
+    typed: { amount: number; description: string },
+    today: string,
+  ): ChatReply {
     prompts.ask(event.chatId, {
       type: "typed-category",
       amount: typed.amount,
@@ -443,6 +580,10 @@ export function createPosting(options: {
       ...live.map((category) => [button(category.name, `typed:${category.id}`)]),
       [button("Cancel", "cancel")],
     ]);
+  }
+
+  function todayFor(user: User): string {
+    return dateInTimezone(now(), user.timezone);
   }
 
   async function createCategory(
@@ -479,7 +620,7 @@ export function createPosting(options: {
     if (!saved.ok) {
       return reply(event.chatId, saved.error, transactionMenu(before));
     }
-    const note = kind === "expense" ? overspendNote(before, saved.snapshot, input.categoryId) : "";
+    const note = kind === "expense" ? newlyOverLimitNote(before, saved.snapshot, input.categoryId) : "";
     return reply(event.chatId, `Saved.${note}`, transactionMenu(saved.snapshot));
   }
 
@@ -631,7 +772,7 @@ function entryCategoryId(snapshot: LedgerSnapshot, kind: EntryKind, id: string):
   return entry && "categoryId" in entry ? entry.categoryId : "";
 }
 
-function overspendNote(before: LedgerSnapshot, after: LedgerSnapshot, categoryId: string): string {
+function newlyOverLimitNote(before: LedgerSnapshot, after: LedgerSnapshot, categoryId: string): string {
   const was = before.limits.find((entry) => entry.categoryId === categoryId)?.overspend === true;
   const nowOver = after.limits.find((entry) => entry.categoryId === categoryId)?.overspend === true;
   if (!nowOver || was) {
@@ -678,6 +819,14 @@ function parseDate(text: string): string | undefined {
     return undefined;
   }
   return `${match[1]}-${match[2]}-${match[3]}`;
+}
+
+function soleCategoryMatch(
+  categories: { id: string; name: string }[],
+  description: string,
+): { id: string; name: string } | undefined {
+  const matches = categories.filter((category) => nameMatches(category.name, description));
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 function nameMatches(categoryNameText: string, description: string): boolean {

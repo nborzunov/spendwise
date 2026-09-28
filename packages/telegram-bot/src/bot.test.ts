@@ -20,6 +20,10 @@ Deno.test("an unlinked chat is sent to sign-in and nowhere else", async () => {
   expect(webUrls(typed)).toEqual([SIGN_IN_URL]);
   const photo = await bot.handle(message(4242, { photo: [{}] }));
   expect(webUrls(photo[0])).toEqual([SIGN_IN_URL]);
+});
+
+Deno.test("a group chat gets no reply", async () => {
+  const { bot } = await session({ link: false });
   const group = await bot.handle({
     update_id: 1,
     message: { chat: { id: -5, type: "group" }, from: { id: 4242 }, text: "/start" },
@@ -27,7 +31,7 @@ Deno.test("an unlinked chat is sent to sign-in and nowhere else", async () => {
   expect(group).toEqual([]);
 });
 
-Deno.test("a linked chat menu offers categories, transactions, reports, and help", async () => {
+Deno.test("a linked chat offers Categories, Transactions, reports, and help", async () => {
   const { bot } = await session();
   const menu = await say(bot, 4242, "/start");
   expect(labels(menu)).toEqual(["Categories", "Transactions", "Reports", "Help"]);
@@ -49,7 +53,7 @@ Deno.test("a linked chat menu offers categories, transactions, reports, and help
   expect(webUrls(help)).toEqual([]);
 });
 
-Deno.test("a linked chat can add, list, and change categories", async () => {
+Deno.test("a linked chat can add, list, and change Categories", async () => {
   const { app, bot } = await session();
   let menu = await say(bot, 4242, "/start");
   let reply = await tap(bot, 4242, menu, "Categories");
@@ -119,9 +123,9 @@ Deno.test("a linked chat can add, list, and change categories", async () => {
   menu = reply;
 });
 
-Deno.test("a linked chat adds an Expense from buttons, then amount, description, and date", async () => {
+Deno.test("an Expense is added by choosing a Category, then the amount, description, and date", async () => {
   const { app, bot, cookie } = await session();
-  await addExpenseCategory(bot, "Groceries", "10");
+  await addExpenseCategory(bot, "Groceries", "400");
   let reply = await tap(bot, 4242, await say(bot, 4242, "/menu"), "Transactions");
   reply = await tap(bot, 4242, reply, "Add expense");
   reply = await tap(bot, 4242, reply, "Groceries");
@@ -138,8 +142,7 @@ Deno.test("a linked chat adds an Expense from buttons, then amount, description,
   reply = await say(bot, 4242, "2025-06-10");
   expect(reply.text).toContain("2025-06-10");
   reply = await tap(bot, 4242, reply, "Save");
-  expect(reply.text).toContain("Saved.");
-  expect(reply.text).toContain("Groceries is over the Limit.");
+  expect(reply.text).toBe("Saved.");
   expect(webUrls(reply)).toEqual([]);
 
   const fromChat = await ledger(app, "4242");
@@ -152,30 +155,54 @@ Deno.test("a linked chat adds an Expense from buttons, then amount, description,
   });
 });
 
-Deno.test("a typed Expense posts when the Category matches, and asks when it does not", async () => {
+Deno.test("a typed Expense posts when the Category name matches", async () => {
   const { app, bot } = await session();
   await addExpenseCategory(bot, "Groceries", "400");
   const posted = await say(bot, 4242, "12 Groceries");
   expect(posted.text).toContain("Saved.");
   expect(labels(posted)).not.toContain("Groceries");
+  expect((await ledger(app, "4242")).expenses).toEqual([
+    expect.objectContaining({ amount: 12, description: "Groceries" }),
+  ]);
+});
+
+Deno.test("a typed Expense asks which Category when the name does not match", async () => {
+  const { app, bot } = await session();
+  await addExpenseCategory(bot, "Groceries", "400");
   const asked = await say(bot, 4242, "9 coffee");
   expect(asked.text).toBe("Which Category?");
   expect(labels(asked)).toContain("Groceries");
   const chosen = await tap(bot, 4242, asked, "Groceries");
   expect(chosen.text).toContain("Saved.");
-  const body = await ledger(app, "4242");
-  expect(body.expenses).toEqual([
-    expect.objectContaining({ amount: 12, description: "Groceries" }),
+  expect((await ledger(app, "4242")).expenses).toEqual([
     expect.objectContaining({ amount: 9, description: "coffee" }),
   ]);
 });
 
-Deno.test("an empty Month says nothing is recorded yet, and a filled Month lists every kind", async () => {
-  const { app, bot, cookie } = await session();
+Deno.test("the first Expense that puts a Category over its Limit says so", async () => {
+  const { bot } = await session();
+  await addExpenseCategory(bot, "Groceries", "10");
+  const saved = await say(bot, 4242, "12 Groceries");
+  expect(saved.text).toBe("Saved.\nGroceries is over the Limit.");
+});
+
+Deno.test("a later Expense on a Category already over its Limit stays quiet", async () => {
+  const { bot } = await session();
+  await addExpenseCategory(bot, "Groceries", "10");
+  await say(bot, 4242, "12 Groceries");
+  const again = await say(bot, 4242, "1 Groceries");
+  expect(again.text).toBe("Saved.");
+});
+
+Deno.test("an empty Month says that nothing is recorded yet", async () => {
+  const { bot } = await session();
   const empty = await tap(bot, 4242, await say(bot, 4242, "/menu"), "Transactions");
   const listed = await tap(bot, 4242, empty, "List this month");
   expect(listed.text).toBe("Nothing is recorded yet.");
+});
 
+Deno.test("a filled Month lists Expenses, Investments, and Income", async () => {
+  const { app, bot, cookie } = await session();
   await addExpenseCategory(bot, "Groceries", "400");
   await addInvestmentCategory(bot, "Stocks", "100");
   let reply = await tap(bot, 4242, await say(bot, 4242, "/menu"), "Transactions");
@@ -209,7 +236,7 @@ Deno.test("an empty Month says nothing is recorded yet, and a filled Month lists
   expect(month.text).toContain("Income 1000 salary");
 });
 
-Deno.test("a linked chat can edit an Expense, an Investment, and an Income", async () => {
+Deno.test("an Expense, an Investment, and an Income can be edited from the chat", async () => {
   const { app, bot } = await session();
   await addExpenseCategory(bot, "Groceries", "400");
   await addExpenseCategory(bot, "Transport", "100");
@@ -260,7 +287,7 @@ Deno.test("a linked chat can edit an Expense, an Investment, and an Income", asy
   ]);
 });
 
-Deno.test("a linked chat can set and clear a repeating Income", async () => {
+Deno.test("a repeating Income can be set and cleared from the chat", async () => {
   const { app, bot } = await session();
   let reply = await tap(bot, 4242, await say(bot, 4242, "/menu"), "Transactions");
   reply = await tap(bot, 4242, reply, "Repeating income");
@@ -349,7 +376,7 @@ Deno.test("a Month report, today, and a past Month are chat replies", async () =
   expect(may.text).not.toContain("lidl");
 });
 
-Deno.test("cancel drops a half-entered Expense, and a file is refused", async () => {
+Deno.test("cancel drops a half-entered Expense", async () => {
   const { app, bot } = await session();
   await addExpenseCategory(bot, "Groceries", "400");
   let reply = await tap(bot, 4242, await say(bot, 4242, "/menu"), "Transactions");
@@ -359,13 +386,16 @@ Deno.test("cancel drops a half-entered Expense, and a file is refused", async ()
   expect(reply.text).toBe("Cancelled.");
   await say(bot, 4242, "12");
   expect((await ledger(app, "4242")).expenses).toEqual([]);
+});
 
+Deno.test("a file is refused", async () => {
+  const { bot } = await session();
   const file = (await bot.handle(message(4242, { document: { file_id: "stmt" } })))[0];
   expect(file.text).toBe("Files are not accepted.");
   expect(webUrls(file)).toEqual([]);
 });
 
-Deno.test("the Expense date defaults to today in the User timezone", async () => {
+Deno.test("the Expense date defaults to today in the User's timezone", async () => {
   const { app, bot } = await session({ now: () => new Date("2025-06-15T22:30:00Z") });
   await addExpenseCategory(bot, "Groceries", "400");
   let reply = await tap(bot, 4242, await say(bot, 4242, "/menu"), "Transactions");
