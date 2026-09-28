@@ -57,10 +57,12 @@
     {/each}
   {/if}
   <Dash />
-  <Cmd
-    label="Add"
-    onclick={() => store.openAdd(categoryPick(store.categoryId, store.categoryKind))}
-  />
+  {#if !category.archived}
+    <Cmd
+      label="Add"
+      onclick={() => store.openAdd(categoryPick(store.categoryId, store.categoryKind))}
+    />
+  {/if}
 
   {#if store.status}
     <p class="notice" role="status">{store.status}</p>

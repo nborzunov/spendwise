@@ -259,6 +259,22 @@ describe("refresh on the Category page", () => {
   });
 });
 
+describe("openAdd", () => {
+  it("does not select an archived Category", () => {
+    const store = createTicketStore(
+      user,
+      makeSnapshot({
+        categories: [{ id: "c2", name: "groceries", defaultLimit: 400, archived: false }],
+        archivedCategories: [{ id: "c1", name: "food", defaultLimit: 300, archived: true }],
+      }),
+    );
+    store.openCategory("c1", "expense");
+    store.openAdd({ kind: "expense", id: "c1" });
+
+    expect(store.pick).not.toEqual({ kind: "expense", id: "c1" });
+  });
+});
+
 describe("setCategoryArchived", () => {
   it("patches archived on the open Category", async () => {
     const store = createTicketStore(user, makeSnapshot());

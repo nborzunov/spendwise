@@ -69,4 +69,14 @@ describe("CategoryPage", () => {
     screen.getByRole("button", { name: "Edit Category" }).click();
     expect(store.overlay).toBe("edit-category");
   });
+
+  it("does not offer Add on an archived Category", () => {
+    renderCategory(
+      makeSnapshot({
+        categories: [],
+        archivedCategories: [{ id: "c1", name: "food", defaultLimit: 300, archived: true }],
+      }),
+    );
+    expect(screen.getAllByRole("button", { name: "Add" })).toHaveLength(1);
+  });
 });

@@ -148,13 +148,16 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
     openAdd(nextPick?: Pick): void {
       overlay = "add";
       status = "";
-      if (nextPick) {
-        pick = nextPick;
-      } else if (page === "category") {
-        pick =
-          categoryKind === "investment"
-            ? { kind: "investment", id: categoryId }
-            : { kind: "expense", id: categoryId };
+      const chosen =
+        nextPick ??
+        (page === "category"
+          ? categoryKind === "investment"
+            ? { kind: "investment" as const, id: categoryId }
+            : { kind: "expense" as const, id: categoryId }
+          : undefined);
+      // Archived Categories are not offered when adding, so do not preselect one.
+      if (chosen && pickStillValid(chosen)) {
+        pick = chosen;
       }
     },
     openEdit(target: EditTarget): void {
