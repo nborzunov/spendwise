@@ -104,29 +104,9 @@ describe("EditCategoryOverlay", () => {
     expect(screen.queryByRole("button", { name: "Investment" })).toBeNull();
   });
 
-  it("offers Archive on a live Category", () => {
+  it("does not offer Archive or Restore", () => {
     renderOverlay(makeSnapshot());
-    expect(screen.getByRole("button", { name: "Archive" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
-  });
-
-  it("offers Restore on an archived Category", () => {
-    renderOverlay(
-      makeSnapshot({
-        categories: [{ id: "c1", name: "food", defaultLimit: 300, archived: true }],
-      }),
-    );
-    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
-  });
-
-  it("archives from the overlay", async () => {
-    renderOverlay(makeSnapshot());
-    screen.getByRole("button", { name: "Archive" }).click();
-    await vi.waitFor(() => expect(sendMutation).toHaveBeenCalled());
-    expect(sendMutation).toHaveBeenCalledWith("/categories/c1/archived", {
-      method: "PATCH",
-      body: { archived: true },
-    });
+    expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
   });
 });

@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { render, screen } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Feature, LedgerSnapshot, User } from "@finance-tracker/domain";
 import { createTicketStore } from "../lib/store.svelte";
 import CategoryPage from "./CategoryPage.svelte";
+
+const { loadLedger, sendMutation } = vi.hoisted(() => ({
+  loadLedger: vi.fn(),
+  sendMutation: vi.fn(),
+}));
+vi.mock("../lib/api", () => ({ loadLedger, sendMutation }));
 
 const user: User = { id: "u1", email: "ada@example.com", timezone: "UTC" };
 
@@ -44,6 +50,13 @@ function renderCategory(snapshot: LedgerSnapshot) {
   return { store, ...render(CategoryPage, { props: { store } }) };
 }
 
+beforeEach(() => {
+  loadLedger.mockReset();
+  sendMutation.mockReset();
+  loadLedger.mockResolvedValue(makeSnapshot());
+  sendMutation.mockResolvedValue({ ok: true });
+});
+
 describe("CategoryPage", () => {
   it("lists this Month's Transactions for the Category", () => {
     renderCategory(
@@ -78,5 +91,32 @@ describe("CategoryPage", () => {
       }),
     );
     expect(screen.getAllByRole("button", { name: "Add" })).toHaveLength(1);
+  });
+
+  it("offers Archive on a live Category", () => {
+    renderCategory(makeSnapshot());
+    expect(screen.getByRole("button", { name: "Archive" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
+  });
+
+  it("offers Restore on an archived Category", () => {
+    renderCategory(
+      makeSnapshot({
+        categories: [],
+        archivedCategories: [{ id: "c1", name: "food", defaultLimit: 300, archived: true }],
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
+  });
+
+  it("archives from the page", async () => {
+    renderCategory(makeSnapshot());
+    screen.getByRole("button", { name: "Archive" }).click();
+    await vi.waitFor(() => expect(sendMutation).toHaveBeenCalled());
+    expect(sendMutation).toHaveBeenCalledWith("/categories/c1/archived", {
+      method: "PATCH",
+      body: { archived: true },
+    });
   });
 });
