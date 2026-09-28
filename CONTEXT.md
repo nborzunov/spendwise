@@ -17,7 +17,7 @@ A named grouping of either Expenses or Investments. An Expense Category has a de
 _Avoid_: envelope, budget, assigned money, income category
 
 **Archived Category**:
-A Category the User has put aside. It leaves Months it has no Transactions in, and it is not offered when adding a Transaction. Its name stays reserved. It can be brought back.
+A Category the User has put aside. It leaves Months it has no Transactions in, and it is not offered when adding a Transaction. Its name stays reserved. It can be brought back from Settings, or from a Month that still holds its Transactions, where the name is struck through.
 _Avoid_: delete, hide, disable
 
 **Limit**:

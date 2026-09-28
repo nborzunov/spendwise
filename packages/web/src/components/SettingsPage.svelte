@@ -9,6 +9,9 @@
   let { store }: { store: TicketStore } = $props();
 
   let s = $derived(store.snapshot);
+  let archived = $derived(
+    s.archivedCategories.length > 0 || s.archivedInvestmentCategories.length > 0,
+  );
 
   function toggle(id: string, enabled: boolean): void {
     void store.mutate(`/features/${id}`, { method: "PATCH", body: { enabled: !enabled } });
@@ -57,6 +60,32 @@
     </div>
   {/if}
 {/each}
+
+{#if archived}
+  <Dash />
+  <p class="brand">ARCHIVED</p>
+  <Dash />
+  {#each s.archivedCategories as category (category.id)}
+    <button
+      type="button"
+      class="line row"
+      aria-label={category.name}
+      onclick={() => store.openCategory(category.id, "expense")}
+    >
+      <span>{category.name}</span><span></span>
+    </button>
+  {/each}
+  {#each s.archivedInvestmentCategories as category (category.id)}
+    <button
+      type="button"
+      class="line row"
+      aria-label={category.name}
+      onclick={() => store.openCategory(category.id, "investment")}
+    >
+      <span>{category.name}</span><span></span>
+    </button>
+  {/each}
+{/if}
 
 <Dash />
 <button

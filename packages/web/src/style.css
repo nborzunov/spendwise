@@ -352,6 +352,10 @@ body.ticket main {
   opacity: 0.45;
 }
 
+.thermal .struck {
+  text-decoration: line-through;
+}
+
 .moves {
   display: flex;
   gap: 0.85rem;

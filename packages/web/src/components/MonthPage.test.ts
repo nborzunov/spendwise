@@ -224,18 +224,18 @@ describe("MonthPage Category reordering", () => {
 });
 
 describe("MonthPage archived Categories", () => {
-  it("lists an archived Category with no spending under Archived", () => {
+  it("does not list an archived Category that has no spending this Month", () => {
     renderMonth(
       makeSnapshot({
         categories: [threeCategories[0]],
         archivedCategories: [{ id: "c2", name: "rent", defaultLimit: 900, archived: true }],
       }),
     );
-    expect(screen.getByText("Archived")).toBeInTheDocument();
-    expect(categoryRow("rent")).toHaveClass("idle");
+    expect(screen.queryByText("Archived")).toBeNull();
+    expect(screen.queryByText("rent")).toBeNull();
   });
 
-  it("keeps an archived Category with spending on the Month list", () => {
+  it("keeps an archived Category with spending on the Month list, with its name struck", () => {
     renderMonth(
       makeSnapshot({
         categories: [{ id: "c2", name: "rent", defaultLimit: 900, archived: true }],
@@ -246,5 +246,6 @@ describe("MonthPage archived Categories", () => {
     );
     expect(screen.queryByText("Archived")).toBeNull();
     expect(categoryRow("rent")).toBeInTheDocument();
+    expect(screen.getByText("rent")).toHaveClass("struck");
   });
 });
