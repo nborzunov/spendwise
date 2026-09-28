@@ -1,0 +1,117 @@
+import { expect, test, type Page } from "@playwright/test";
+import {
+  addExpenseCategory,
+  addInvestmentCategory,
+  addTransaction,
+  categoryButton,
+  monthCommand,
+  openCategoryEdit,
+  signIn,
+} from "./helpers";
+
+async function categoryOrder(page: Page): Promise<string[]> {
+  return page.locator("button.line.row > span:first-child").allTextContents();
+}
+
+test("a Category opens its own Transactions, and Edit renames it", async ({ page, request }) => {
+  await signIn(page, request, "category-page@example.com");
+  await addExpenseCategory(page, "Groceries", "400");
+  await addExpenseCategory(page, "Transit", "100");
+  await addTransaction(page, { amount: "12.5", description: "market", pick: "Groceries", submit: "Add Expense" });
+  await addTransaction(page, { amount: "3", description: "tram", pick: "Transit", submit: "Add Expense" });
+
+  await categoryButton(page, "Groceries").click();
+  await expect(page.getByRole("heading", { name: "Groceries" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /market/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /tram/ })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Edit Category" }).click();
+  const edit = page.getByRole("form", { name: "Edit Category" });
+  await edit.getByLabel("Name").fill("Food");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Food" })).toBeVisible();
+
+  await monthCommand(page).click();
+  await expect(categoryButton(page, "Food")).toContainText("12.5 / 400");
+});
+
+test("an overspent Category is bold and an untouched one is dimmed", async ({ page, request }) => {
+  await signIn(page, request, "category-tone@example.com");
+  await addExpenseCategory(page, "Groceries", "400");
+  await addExpenseCategory(page, "Transit", "100");
+  await addTransaction(page, { amount: "450", description: "market", pick: "Groceries", submit: "Add Expense" });
+
+  await expect(categoryButton(page, "Groceries")).toHaveClass(/over/);
+  await expect(categoryButton(page, "Groceries")).not.toHaveClass(/idle/);
+  await expect(categoryButton(page, "Transit")).toHaveClass(/idle/);
+  await expect(page.getByText("overspend")).toHaveCount(0);
+});
+
+test("a chosen Category order sticks across a reload", async ({ page, request }) => {
+  await signIn(page, request, "category-order@example.com");
+  await addExpenseCategory(page, "Groceries", "400");
+  await addExpenseCategory(page, "Rent", "900");
+  await addExpenseCategory(page, "Travel", "100");
+  expect(await categoryOrder(page)).toEqual(["Groceries", "Rent", "Travel"]);
+
+  await page.getByRole("button", { name: "Reorder Expense Categories" }).click();
+  await expect(categoryButton(page, "Groceries")).toHaveCount(0);
+  await page.getByRole("button", { name: "Move Travel up" }).click();
+  await expect(page.getByRole("button", { name: "Move Rent up" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  expect(await categoryOrder(page)).toEqual(["Groceries", "Travel", "Rent"]);
+
+  await page.reload();
+  await expect(categoryButton(page, "Groceries")).toBeVisible();
+  expect(await categoryOrder(page)).toEqual(["Groceries", "Travel", "Rent"]);
+});
+
+test("a single Category has nothing to reorder", async ({ page, request }) => {
+  await signIn(page, request, "category-lone@example.com");
+  await addExpenseCategory(page, "Groceries", "400");
+  await expect(page.getByRole("button", { name: "Reorder Expense Categories" })).toHaveCount(0);
+});
+
+test("turning an Expense Category into an Investment takes its Transactions along", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request, "category-kind@example.com");
+  await addExpenseCategory(page, "Crypto", "400");
+  await addTransaction(page, { amount: "250", description: "btc", submit: "Add Expense" });
+  await expect(categoryButton(page, "Crypto")).toContainText("250 / 400");
+
+  const edit = await openCategoryEdit(page, "Crypto");
+  await edit.getByRole("button", { name: "Investment" }).click();
+  await expect(edit.getByLabel("Default Target")).toHaveValue("400");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await expect(page.getByText("INVESTMENT")).toBeVisible();
+  await expect(page.getByRole("button", { name: /btc/ })).toBeVisible();
+
+  await monthCommand(page).click();
+  await expect(page.getByText("No Expense Categories yet.")).toBeVisible();
+  await expect(categoryButton(page, "Crypto")).toContainText("250 / 400");
+});
+
+test("a kind change that would collide with an existing name is refused", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request, "category-kind-clash@example.com");
+  await addExpenseCategory(page, "Travel", "400");
+  await addInvestmentCategory(page, "travel", "200");
+
+  const edit = await openCategoryEdit(page, "Travel");
+  await edit.getByRole("button", { name: "Investment" }).click();
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("status")).toContainText("already exists");
+
+  await page.getByRole("button", { name: "Close" }).click();
+  await monthCommand(page).click();
+  await expect(categoryButton(page, "Travel")).toContainText("0 / 400");
+  await expect(categoryButton(page, "travel")).toContainText("0 / 200");
+});

@@ -72,6 +72,12 @@ export function categoryButton(page: Page, name: string) {
   return page.getByRole("button", { name: new RegExp(`^${name} `) });
 }
 
+export async function openCategoryEdit(page: Page, name: string) {
+  await categoryButton(page, name).click();
+  await page.getByRole("button", { name: "Edit Category" }).click();
+  return page.getByRole("form", { name: "Edit Category" });
+}
+
 export function expectStatus(page: Page) {
   return page.getByRole("dialog").getByRole("status");
 }

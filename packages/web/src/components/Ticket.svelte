@@ -10,6 +10,7 @@
   import OpeningOverlay from "./overlays/OpeningOverlay.svelte";
   import RecurrentOverlay from "./overlays/RecurrentOverlay.svelte";
   import NewCategoryOverlay from "./overlays/NewCategoryOverlay.svelte";
+  import EditCategoryOverlay from "./overlays/EditCategoryOverlay.svelte";
   import type { TicketStore } from "../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
@@ -45,6 +46,8 @@
       <AddOverlay {store} />
     {:else if store.overlay === "edit"}
       <EditOverlay {store} />
+    {:else if store.overlay === "edit-category"}
+      <EditCategoryOverlay {store} />
     {:else if store.overlay === "opening"}
       <OpeningOverlay {store} />
     {:else if store.overlay === "recurrent"}

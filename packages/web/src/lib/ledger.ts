@@ -12,6 +12,7 @@ export type Page = "month" | "transactions" | "settings" | "category" | "version
 export type Overlay =
   | "add"
   | "edit"
+  | "edit-category"
   | "opening"
   | "new-expense-cat"
   | "new-investment-cat"

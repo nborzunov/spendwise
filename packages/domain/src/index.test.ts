@@ -1134,6 +1134,196 @@ Deno.test("imported books keep prior Months in Opening", () => {
   ]);
 });
 
+Deno.test("the User can put their Expense Categories in their own order", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+  const rent = ledger.createExpenseCategory(ada, { name: "Rent" });
+  const travel = ledger.createExpenseCategory(ada, { name: "Travel" });
+
+  ledger.reorderCategories(ada, "expense", [rent.id, travel.id, groceries.id]);
+
+  expect(ledger.snapshot(ada).categories.map((category) => category.name)).toEqual([
+    "Rent",
+    "Travel",
+    "Groceries",
+  ]);
+});
+
+Deno.test("reordering leaves unlisted Categories after the ones the User named", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+  const rent = ledger.createExpenseCategory(ada, { name: "Rent" });
+  ledger.createExpenseCategory(ada, { name: "Travel" });
+
+  ledger.reorderCategories(ada, "expense", [rent.id, groceries.id]);
+
+  expect(ledger.snapshot(ada).categories.map((category) => category.name)).toEqual([
+    "Rent",
+    "Groceries",
+    "Travel",
+  ]);
+});
+
+Deno.test("reordering an unknown Category is refused and leaves the order alone", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+  const rent = ledger.createExpenseCategory(ada, { name: "Rent" });
+
+  expect(() => ledger.reorderCategories(ada, "expense", [rent.id, "nope"])).toThrow(
+    UnknownCategoryError,
+  );
+  expect(() => ledger.reorderCategories(ada, "investment", [rent.id])).toThrow(
+    UnknownInvestmentCategoryError,
+  );
+  expect(ledger.snapshot(ada).categories.map((category) => category.id)).toEqual([
+    groceries.id,
+    rent.id,
+  ]);
+});
+
+Deno.test("the User can put their Investment Categories in their own order", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
+  const crypto = ledger.createInvestmentCategory(ada, { name: "Crypto" });
+
+  ledger.reorderCategories(ada, "investment", [crypto.id, etfs.id]);
+
+  expect(ledger.snapshot(ada).investmentCategories.map((category) => category.name)).toEqual([
+    "Crypto",
+    "ETFs",
+  ]);
+});
+
+Deno.test("an order the User chose survives export and import", () => {
+  const source = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = source.createExpenseCategory(ada, { name: "Groceries" });
+  const rent = source.createExpenseCategory(ada, { name: "Rent" });
+  source.reorderCategories(ada, "expense", [rent.id, groceries.id]);
+
+  const dest = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  dest.importBooks(ada, source.exportBooks(ada));
+
+  expect(dest.snapshot(ada).categories.map((category) => category.name)).toEqual([
+    "Rent",
+    "Groceries",
+  ]);
+});
+
+Deno.test("turning an Expense Category into an Investment Category brings its Transactions along", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const crypto = ledger.createExpenseCategory(ada, { name: "Crypto", defaultLimit: 400 });
+  ledger.addExpense(ada, {
+    categoryId: crypto.id,
+    amount: 250,
+    date: "2026-09-04",
+    description: "btc",
+  });
+
+  ledger.changeCategoryKind(ada, crypto.id, "investment");
+
+  const snapshot = ledger.snapshot(ada);
+  expect(snapshot.categories).toEqual([]);
+  expect(snapshot.investmentCategories).toEqual([
+    { id: crypto.id, name: "Crypto", defaultTarget: 400 },
+  ]);
+  expect(snapshot.expenses).toEqual([]);
+  expect(snapshot.investments).toEqual([
+    expect.objectContaining({ categoryId: crypto.id, amount: 250, description: "btc" }),
+  ]);
+  expect(snapshot.limits).toEqual([]);
+  expect(snapshot.targets).toEqual([
+    { categoryId: crypto.id, target: 400, invested: 250, success: false },
+  ]);
+});
+
+Deno.test("changing a Category's kind leaves Remainder and Closing where they were", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const crypto = ledger.createExpenseCategory(ada, { name: "Crypto" });
+  ledger.setOpening(ada, 1000);
+  ledger.addExpense(ada, {
+    categoryId: crypto.id,
+    amount: 250,
+    date: "2026-09-04",
+    description: "btc",
+  });
+  const before = ledger.snapshot(ada);
+
+  ledger.changeCategoryKind(ada, crypto.id, "investment");
+
+  const after = ledger.snapshot(ada);
+  expect(after.remainder).toBe(before.remainder);
+  expect(after.closing).toBe(before.closing);
+});
+
+Deno.test("a Month's own Limit becomes that Month's Target when the kind changes", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const crypto = ledger.createExpenseCategory(ada, { name: "Crypto", defaultLimit: 400 });
+  ledger.setMonthLimit(ada, crypto.id, 900);
+
+  ledger.changeCategoryKind(ada, crypto.id, "investment");
+
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: crypto.id, target: 900, invested: 0, success: false },
+  ]);
+});
+
+Deno.test("turning an Investment Category into an Expense Category brings its Transactions along", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const gadgets = ledger.createInvestmentCategory(ada, { name: "Gadgets", defaultTarget: 300 });
+  ledger.addInvestment(ada, {
+    categoryId: gadgets.id,
+    amount: 450,
+    date: "2026-09-04",
+    description: "laptop",
+  });
+
+  ledger.changeCategoryKind(ada, gadgets.id, "expense");
+
+  const snapshot = ledger.snapshot(ada);
+  expect(snapshot.investmentCategories).toEqual([]);
+  expect(snapshot.categories).toEqual([{ id: gadgets.id, name: "Gadgets", defaultLimit: 300 }]);
+  expect(snapshot.investments).toEqual([]);
+  expect(snapshot.expenses).toEqual([
+    expect.objectContaining({ categoryId: gadgets.id, amount: 450, description: "laptop" }),
+  ]);
+  expect(snapshot.limits).toEqual([
+    { categoryId: gadgets.id, limit: 300, spent: 450, overspend: true },
+  ]);
+});
+
+Deno.test("a kind change that would duplicate a name on the other side is refused", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const expenseTravel = ledger.createExpenseCategory(ada, { name: "Travel" });
+  ledger.createInvestmentCategory(ada, { name: "travel" });
+
+  expect(() => ledger.changeCategoryKind(ada, expenseTravel.id, "investment")).toThrow(
+    DuplicateInvestmentCategoryError,
+  );
+  expect(ledger.snapshot(ada).categories).toEqual([
+    { id: expenseTravel.id, name: "Travel", defaultLimit: 0 },
+  ]);
+});
+
+Deno.test("changing an unknown Category's kind is refused", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  expect(() => ledger.changeCategoryKind(ada, "nope", "investment")).toThrow(UnknownCategoryError);
+  expect(() => ledger.changeCategoryKind(ada, "nope", "expense")).toThrow(
+    UnknownInvestmentCategoryError,
+  );
+});
+
+Deno.test("changing a Category to the kind it already has does nothing", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
+
+  ledger.changeCategoryKind(ada, groceries.id, "expense");
+
+  expect(ledger.snapshot(ada).categories).toEqual([
+    { id: groceries.id, name: "Groceries", defaultLimit: 400 },
+  ]);
+  expect(ledger.snapshot(ada).investmentCategories).toEqual([]);
+});
+
 Deno.test("domain has no HTTP, UI, or database I/O", async () => {
   const denoConfig = JSON.parse(await Deno.readTextFile(join(packageRoot, "deno.json"))) as {
     imports?: Record<string, string>;

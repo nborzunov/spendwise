@@ -7,10 +7,12 @@ import {
   DuplicateCategoryError,
   DuplicateInvestmentCategoryError,
   InvalidAmountError,
+  InvalidCategoryKindError,
   InvalidLimitError,
   InvalidNameError,
   InvalidOpeningError,
   InvalidTargetError,
+  requireCategoryKind,
   UnknownCategoryError,
   UnknownExpenseError,
   UnknownIncomeError,
@@ -174,6 +176,18 @@ export function createApp(options: AppOptions = {}): Hono {
   app.patch("/investment-categories/:id", (context) =>
     mutateLedger(context, (user, body) => {
       ledger.editInvestmentCategory(user, context.req.param("id"), investmentCategoryFields(body));
+    }),
+  );
+
+  app.put("/category-order", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.reorderCategories(user, requireCategoryKind(body.kind), stringListField(body, "ids"));
+    }),
+  );
+
+  app.patch("/categories/:id/kind", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.changeCategoryKind(user, context.req.param("id"), requireCategoryKind(body.kind));
     }),
   );
 
@@ -411,6 +425,7 @@ function ledgerFailure(
     error instanceof InvalidOpeningError ||
     error instanceof InvalidTargetError ||
     error instanceof InvalidNameError ||
+    error instanceof InvalidCategoryKindError ||
     error instanceof DuplicateCategoryError ||
     error instanceof DuplicateInvestmentCategoryError
   ) {
@@ -455,6 +470,11 @@ function stringField(body: Record<string, unknown>, key: string): string {
 function numberField(body: Record<string, unknown>, key: string): number {
   const value = body[key];
   return typeof value === "number" ? value : Number.NaN;
+}
+
+function stringListField(body: Record<string, unknown>, key: string): string[] {
+  const value = body[key];
+  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 }
 
 function monthFromQuery(context: { req: { query: (key: string) => string | undefined } }): Month | undefined {

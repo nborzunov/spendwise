@@ -125,6 +125,117 @@ describe("saveCategory deferRefresh two-step", () => {
     expect(loadLedger).toHaveBeenCalledTimes(1);
   });
 
+  it("changes the kind first, then saves the Category on its new side", async () => {
+    loadLedger.mockResolvedValue(
+      makeSnapshot({
+        categories: [],
+        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200 }],
+      }),
+    );
+    const store = createTicketStore(user, makeSnapshot());
+    store.openCategory("c1", "expense");
+    await store.saveCategory({ name: "food", cap: 150, defaultCap: 200, kind: "investment" });
+
+    expect(sendMutation).toHaveBeenNthCalledWith(1, "/categories/c1/kind", {
+      method: "PATCH",
+      body: { kind: "investment" },
+    });
+    expect(sendMutation).toHaveBeenNthCalledWith(2, "/investment-categories/c1", {
+      method: "PATCH",
+      body: { name: "food", defaultTarget: 200 },
+    });
+    expect(sendMutation).toHaveBeenNthCalledWith(3, "/month-targets/c1", {
+      method: "PATCH",
+      body: { target: 150, year: 2026, month: 9 },
+    });
+    expect(store.categoryKind).toBe("investment");
+    expect(loadLedger).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the Category where it was when the kind change fails", async () => {
+    sendMutation.mockResolvedValueOnce({ ok: false, error: "an investment category with that name already exists" });
+    const store = createTicketStore(user, makeSnapshot());
+    store.openCategory("c1", "expense");
+    await store.saveCategory({ name: "food", cap: 150, defaultCap: 200, kind: "investment" });
+
+    expect(sendMutation).toHaveBeenCalledTimes(1);
+    expect(store.categoryKind).toBe("expense");
+    expect(loadLedger).not.toHaveBeenCalled();
+  });
+
+  it("does not touch the kind route when the kind is unchanged", async () => {
+    const store = createTicketStore(user, makeSnapshot());
+    store.openCategory("c1", "expense");
+    await store.saveCategory({ name: "food", cap: 150, defaultCap: 200, kind: "expense" });
+
+    expect(sendMutation).toHaveBeenCalledTimes(2);
+    expect(sendMutation).toHaveBeenNthCalledWith(1, "/expense-categories/c1", {
+      method: "PATCH",
+      body: { name: "food", defaultLimit: 200 },
+    });
+  });
+
+  it("closes the overlay once the whole save lands", async () => {
+    const store = createTicketStore(user, makeSnapshot());
+    store.openCategory("c1", "expense");
+    store.openOverlay("edit-category");
+    await store.saveCategory({ name: "groceries", cap: 250, defaultCap: 400 });
+
+    expect(store.overlay).toBeNull();
+  });
+
+  it("keeps the overlay open so the User can see why a save failed", async () => {
+    sendMutation.mockResolvedValue({ ok: false, error: "an expense category with that name already exists" });
+    const store = createTicketStore(user, makeSnapshot());
+    store.openCategory("c1", "expense");
+    store.openOverlay("edit-category");
+    await store.saveCategory({ name: "groceries", cap: 250, defaultCap: 400 });
+
+    expect(store.overlay).toBe("edit-category");
+    expect(store.status).toBe("an expense category with that name already exists");
+  });
+});
+
+describe("refresh on the Category page", () => {
+  it("follows a Category that changed kind instead of leaving the page", async () => {
+    loadLedger.mockResolvedValue(
+      makeSnapshot({
+        categories: [],
+        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200 }],
+      }),
+    );
+    const store = createTicketStore(user, makeSnapshot());
+    store.openCategory("c1", "expense");
+    await store.refresh({ year: 2026, month: 9 });
+
+    expect(store.page).toBe("category");
+    expect(store.categoryKind).toBe("investment");
+  });
+
+  it("goes back to the Month when the Category is gone entirely", async () => {
+    loadLedger.mockResolvedValue(makeSnapshot({ categories: [], investmentCategories: [] }));
+    const store = createTicketStore(user, makeSnapshot());
+    store.openCategory("c1", "expense");
+    await store.refresh({ year: 2026, month: 9 });
+
+    expect(store.page).toBe("month");
+  });
+});
+
+describe("reorderCategories", () => {
+  it("puts the whole order on the wire", async () => {
+    const store = createTicketStore(user, makeSnapshot());
+    await store.reorderCategories("expense", ["c2", "c1"]);
+
+    expect(sendMutation).toHaveBeenCalledWith("/category-order", {
+      method: "PUT",
+      body: { kind: "expense", ids: ["c2", "c1"] },
+    });
+    expect(loadLedger).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("saveCategory failures", () => {
   it("aborts the second step and does not refresh when the first patch fails", async () => {
     sendMutation.mockResolvedValueOnce({ ok: false, error: "Duplicate name." });
     const store = createTicketStore(user, makeSnapshot());

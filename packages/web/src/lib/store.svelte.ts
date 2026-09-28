@@ -38,11 +38,12 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
     }
     snapshot = next;
     if (page === "category") {
-      const exists =
-        categoryKind === "investment"
-          ? next.investmentCategories.some((category) => category.id === categoryId)
-          : next.categories.some((category) => category.id === categoryId);
-      if (!exists) {
+      // A Category can change kind under us, so follow it rather than bouncing to the Month.
+      if (next.categories.some((category) => category.id === categoryId)) {
+        categoryKind = "expense";
+      } else if (next.investmentCategories.some((category) => category.id === categoryId)) {
+        categoryKind = "investment";
+      } else {
         page = "month";
       }
     }
@@ -166,14 +167,30 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
     refresh,
     mutate,
 
+    async reorderCategories(kind: "expense" | "investment", ids: string[]): Promise<void> {
+      await mutate("/category-order", { method: "PUT", body: { kind, ids } });
+    },
+
     async saveCategory(input: {
       name: string;
       cap: number;
       defaultCap: number;
+      kind?: "expense" | "investment";
     }): Promise<void> {
       const month = snapshot.month;
       const limitsOn = featureOn(snapshot, "limits");
-      if (categoryKind === "investment") {
+      const kind = input.kind ?? categoryKind;
+      if (kind !== categoryKind) {
+        const moved = await mutate(
+          `/categories/${categoryId}/kind`,
+          { method: "PATCH", body: { kind } },
+          { deferRefresh: true },
+        );
+        if (!moved) {
+          return;
+        }
+      }
+      if (kind === "investment") {
         const ok = await mutate(
           `/investment-categories/${categoryId}`,
           { method: "PATCH", body: { name: input.name, defaultTarget: input.defaultCap } },
@@ -182,7 +199,7 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
         if (!ok) {
           return;
         }
-        await mutate(
+        const capped = await mutate(
           `/month-targets/${categoryId}`,
           {
             method: "PATCH",
@@ -190,6 +207,9 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
           },
           { deferRefresh: true },
         );
+        if (capped) {
+          overlay = null;
+        }
         await refresh(month);
         return;
       }
@@ -205,15 +225,18 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
       if (!ok) {
         return;
       }
-      if (limitsOn) {
-        await mutate(
-          `/month-limits/${categoryId}`,
-          {
-            method: "PATCH",
-            body: { limit: input.cap, year: month.year, month: month.month },
-          },
-          { deferRefresh: true },
-        );
+      const capped = limitsOn
+        ? await mutate(
+            `/month-limits/${categoryId}`,
+            {
+              method: "PATCH",
+              body: { limit: input.cap, year: month.year, month: month.month },
+            },
+            { deferRefresh: true },
+          )
+        : true;
+      if (capped) {
+        overlay = null;
       }
       await refresh(month);
     },
