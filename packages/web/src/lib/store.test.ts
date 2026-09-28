@@ -184,6 +184,26 @@ describe("saveCategory deferRefresh two-step", () => {
     expect(store.overlay).toBeNull();
   });
 
+  it("reloads when a kind change landed but a later step did not", async () => {
+    sendMutation.mockResolvedValueOnce({ ok: true });
+    sendMutation.mockResolvedValueOnce({ ok: false, error: "an investment category with that name already exists" });
+    loadLedger.mockResolvedValue(
+      makeSnapshot({
+        categories: [],
+        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 300 }],
+      }),
+    );
+    const store = createTicketStore(user, makeSnapshot());
+    store.openCategory("c1", "expense");
+    store.openOverlay("edit-category");
+    await store.saveCategory({ name: "coins", cap: 150, defaultCap: 200, kind: "investment" });
+
+    expect(loadLedger).toHaveBeenCalledTimes(1);
+    expect(store.categoryKind).toBe("investment");
+    expect(store.overlay).toBe("edit-category");
+    expect(store.status).toBe("an investment category with that name already exists");
+  });
+
   it("keeps the overlay open so the User can see why a save failed", async () => {
     sendMutation.mockResolvedValue({ ok: false, error: "an expense category with that name already exists" });
     const store = createTicketStore(user, makeSnapshot());

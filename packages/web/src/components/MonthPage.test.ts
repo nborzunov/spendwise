@@ -181,6 +181,24 @@ describe("MonthPage Category reordering", () => {
     });
   });
 
+  it("ignores a second move while the first is still in flight", async () => {
+    let settle = () => {};
+    sendMutation.mockReturnValue(
+      new Promise((resolve) => {
+        settle = () => resolve({ ok: true });
+      }),
+    );
+    renderMonth(makeSnapshot({ categories: threeCategories }));
+    screen.getByRole("button", { name: "Reorder Expense Categories" }).click();
+
+    const down = await screen.findByRole("button", { name: "Move food down" });
+    down.click();
+    down.click();
+
+    expect(sendMutation).toHaveBeenCalledTimes(1);
+    settle();
+  });
+
   it("leaves the ends of the list without a way to fall off them", async () => {
     renderMonth(makeSnapshot({ categories: threeCategories }));
     screen.getByRole("button", { name: "Reorder Expense Categories" }).click();

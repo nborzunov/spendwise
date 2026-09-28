@@ -45,11 +45,23 @@
     return kind === "investment" ? s.investmentCategories : s.categories;
   }
 
-  function move(kind: "expense" | "investment", index: number, delta: number): void {
-    const ids = categoriesOf(kind).map((category) => category.id);
-    const swap = index + delta;
-    [ids[index], ids[swap]] = [ids[swap], ids[index]];
-    void store.reorderCategories(kind, ids);
+  // Each move is computed from the list on screen, so a second click before the
+  // first lands would build its order from a list the server has already changed.
+  let moving = $state(false);
+
+  async function move(kind: "expense" | "investment", index: number, delta: number): Promise<void> {
+    if (moving) {
+      return;
+    }
+    moving = true;
+    try {
+      const ids = categoriesOf(kind).map((category) => category.id);
+      const swap = index + delta;
+      [ids[index], ids[swap]] = [ids[swap], ids[index]];
+      await store.reorderCategories(kind, ids);
+    } finally {
+      moving = false;
+    }
   }
 </script>
 

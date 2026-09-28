@@ -180,65 +180,58 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
       const month = snapshot.month;
       const limitsOn = featureOn(snapshot, "limits");
       const kind = input.kind ?? categoryKind;
+      // A kind change lands on its own. Once it has, a later step failing still
+      // leaves the server ahead of us, so reload rather than keep a stale snapshot.
+      let moved = false;
       if (kind !== categoryKind) {
-        const moved = await mutate(
-          `/categories/${categoryId}/kind`,
-          { method: "PATCH", body: { kind } },
-          { deferRefresh: true },
-        );
-        if (!moved) {
-          return;
-        }
-      }
-      if (kind === "investment") {
-        const ok = await mutate(
-          `/investment-categories/${categoryId}`,
-          { method: "PATCH", body: { name: input.name, defaultTarget: input.defaultCap } },
-          { deferRefresh: true },
-        );
-        if (!ok) {
-          return;
-        }
-        const capped = await mutate(
-          `/month-targets/${categoryId}`,
-          {
-            method: "PATCH",
-            body: { target: input.cap, year: month.year, month: month.month },
-          },
-          { deferRefresh: true },
-        );
-        if (capped) {
-          overlay = null;
-        }
-        await refresh(month);
-        return;
-      }
-      const body: Record<string, unknown> = { name: input.name };
-      if (limitsOn) {
-        body.defaultLimit = input.defaultCap;
-      }
-      const ok = await mutate(
-        `/expense-categories/${categoryId}`,
-        { method: "PATCH", body },
-        { deferRefresh: true },
-      );
-      if (!ok) {
-        return;
-      }
-      const capped = limitsOn
-        ? await mutate(
-            `/month-limits/${categoryId}`,
-            {
-              method: "PATCH",
-              body: { limit: input.cap, year: month.year, month: month.month },
-            },
+        if (
+          !(await mutate(
+            `/categories/${categoryId}/kind`,
+            { method: "PATCH", body: { kind } },
             { deferRefresh: true },
-          )
-        : true;
+          ))
+        ) {
+          return;
+        }
+        moved = true;
+      }
+      const named =
+        kind === "investment"
+          ? await mutate(
+              `/investment-categories/${categoryId}`,
+              { method: "PATCH", body: { name: input.name, defaultTarget: input.defaultCap } },
+              { deferRefresh: true },
+            )
+          : await mutate(
+              `/expense-categories/${categoryId}`,
+              {
+                method: "PATCH",
+                body: limitsOn
+                  ? { name: input.name, defaultLimit: input.defaultCap }
+                  : { name: input.name },
+              },
+              { deferRefresh: true },
+            );
+      let capped = named;
+      if (named && kind === "investment") {
+        capped = await mutate(
+          `/month-targets/${categoryId}`,
+          { method: "PATCH", body: { target: input.cap, year: month.year, month: month.month } },
+          { deferRefresh: true },
+        );
+      } else if (named && limitsOn) {
+        capped = await mutate(
+          `/month-limits/${categoryId}`,
+          { method: "PATCH", body: { limit: input.cap, year: month.year, month: month.month } },
+          { deferRefresh: true },
+        );
+      }
       if (capped) {
         overlay = null;
       }
-      await refresh(month);
+      if (capped || moved) {
+        await refresh(month);
+      }
     },
 
     get editRow(): TxRow | undefined {
