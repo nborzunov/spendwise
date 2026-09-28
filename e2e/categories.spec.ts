@@ -121,9 +121,8 @@ test("archiving a Category takes it off this Month until it is restored", async 
   await addExpenseCategory(page, "Gym", "50");
   await addExpenseCategory(page, "Groceries", "400");
 
-  const edit = await openCategoryEdit(page, "Gym");
-  await edit.getByRole("button", { name: "Archive" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await categoryButton(page, "Gym").click();
+  await page.getByRole("button", { name: "Archive" }).click();
 
   await monthCommand(page).click();
   await expect(categoryButton(page, "Groceries")).toBeVisible();
@@ -131,9 +130,7 @@ test("archiving a Category takes it off this Month until it is restored", async 
   await expect(page.getByText("Archived")).toBeVisible();
   await page.getByRole("button", { name: "Gym", exact: true }).click();
 
-  await page.getByRole("button", { name: "Edit Category" }).click();
-  await page.getByRole("form", { name: "Edit Category" }).getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Restore" }).click();
 
   await monthCommand(page).click();
   await expect(categoryButton(page, "Gym")).toBeVisible();

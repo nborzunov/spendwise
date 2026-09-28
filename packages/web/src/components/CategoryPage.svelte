@@ -45,7 +45,14 @@
     <span class="muted">
       {formatMonth(s.month)}{showCap ? ` · ${money(used)} / ${money(capValue)}` : ` · ${money(used)}`}
     </span>
-    <Cmd label="Edit" ariaLabel="Edit Category" onclick={() => store.openOverlay("edit-category")} />
+    <span class="moves">
+      <Cmd label="Edit" ariaLabel="Edit Category" onclick={() => store.openOverlay("edit-category")} />
+      {#if category.archived}
+        <Cmd label="Restore" onclick={() => store.setCategoryArchived(false)} />
+      {:else}
+        <Cmd label="Archive" onclick={() => store.setCategoryArchived(true)} />
+      {/if}
+    </span>
   </p>
   <Dash />
 
