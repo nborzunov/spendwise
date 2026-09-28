@@ -101,7 +101,7 @@ Deno.test("snapshot of a named Month shows that Month's Transactions, not the cu
   expect(ledger.snapshot(ada).opening).toBe(-40);
 });
 
-Deno.test("editing or deleting a Transaction in a past Month updates later Openings", () => {
+Deno.test("editing a Transaction in a past Month updates later Openings", () => {
   let now = new Date("2026-09-04T10:00:00Z");
   const ledger = createLedger({ now: () => now });
   ledger.setOpening(ada, 2000);
@@ -120,7 +120,19 @@ Deno.test("editing or deleting a Transaction in a past Month updates later Openi
     description: "salary",
   });
   expect(ledger.snapshot(ada).opening).toBe(2100);
+});
 
+Deno.test("deleting a Transaction in a past Month updates later Openings", () => {
+  let now = new Date("2026-09-04T10:00:00Z");
+  const ledger = createLedger({ now: () => now });
+  ledger.setOpening(ada, 2000);
+  const income = ledger.addIncome(ada, {
+    amount: 500,
+    date: "2026-09-04",
+    description: "salary",
+  });
+
+  now = new Date("2026-10-04T10:00:00Z");
   ledger.deleteIncome(ada, income.id);
   expect(ledger.snapshot(ada).opening).toBe(2000);
 });
@@ -402,16 +414,9 @@ Deno.test("changing an Investment Category's default Target does not rewrite a M
   ]);
 });
 
-Deno.test("meeting or exceeding a Target is success, not overspend; zero invested is not a failure", () => {
+Deno.test("meeting or exceeding a Target is success, not overspend", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
-  const crypto = ledger.createInvestmentCategory(ada, { name: "Crypto", defaultTarget: 0 });
-
-  expect(ledger.snapshot(ada).targets).toEqual([
-    { categoryId: etfs.id, target: 500, invested: 0, success: false },
-    { categoryId: crypto.id, target: 0, invested: 0, success: false },
-  ]);
-  expect(ledger.snapshot(ada).targets[0]).not.toHaveProperty("overspend");
 
   ledger.addInvestment(ada, {
     categoryId: etfs.id,
@@ -421,8 +426,8 @@ Deno.test("meeting or exceeding a Target is success, not overspend; zero investe
   });
   expect(ledger.snapshot(ada).targets).toEqual([
     { categoryId: etfs.id, target: 500, invested: 500, success: true },
-    { categoryId: crypto.id, target: 0, invested: 0, success: false },
   ]);
+  expect(ledger.snapshot(ada).targets[0]).not.toHaveProperty("overspend");
 
   ledger.addInvestment(ada, {
     categoryId: etfs.id,
@@ -432,11 +437,22 @@ Deno.test("meeting or exceeding a Target is success, not overspend; zero investe
   });
   expect(ledger.snapshot(ada).targets).toEqual([
     { categoryId: etfs.id, target: 500, invested: 600, success: true },
-    { categoryId: crypto.id, target: 0, invested: 0, success: false },
   ]);
 });
 
-Deno.test("the User can edit and delete an Investment", () => {
+Deno.test("a Target of zero, or nothing invested, is neither success nor failure", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
+  const crypto = ledger.createInvestmentCategory(ada, { name: "Crypto", defaultTarget: 0 });
+
+  expect(ledger.snapshot(ada).targets).toEqual([
+    { categoryId: etfs.id, target: 500, invested: 0, success: false },
+    { categoryId: crypto.id, target: 0, invested: 0, success: false },
+  ]);
+  expect(ledger.snapshot(ada).targets[0]).not.toHaveProperty("overspend");
+});
+
+Deno.test("the User can edit an Investment", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
   const crypto = ledger.createInvestmentCategory(ada, { name: "Crypto" });
@@ -462,6 +478,17 @@ Deno.test("the User can edit and delete an Investment", () => {
   });
   expect(ledger.snapshot(ada).investments).toEqual([edited]);
   expect(ledger.snapshot(ada).remainder).toBe(-200);
+});
+
+Deno.test("the User can delete an Investment", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
+  const investment = ledger.addInvestment(ada, {
+    categoryId: etfs.id,
+    amount: 500,
+    date: "2026-09-04",
+    description: "index",
+  });
 
   ledger.deleteInvestment(ada, investment.id);
   expect(ledger.snapshot(ada).investments).toEqual([]);
@@ -531,15 +558,31 @@ Deno.test("this Month lists only Investments whose date falls in the User's cale
   ]);
 });
 
-Deno.test("a blank Investment Category name, duplicate name, or non-positive Investment is refused", () => {
+Deno.test("a blank Investment Category name is refused", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
 
   expect(() => ledger.createInvestmentCategory(ada, { name: "  " })).toThrow(InvalidNameError);
+  expect(() => ledger.editInvestmentCategory(ada, etfs.id, { name: "" })).toThrow(InvalidNameError);
+  expect(ledger.snapshot(ada).investmentCategories.map((category) => category.name)).toEqual([
+    "ETFs",
+  ]);
+});
+
+Deno.test("a duplicate Investment Category name is refused", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  ledger.createInvestmentCategory(ada, { name: "ETFs" });
+
   expect(() => ledger.createInvestmentCategory(ada, { name: "ETFs" })).toThrow(
     DuplicateInvestmentCategoryError,
   );
-  expect(() => ledger.editInvestmentCategory(ada, etfs.id, { name: "" })).toThrow(InvalidNameError);
+  expect(ledger.snapshot(ada).investmentCategories).toHaveLength(1);
+});
+
+Deno.test("a non-positive Investment is refused", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs" });
+
   expect(() =>
     ledger.addInvestment(ada, {
       categoryId: etfs.id,
@@ -601,7 +644,7 @@ Deno.test("Income 3000 and Expenses 2000 leave Remainder 1000 in this Month", ()
   expect(snapshot.remainder).toBe(1000);
 });
 
-Deno.test("the User can edit and delete Income", () => {
+Deno.test("the User can edit an Income", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const income = ledger.addIncome(ada, {
     amount: 3000,
@@ -623,6 +666,15 @@ Deno.test("the User can edit and delete Income", () => {
   expect(edited).not.toHaveProperty("categoryId");
   expect(ledger.snapshot(ada).incomes).toEqual([edited]);
   expect(ledger.snapshot(ada).remainder).toBe(2500);
+});
+
+Deno.test("the User can delete an Income", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const income = ledger.addIncome(ada, {
+    amount: 3000,
+    date: "2026-09-04",
+    description: "salary",
+  });
 
   ledger.deleteIncome(ada, income.id);
   expect(ledger.snapshot(ada).incomes).toEqual([]);
@@ -695,7 +747,7 @@ Deno.test("stopping a recurrent Income keeps prior Months in Opening", () => {
   expect(ledger.snapshot(ada)).toMatchObject({ opening: 3000, remainder: 0, closing: 3000 });
 });
 
-Deno.test("the User can change or stop a recurrent Income", () => {
+Deno.test("changing a recurrent Income in the same Month replaces the amount", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
 
@@ -707,6 +759,11 @@ Deno.test("the User can change or stop a recurrent Income", () => {
     { id: expect.any(String), amount: 3500, date: "2026-09-01", description: "pay" },
   ]);
   expect(ledger.snapshot(ada).remainder).toBe(3500);
+});
+
+Deno.test("stopping a recurrent Income removes it from this Month", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  ledger.setRecurrentIncome(ada, { amount: 3000, description: "salary" });
 
   ledger.clearRecurrentIncome(ada);
   expect(ledger.snapshot(ada).recurrentIncome).toBeNull();
@@ -923,16 +980,21 @@ Deno.test("the User can override this Month's Target without changing the defaul
   ]);
 });
 
-Deno.test("this Month's Limit and Target can be set for a named Month", () => {
+Deno.test("this Month's Limit can be set for a named Month", () => {
   const ledger = createLedger({ now: () => new Date("2026-10-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries", defaultLimit: 400 });
-  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
   ledger.setMonthLimit(ada, groceries.id, 350, { year: 2026, month: 9 });
-  ledger.setMonthTarget(ada, etfs.id, 200, { year: 2026, month: 9 });
 
   expect(ledger.snapshot(ada, { year: 2026, month: 9 }).limits[0]?.limit).toBe(350);
-  expect(ledger.snapshot(ada, { year: 2026, month: 9 }).targets[0]?.target).toBe(200);
   expect(ledger.snapshot(ada).limits[0]?.limit).toBe(400);
+});
+
+Deno.test("this Month's Target can be set for a named Month", () => {
+  const ledger = createLedger({ now: () => new Date("2026-10-04T10:00:00Z") });
+  const etfs = ledger.createInvestmentCategory(ada, { name: "ETFs", defaultTarget: 500 });
+  ledger.setMonthTarget(ada, etfs.id, 200, { year: 2026, month: 9 });
+
+  expect(ledger.snapshot(ada, { year: 2026, month: 9 }).targets[0]?.target).toBe(200);
   expect(ledger.snapshot(ada).targets[0]?.target).toBe(500);
 });
 
@@ -1012,7 +1074,17 @@ Deno.test("an Expense must belong to an existing Expense Category on that User's
   expect(ledger.snapshot(ada).expenses).toEqual([]);
 });
 
-Deno.test("the User can edit an Expense Category and an Expense, and delete an Expense", () => {
+Deno.test("the User can edit an Expense Category", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+
+  expect(ledger.editExpenseCategory(ada, groceries.id, { name: "Food" }).name).toBe("Food");
+  expect(ledger.snapshot(ada).categories).toEqual([
+    { id: groceries.id, name: "Food", defaultLimit: 0, archived: false },
+  ]);
+});
+
+Deno.test("the User can edit an Expense", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
   const transit = ledger.createExpenseCategory(ada, { name: "Transit" });
@@ -1023,7 +1095,6 @@ Deno.test("the User can edit an Expense Category and an Expense, and delete an E
     description: "market",
   });
 
-  expect(ledger.editExpenseCategory(ada, groceries.id, { name: "Food" }).name).toBe("Food");
   const edited = ledger.editExpense(ada, expense.id, {
     categoryId: transit.id,
     amount: 3.2,
@@ -1037,36 +1108,22 @@ Deno.test("the User can edit an Expense Category and an Expense, and delete an E
     date: "2026-09-05",
     description: "tram",
   });
-  expect(ledger.snapshot(ada)).toEqual({
-    month: { year: 2026, month: 9 },
-    categories: [
-      { id: groceries.id, name: "Food", defaultLimit: 0, archived: false },
-      { id: transit.id, name: "Transit", defaultLimit: 0, archived: false },
-    ],
-    investmentCategories: [],
-    archivedCategories: [],
-    archivedInvestmentCategories: [],
-    expenses: [edited],
-    investments: [],
-    incomes: [],
-    recurrentIncome: null,
-    opening: 0,
-    remainder: -3.2,
-    closing: -3.2,
-    canSetOpening: true,
-    openingSet: false,
-    limits: [
-      { categoryId: groceries.id, limit: 0, spent: 0, overspend: false },
-      { categoryId: transit.id, limit: 0, spent: 3.2, overspend: true },
-    ],
-    targets: [],
-    features: [
-      { id: "limits", name: "Limits", enabled: true },
-      { id: "income", name: "Income", enabled: true },
-      { id: "investments", name: "Investments", enabled: true },
-      { id: "cash", name: "Cash", enabled: true },
-      { id: "recurrentIncome", name: "Recurrent Income", enabled: true },
-    ],
+  expect(ledger.snapshot(ada).expenses).toEqual([edited]);
+  expect(ledger.snapshot(ada).remainder).toBe(-3.2);
+  expect(ledger.snapshot(ada).limits).toEqual([
+    { categoryId: groceries.id, limit: 0, spent: 0, overspend: false },
+    { categoryId: transit.id, limit: 0, spent: 3.2, overspend: true },
+  ]);
+});
+
+Deno.test("the User can delete an Expense", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+  const expense = ledger.addExpense(ada, {
+    categoryId: groceries.id,
+    amount: 12.5,
+    date: "2026-09-04",
+    description: "market",
   });
 
   ledger.deleteExpense(ada, expense.id);
@@ -1074,17 +1131,31 @@ Deno.test("the User can edit an Expense Category and an Expense, and delete an E
   expect(() => ledger.deleteExpense(ada, expense.id)).toThrow(UnknownExpenseError);
 });
 
-Deno.test("a blank Category name, duplicate name, or non-positive amount is refused", () => {
+Deno.test("a blank Category name is refused", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
 
   expect(() => ledger.createExpenseCategory(ada, { name: "  " })).toThrow(InvalidNameError);
-  expect(() => ledger.createExpenseCategory(ada, { name: "Groceries" })).toThrow(
-    DuplicateCategoryError,
-  );
   expect(() => ledger.editExpenseCategory(ada, groceries.id, { name: "" })).toThrow(
     InvalidNameError,
   );
+  expect(ledger.snapshot(ada).categories.map((category) => category.name)).toEqual(["Groceries"]);
+});
+
+Deno.test("a duplicate Category name is refused", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  ledger.createExpenseCategory(ada, { name: "Groceries" });
+
+  expect(() => ledger.createExpenseCategory(ada, { name: "Groceries" })).toThrow(
+    DuplicateCategoryError,
+  );
+  expect(ledger.snapshot(ada).categories).toHaveLength(1);
+});
+
+Deno.test("a non-positive Expense amount is refused", () => {
+  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
+  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
+
   expect(() =>
     ledger.addExpense(ada, {
       categoryId: groceries.id,

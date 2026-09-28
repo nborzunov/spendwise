@@ -2,6 +2,8 @@
 
 A personal ledger with two clients: a web app and a Telegram chat. Both use the same books. Sign-in is an email one-time code. Telegram opens that page, links the chat, and returns to the conversation.
 
+The domain package is the ledger. The API serves it and stores each User's books. The web app and the Telegram bot are clients of that API.
+
 ## Local development
 
 1. Copy `.env.example` to `.env` and set `BOT_TOKEN`, `BOT_CREDENTIAL`, and `SESSION_SECRET`.

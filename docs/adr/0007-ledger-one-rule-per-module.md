@@ -1,0 +1,3 @@
+# The ledger is one rule per module
+
+The domain package was one file, so a reader could not see where one rule ended. Each module now states one rule. The ledger holds one Books value per User. The id counter sits beside that collection, not on Books, so saved books keep their fields. An operation takes the current Books and returns the next Books. The ledger entry only sequences steps that cross modules: a Category kind change updates the Category, then Limits moves that Category's Month amounts. The bot, the API routes, the books store, and the web store stay whole until a reader accepts this ledger. After that, each is split by the same rule.
