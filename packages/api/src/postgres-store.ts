@@ -6,195 +6,213 @@ import type { BooksStore } from "./books-store.ts";
 export function postgresStore(url: string): BooksStore {
   const pool = new Pool({ connectionString: url, allowExitOnIdle: true });
   const ready = (async () => {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS users (
-        id TEXT PRIMARY KEY,
-        email TEXT UNIQUE NOT NULL,
-        timezone TEXT NOT NULL
-      )
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS telegram_links (
-        telegram_user_id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL REFERENCES users (id)
-      )
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS expense_categories (
-        user_id TEXT NOT NULL REFERENCES users (id),
-        id TEXT NOT NULL,
-        name TEXT NOT NULL,
-        default_limit DOUBLE PRECISION NOT NULL,
-        PRIMARY KEY (user_id, id)
-      )
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS investment_categories (
-        user_id TEXT NOT NULL REFERENCES users (id),
-        id TEXT NOT NULL,
-        name TEXT NOT NULL,
-        default_target DOUBLE PRECISION NOT NULL,
-        PRIMARY KEY (user_id, id)
-      )
-    `);
-    // Categories are ordered by the User. Rows written before ordering existed have a NULL
-    // ord and fall back to insertion order, which the next save replaces with real positions.
-    await pool.query("ALTER TABLE expense_categories ADD COLUMN IF NOT EXISTS ord INT");
-    await pool.query("ALTER TABLE investment_categories ADD COLUMN IF NOT EXISTS ord INT");
-    await pool.query(
-      "ALTER TABLE expense_categories ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
-    );
-    await pool.query(
-      "ALTER TABLE investment_categories ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
-    );
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS expenses (
-        user_id TEXT NOT NULL,
-        id TEXT NOT NULL,
-        category_id TEXT NOT NULL,
-        amount DOUBLE PRECISION NOT NULL,
-        date TEXT NOT NULL,
-        description TEXT NOT NULL,
-        PRIMARY KEY (user_id, id),
-        FOREIGN KEY (user_id, category_id) REFERENCES expense_categories (user_id, id)
-      )
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS investments (
-        user_id TEXT NOT NULL,
-        id TEXT NOT NULL,
-        category_id TEXT NOT NULL,
-        amount DOUBLE PRECISION NOT NULL,
-        date TEXT NOT NULL,
-        description TEXT NOT NULL,
-        PRIMARY KEY (user_id, id),
-        FOREIGN KEY (user_id, category_id) REFERENCES investment_categories (user_id, id)
-      )
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS incomes (
-        user_id TEXT NOT NULL,
-        id TEXT NOT NULL,
-        amount DOUBLE PRECISION NOT NULL,
-        date TEXT NOT NULL,
-        description TEXT NOT NULL,
-        PRIMARY KEY (user_id, id)
-      )
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS recurrent_segments (
-        user_id TEXT NOT NULL REFERENCES users (id),
-        ord INT NOT NULL,
-        amount DOUBLE PRECISION NOT NULL,
-        description TEXT NOT NULL,
-        start_year INT NOT NULL,
-        start_month INT NOT NULL,
-        end_year INT,
-        end_month INT,
-        PRIMARY KEY (user_id, ord)
-      )
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS month_limits (
-        user_id TEXT NOT NULL,
-        year INT NOT NULL,
-        month INT NOT NULL,
-        category_id TEXT NOT NULL,
-        amount DOUBLE PRECISION NOT NULL,
-        PRIMARY KEY (user_id, year, month, category_id),
-        FOREIGN KEY (user_id, category_id) REFERENCES expense_categories (user_id, id)
-      )
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS month_targets (
-        user_id TEXT NOT NULL,
-        year INT NOT NULL,
-        month INT NOT NULL,
-        category_id TEXT NOT NULL,
-        amount DOUBLE PRECISION NOT NULL,
-        PRIMARY KEY (user_id, year, month, category_id),
-        FOREIGN KEY (user_id, category_id) REFERENCES investment_categories (user_id, id)
-      )
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS openings (
-        user_id TEXT PRIMARY KEY REFERENCES users (id),
-        amount DOUBLE PRECISION NOT NULL
-      )
-    `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS disabled_features (
-        user_id TEXT NOT NULL REFERENCES users (id),
-        feature_id TEXT NOT NULL,
-        PRIMARY KEY (user_id, feature_id)
-      )
-    `);
+    await ensureTables(pool);
     await migrateJsonBooks(pool);
   })();
 
-  async function db() {
+  async function db(): Promise<Pool> {
     await ready;
     return pool;
   }
 
+  async function loadUser(email: string): Promise<User | undefined> {
+    const result = await (await db()).query<User>(
+      "SELECT id, email, timezone FROM users WHERE email = $1",
+      [email],
+    );
+    return result.rows[0];
+  }
+
+  async function loadUserById(id: string): Promise<User | undefined> {
+    const result = await (await db()).query<User>(
+      "SELECT id, email, timezone FROM users WHERE id = $1",
+      [id],
+    );
+    return result.rows[0];
+  }
+
+  async function saveUser(user: User): Promise<void> {
+    await (
+      await db()
+    ).query(
+      `INSERT INTO users (id, email, timezone) VALUES ($1, $2, $3)
+       ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, timezone = EXCLUDED.timezone`,
+      [user.id, user.email, user.timezone],
+    );
+  }
+
+  async function loadBooks(userId: string): Promise<Books | undefined> {
+    return readBooks(await db(), userId);
+  }
+
+  async function saveBooks(userId: string, books: Books): Promise<void> {
+    const client = await (await db()).connect();
+    try {
+      await client.query("BEGIN");
+      await writeBooks(client, userId, books);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async function linkTelegram(telegramUserId: string, userId: string): Promise<void> {
+    await (
+      await db()
+    ).query(
+      `INSERT INTO telegram_links (telegram_user_id, user_id) VALUES ($1, $2)
+       ON CONFLICT (telegram_user_id) DO UPDATE SET user_id = EXCLUDED.user_id`,
+      [telegramUserId, userId],
+    );
+  }
+
+  async function userIdForTelegram(telegramUserId: string): Promise<string | undefined> {
+    const result = await (
+      await db()
+    ).query<{ user_id: string }>("SELECT user_id FROM telegram_links WHERE telegram_user_id = $1", [
+      telegramUserId,
+    ]);
+    return result.rows[0]?.user_id;
+  }
+
   return {
-    async loadUser(email) {
-      const result = await (await db()).query<User>(
-        "SELECT id, email, timezone FROM users WHERE email = $1",
-        [email],
-      );
-      return result.rows[0];
-    },
-    async loadUserById(id) {
-      const result = await (await db()).query<User>(
-        "SELECT id, email, timezone FROM users WHERE id = $1",
-        [id],
-      );
-      return result.rows[0];
-    },
-    async saveUser(user) {
-      await (
-        await db()
-      ).query(
-        `INSERT INTO users (id, email, timezone) VALUES ($1, $2, $3)
-         ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, timezone = EXCLUDED.timezone`,
-        [user.id, user.email, user.timezone],
-      );
-    },
-    async loadBooks(userId) {
-      return readBooks(await db(), userId);
-    },
-    async saveBooks(userId, books) {
-      const client = await (await db()).connect();
-      try {
-        await client.query("BEGIN");
-        await writeBooks(client, userId, books);
-        await client.query("COMMIT");
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      } finally {
-        client.release();
-      }
-    },
-    async linkTelegram(telegramUserId, userId) {
-      await (
-        await db()
-      ).query(
-        `INSERT INTO telegram_links (telegram_user_id, user_id) VALUES ($1, $2)
-         ON CONFLICT (telegram_user_id) DO UPDATE SET user_id = EXCLUDED.user_id`,
-        [telegramUserId, userId],
-      );
-    },
-    async userIdForTelegram(telegramUserId) {
-      const result = await (
-        await db()
-      ).query<{ user_id: string }>("SELECT user_id FROM telegram_links WHERE telegram_user_id = $1", [
-        telegramUserId,
-      ]);
-      return result.rows[0]?.user_id;
-    },
+    loadUser,
+    loadUserById,
+    saveUser,
+    loadBooks,
+    saveBooks,
+    linkTelegram,
+    userIdForTelegram,
   };
+}
+
+async function ensureTables(pool: Pool): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT UNIQUE NOT NULL,
+      timezone TEXT NOT NULL
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS telegram_links (
+      telegram_user_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users (id)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS expense_categories (
+      user_id TEXT NOT NULL REFERENCES users (id),
+      id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      default_limit DOUBLE PRECISION NOT NULL,
+      PRIMARY KEY (user_id, id)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS investment_categories (
+      user_id TEXT NOT NULL REFERENCES users (id),
+      id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      default_target DOUBLE PRECISION NOT NULL,
+      PRIMARY KEY (user_id, id)
+    )
+  `);
+  // Categories are ordered by the User. Rows written before ordering existed have a NULL
+  // ord and fall back to insertion order, which the next save replaces with real positions.
+  await pool.query("ALTER TABLE expense_categories ADD COLUMN IF NOT EXISTS ord INT");
+  await pool.query("ALTER TABLE investment_categories ADD COLUMN IF NOT EXISTS ord INT");
+  await pool.query(
+    "ALTER TABLE expense_categories ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
+  );
+  await pool.query(
+    "ALTER TABLE investment_categories ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE",
+  );
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS expenses (
+      user_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      category_id TEXT NOT NULL,
+      amount DOUBLE PRECISION NOT NULL,
+      date TEXT NOT NULL,
+      description TEXT NOT NULL,
+      PRIMARY KEY (user_id, id),
+      FOREIGN KEY (user_id, category_id) REFERENCES expense_categories (user_id, id)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS investments (
+      user_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      category_id TEXT NOT NULL,
+      amount DOUBLE PRECISION NOT NULL,
+      date TEXT NOT NULL,
+      description TEXT NOT NULL,
+      PRIMARY KEY (user_id, id),
+      FOREIGN KEY (user_id, category_id) REFERENCES investment_categories (user_id, id)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS incomes (
+      user_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      amount DOUBLE PRECISION NOT NULL,
+      date TEXT NOT NULL,
+      description TEXT NOT NULL,
+      PRIMARY KEY (user_id, id)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS recurrent_segments (
+      user_id TEXT NOT NULL REFERENCES users (id),
+      ord INT NOT NULL,
+      amount DOUBLE PRECISION NOT NULL,
+      description TEXT NOT NULL,
+      start_year INT NOT NULL,
+      start_month INT NOT NULL,
+      end_year INT,
+      end_month INT,
+      PRIMARY KEY (user_id, ord)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS month_limits (
+      user_id TEXT NOT NULL,
+      year INT NOT NULL,
+      month INT NOT NULL,
+      category_id TEXT NOT NULL,
+      amount DOUBLE PRECISION NOT NULL,
+      PRIMARY KEY (user_id, year, month, category_id),
+      FOREIGN KEY (user_id, category_id) REFERENCES expense_categories (user_id, id)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS month_targets (
+      user_id TEXT NOT NULL,
+      year INT NOT NULL,
+      month INT NOT NULL,
+      category_id TEXT NOT NULL,
+      amount DOUBLE PRECISION NOT NULL,
+      PRIMARY KEY (user_id, year, month, category_id),
+      FOREIGN KEY (user_id, category_id) REFERENCES investment_categories (user_id, id)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS openings (
+      user_id TEXT PRIMARY KEY REFERENCES users (id),
+      amount DOUBLE PRECISION NOT NULL
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS disabled_features (
+      user_id TEXT NOT NULL REFERENCES users (id),
+      feature_id TEXT NOT NULL,
+      PRIMARY KEY (user_id, feature_id)
+    )
+  `);
 }
 
 async function migrateJsonBooks(pool: Pool): Promise<void> {

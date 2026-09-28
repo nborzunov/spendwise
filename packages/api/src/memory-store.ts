@@ -6,31 +6,46 @@ export function memoryStore(): BooksStore {
   const usersById = new Map<string, User>();
   const books = new Map<string, Books>();
   const telegramLinks = new Map<string, string>();
+
+  async function loadUser(email: string): Promise<User | undefined> {
+    const user = users.get(email);
+    return user ? { ...user } : undefined;
+  }
+
+  async function loadUserById(id: string): Promise<User | undefined> {
+    const user = usersById.get(id);
+    return user ? { ...user } : undefined;
+  }
+
+  async function saveUser(user: User): Promise<void> {
+    users.set(user.email, { ...user });
+    usersById.set(user.id, { ...user });
+  }
+
+  async function loadBooks(userId: string): Promise<Books | undefined> {
+    const stored = books.get(userId);
+    return stored ? structuredClone(stored) : undefined;
+  }
+
+  async function saveBooks(userId: string, state: Books): Promise<void> {
+    books.set(userId, structuredClone(state));
+  }
+
+  async function linkTelegram(telegramUserId: string, userId: string): Promise<void> {
+    telegramLinks.set(telegramUserId, userId);
+  }
+
+  async function userIdForTelegram(telegramUserId: string): Promise<string | undefined> {
+    return telegramLinks.get(telegramUserId);
+  }
+
   return {
-    async loadUser(email) {
-      const user = users.get(email);
-      return user ? { ...user } : undefined;
-    },
-    async loadUserById(id) {
-      const user = usersById.get(id);
-      return user ? { ...user } : undefined;
-    },
-    async saveUser(user) {
-      users.set(user.email, { ...user });
-      usersById.set(user.id, { ...user });
-    },
-    async loadBooks(userId) {
-      const stored = books.get(userId);
-      return stored ? structuredClone(stored) : undefined;
-    },
-    async saveBooks(userId, state) {
-      books.set(userId, structuredClone(state));
-    },
-    async linkTelegram(telegramUserId, userId) {
-      telegramLinks.set(telegramUserId, userId);
-    },
-    async userIdForTelegram(telegramUserId) {
-      return telegramLinks.get(telegramUserId);
-    },
+    loadUser,
+    loadUserById,
+    saveUser,
+    loadBooks,
+    saveBooks,
+    linkTelegram,
+    userIdForTelegram,
   };
 }
