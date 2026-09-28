@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadLedger, sendMutation } from "./api";
+import { loadLedger, requestSignOut, sendMutation } from "./api";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -10,6 +10,24 @@ function mockFetch(impl: (url: string, init?: RequestInit) => Promise<Response> 
   vi.stubGlobal("fetch", spy);
   return spy;
 }
+
+describe("requestSignOut", () => {
+  it("posts to the sign-out route with the session cookie", async () => {
+    const spy = mockFetch(() => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    expect(await requestSignOut()).toBe(true);
+    expect(spy).toHaveBeenCalledWith("/auth/sign-out", {
+      method: "POST",
+      credentials: "include",
+    });
+  });
+
+  it("returns false when the tracker refuses or cannot be reached", async () => {
+    mockFetch(() => new Response(null, { status: 500 }));
+    expect(await requestSignOut()).toBe(false);
+    mockFetch(() => Promise.reject(new Error("offline")));
+    expect(await requestSignOut()).toBe(false);
+  });
+});
 
 describe("loadLedger", () => {
   it("requests the current Month with credentials and returns the snapshot", async () => {

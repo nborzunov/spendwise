@@ -10,6 +10,14 @@ export type MutationRequest = {
 const UNREACHABLE = "Could not reach the tracker.";
 const FALLBACK_ERROR = "Could not save.";
 
+export async function requestSignOut(): Promise<boolean> {
+  const response = await fetch("/auth/sign-out", {
+    method: "POST",
+    credentials: "include",
+  }).catch(() => null);
+  return response?.ok === true;
+}
+
 export async function loadLedger(month?: Month): Promise<LedgerSnapshot | undefined> {
   const query = month ? `?year=${month.year}&month=${month.month}` : "";
   const response = await fetch(`/ledger${query}`, { credentials: "include" }).catch(() => null);

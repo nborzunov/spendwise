@@ -11,6 +11,7 @@
   import RecurrentOverlay from "./overlays/RecurrentOverlay.svelte";
   import NewCategoryOverlay from "./overlays/NewCategoryOverlay.svelte";
   import EditCategoryOverlay from "./overlays/EditCategoryOverlay.svelte";
+  import ArchivedOverlay from "./overlays/ArchivedOverlay.svelte";
   import type { TicketStore } from "../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
@@ -56,6 +57,8 @@
       <NewCategoryOverlay {store} kind="investment" />
     {:else if store.overlay === "new-expense-cat"}
       <NewCategoryOverlay {store} kind="expense" />
+    {:else if store.overlay === "archived"}
+      <ArchivedOverlay {store} />
     {:else if store.page === "transactions"}
       <TransactionsPage {store} />
     {:else if store.page === "settings"}

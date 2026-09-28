@@ -17,6 +17,7 @@ export type Overlay =
   | "new-expense-cat"
   | "new-investment-cat"
   | "recurrent"
+  | "archived"
   | null;
 
 export type Pick =

@@ -1,7 +1,7 @@
 import { Hono } from "jsr:@hono/hono";
 import type { Context } from "jsr:@hono/hono";
 import { cors } from "jsr:@hono/hono/cors";
-import { getCookie, setCookie } from "jsr:@hono/hono/cookie";
+import { deleteCookie, getCookie, setCookie } from "jsr:@hono/hono/cookie";
 import {
   createLedger,
   DuplicateCategoryError,
@@ -102,17 +102,16 @@ export function createApp(options: AppOptions = {}): Hono {
         stringField(body, "code"),
         stringField(body, "timezone") || undefined,
       );
-      setCookie(context, SESSION_COOKIE, token, {
-        httpOnly: true,
-        path: "/",
-        sameSite: "Lax",
-        secure: options.secureCookie ?? false,
-        maxAge: SESSION_MAX_AGE_SECONDS,
-      });
+      setCookie(context, SESSION_COOKIE, token, sessionCookieOptions());
       return context.json({ user });
     } catch (error) {
       return authFailure(context, error);
     }
+  });
+
+  app.post("/auth/sign-out", (context) => {
+    clearSession(context);
+    return context.json({ ok: true });
   });
 
   app.post("/telegram/link", async (context) => {
@@ -359,6 +358,21 @@ export function createApp(options: AppOptions = {}): Hono {
       ledger.importBooks(user, stored);
     }
     loaded.add(user.id);
+  }
+
+  function sessionCookieOptions() {
+    return {
+      httpOnly: true,
+      path: "/",
+      sameSite: "Lax" as const,
+      secure: options.secureCookie ?? false,
+      maxAge: SESSION_MAX_AGE_SECONDS,
+    };
+  }
+
+  function clearSession(context: Context): void {
+    const { maxAge: _maxAge, ...kept } = sessionCookieOptions();
+    deleteCookie(context, SESSION_COOKIE, kept);
   }
 
   return app;

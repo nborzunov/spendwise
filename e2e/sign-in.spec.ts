@@ -29,6 +29,22 @@ test("a valid code signs the User in to a Month ticket and keeps a session", asy
   await expect(page.getByText("THIS MONTH")).toBeVisible();
 });
 
+test("Settings shows the sign-in email and signing out returns to the code form", async ({
+  page,
+  request,
+}) => {
+  const email = "sign-out@example.com";
+  await signIn(page, request, email);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByText(email)).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByLabel("Email")).toBeVisible();
+  await expect(page.getByText("THIS MONTH")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel("Email")).toBeVisible();
+  await expect(page.getByText("THIS MONTH")).toHaveCount(0);
+});
+
 test("an invalid code does not sign them in", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Email").fill("sam@example.com");
