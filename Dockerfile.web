@@ -21,6 +21,10 @@ COPY packages/domain ./packages/domain
 COPY packages/api ./packages/api
 COPY --from=web /app/packages/web/dist ./packages/web/dist
 
+# The bot ships in its own image. Leave it out of this workspace so Deno
+# does not look for a directory this image does not contain.
+RUN sed -i 's#, "./packages/telegram-bot"##' deno.json
+
 RUN deno cache packages/api/src/server.ts
 
 ENV NODE_ENV=production
