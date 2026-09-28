@@ -38,6 +38,28 @@ test("Settings opens the version page", async () => {
   expect(store.page).toBe("version");
 });
 
+test("Settings lists archived Categories and opens one", async () => {
+  const store = createTicketStore(user, {
+    ...snapshot(),
+    categories: [{ id: "c1", name: "food", defaultLimit: 300, archived: false }],
+    archivedCategories: [{ id: "c2", name: "rent", defaultLimit: 900, archived: true }],
+    archivedInvestmentCategories: [{ id: "i1", name: "Coins", defaultTarget: 100, archived: true }],
+  });
+  render(SettingsPage, { props: { store } });
+  expect(screen.getByText("ARCHIVED")).toBeInTheDocument();
+  expect(screen.queryByText("food")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "rent" }));
+  expect(store.page).toBe("category");
+  expect(store.categoryId).toBe("c2");
+  expect(store.categoryKind).toBe("expense");
+});
+
+test("Settings hides Archived when none are put aside", () => {
+  const store = createTicketStore(user, snapshot());
+  render(SettingsPage, { props: { store } });
+  expect(screen.queryByText("ARCHIVED")).toBeNull();
+});
+
 test("the version page shows the current version and its changelog", () => {
   const store = createTicketStore(user, snapshot());
   store.go("version");

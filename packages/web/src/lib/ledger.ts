@@ -48,15 +48,6 @@ export function pickerWithCurrent<T extends { id: string; archived?: boolean }>(
   return current ? [...liveCategories(categories), current] : liveCategories(categories);
 }
 
-export function hiddenArchived<T extends { id: string; archived?: boolean }>(
-  visible: readonly T[],
-  archived: readonly T[] | undefined,
-): T[] {
-  return (archived ?? []).filter(
-    (category) => category.archived && !visible.some((entry) => entry.id === category.id),
-  );
-}
-
 export function featureOn(snapshot: LedgerSnapshot, id: FeatureId): boolean {
   return snapshot.features.find((feature) => feature.id === id)?.enabled !== false;
 }
