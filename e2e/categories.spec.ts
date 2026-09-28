@@ -116,26 +116,47 @@ test("a kind change that would collide with an existing name is refused", async 
   await expect(categoryButton(page, "travel")).toContainText("0 / 200");
 });
 
-test("archiving a Category takes it off this Month until it is restored", async ({ page, request }) => {
+test("archiving a Category takes it off this Month until it is restored from Settings", async ({
+  page,
+  request,
+}) => {
   await signIn(page, request, "category-archive@example.com");
   await addExpenseCategory(page, "Gym", "50");
   await addExpenseCategory(page, "Groceries", "400");
 
-  const edit = await openCategoryEdit(page, "Gym");
-  await edit.getByRole("button", { name: "Archive" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await categoryButton(page, "Gym").click();
+  await page.getByRole("button", { name: "Archive" }).click();
 
   await monthCommand(page).click();
   await expect(categoryButton(page, "Groceries")).toBeVisible();
   await expect(categoryButton(page, "Gym")).toHaveCount(0);
-  await expect(page.getByText("Archived")).toBeVisible();
-  await page.getByRole("button", { name: "Gym", exact: true }).click();
+  await expect(page.getByText("Archived")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Edit Category" }).click();
-  await page.getByRole("form", { name: "Edit Category" }).getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByText("ARCHIVED")).toBeVisible();
+  await page.getByRole("button", { name: "Gym", exact: true }).click();
+  await page.getByRole("button", { name: "Restore" }).click();
 
   await monthCommand(page).click();
   await expect(categoryButton(page, "Gym")).toBeVisible();
-  await expect(page.getByText("Archived")).toHaveCount(0);
+  await expect(page.getByText("ARCHIVED")).toHaveCount(0);
+});
+
+test("an archived Category with spending stays on this Month with its name struck", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request, "category-archive-spend@example.com");
+  await addExpenseCategory(page, "Gym", "50");
+  await addTransaction(page, { amount: "12", description: "day pass", pick: "Gym", submit: "Add Expense" });
+
+  await categoryButton(page, "Gym").click();
+  await page.getByRole("button", { name: "Archive" }).click();
+
+  await monthCommand(page).click();
+  await expect(categoryButton(page, "Gym")).toBeVisible();
+  await expect(categoryButton(page, "Gym").locator(".struck")).toHaveCSS(
+    "text-decoration-line",
+    "line-through",
+  );
 });

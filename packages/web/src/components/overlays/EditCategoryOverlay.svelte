@@ -89,11 +89,6 @@
     {/if}
     <div class="actions">
       <Cmd label="Save" onclick={() => form.requestSubmit()} />
-      {#if category.archived}
-        <Cmd label="Restore" onclick={() => store.setCategoryArchived(false)} />
-      {:else}
-        <Cmd label="Archive" onclick={() => store.setCategoryArchived(true)} />
-      {/if}
     </div>
   </form>
 {/if}
