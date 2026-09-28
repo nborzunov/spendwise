@@ -191,6 +191,12 @@ export function createApp(options: AppOptions = {}): Hono {
     }),
   );
 
+  app.patch("/categories/:id/archived", (context) =>
+    mutateLedger(context, (user, body) => {
+      ledger.setCategoryArchived(user, context.req.param("id"), body.archived === true);
+    }),
+  );
+
   app.patch("/month-limits/:categoryId", (context) =>
     mutateLedger(context, (user, body) => {
       ledger.setMonthLimit(

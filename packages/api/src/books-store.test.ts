@@ -21,7 +21,7 @@ Deno.test({
     expect(await store.loadUser(user.email)).toEqual(user);
 
     const books = {
-      categories: [{ id: "1", name: "Groceries", defaultLimit: 400 }],
+      categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
       investmentCategories: [],
       expenses: [
         {
@@ -62,7 +62,7 @@ Deno.test({
       timezone: "UTC",
     };
     const books = {
-      categories: [{ id: "1", name: "Groceries", defaultLimit: 400 }],
+      categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
       investmentCategories: [],
       expenses: [
         {
@@ -138,13 +138,13 @@ Deno.test({
     await store.saveUser(user);
     const books = {
       categories: [
-        { id: "3", name: "Travel", defaultLimit: 0 },
-        { id: "1", name: "Groceries", defaultLimit: 400 },
-        { id: "2", name: "Rent", defaultLimit: 900 },
+        { id: "3", name: "Travel", defaultLimit: 0, archived: false },
+        { id: "1", name: "Groceries", defaultLimit: 400, archived: false },
+        { id: "2", name: "Rent", defaultLimit: 900, archived: false },
       ],
       investmentCategories: [
-        { id: "5", name: "Crypto", defaultTarget: 100 },
-        { id: "4", name: "ETFs", defaultTarget: 200 },
+        { id: "5", name: "Crypto", defaultTarget: 100, archived: false },
+        { id: "4", name: "ETFs", defaultTarget: 200, archived: false },
       ],
       expenses: [],
       investments: [],
@@ -166,6 +166,41 @@ Deno.test({
       "Crypto",
       "ETFs",
     ]);
+  },
+});
+
+Deno.test({
+  name: "postgres store round-trips an archived Category",
+  ignore: !url,
+  fn: async () => {
+    const store = postgresStore(url as string);
+    const user = {
+      id: randomBytes(16).toString("hex"),
+      email: `ada-${randomBytes(8).toString("hex")}@example.com`,
+      timezone: "UTC",
+    };
+    await store.saveUser(user);
+    await store.saveBooks(user.id, {
+      categories: [
+        { id: "1", name: "Gym", defaultLimit: 50, archived: true },
+        { id: "2", name: "Groceries", defaultLimit: 400, archived: false },
+      ],
+      investmentCategories: [],
+      expenses: [],
+      investments: [],
+      incomes: [],
+      recurrent: [],
+      limits: [],
+      targets: [],
+      disabledFeatures: [],
+    });
+
+    expect(await store.loadBooks(user.id)).toMatchObject({
+      categories: [
+        { id: "1", name: "Gym", archived: true },
+        { id: "2", name: "Groceries", archived: false },
+      ],
+    });
   },
 });
 
@@ -218,7 +253,7 @@ Deno.test({
     };
     await store.saveUser(user);
     await store.saveBooks(user.id, {
-      categories: [{ id: "1", name: "Groceries", defaultLimit: 400 }],
+      categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
       investmentCategories: [],
       expenses: [
         {

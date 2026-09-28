@@ -16,8 +16,10 @@ const user: User = { id: "u1", email: "ada@example.com", timezone: "UTC" };
 function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
   return {
     month: { year: 2026, month: 9 },
-    categories: [{ id: "c1", name: "food", defaultLimit: 300 }],
-    investmentCategories: [{ id: "i1", name: "Crypto", defaultTarget: 100 }],
+    categories: [{ id: "c1", name: "food", defaultLimit: 300, archived: false }],
+    investmentCategories: [{ id: "i1", name: "Crypto", defaultTarget: 100, archived: false }],
+    archivedCategories: [],
+    archivedInvestmentCategories: [],
     expenses: [],
     investments: [],
     incomes: [],
@@ -129,7 +131,7 @@ describe("saveCategory deferRefresh two-step", () => {
     loadLedger.mockResolvedValue(
       makeSnapshot({
         categories: [],
-        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200 }],
+        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200, archived: false }],
       }),
     );
     const store = createTicketStore(user, makeSnapshot());
@@ -190,7 +192,7 @@ describe("saveCategory deferRefresh two-step", () => {
     loadLedger.mockResolvedValue(
       makeSnapshot({
         categories: [],
-        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 300 }],
+        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 300, archived: false }],
       }),
     );
     const store = createTicketStore(user, makeSnapshot());
@@ -221,7 +223,7 @@ describe("refresh on the Category page", () => {
     loadLedger.mockResolvedValue(
       makeSnapshot({
         categories: [],
-        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200 }],
+        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200, archived: false }],
       }),
     );
     const store = createTicketStore(user, makeSnapshot());
@@ -239,6 +241,34 @@ describe("refresh on the Category page", () => {
     await store.refresh({ year: 2026, month: 9 });
 
     expect(store.page).toBe("month");
+  });
+
+  it("stays on an archived Category that left the Month list", async () => {
+    loadLedger.mockResolvedValue(
+      makeSnapshot({
+        categories: [],
+        archivedCategories: [{ id: "c1", name: "food", defaultLimit: 300, archived: true }],
+      }),
+    );
+    const store = createTicketStore(user, makeSnapshot());
+    store.openCategory("c1", "expense");
+    await store.refresh({ year: 2026, month: 9 });
+
+    expect(store.page).toBe("category");
+    expect(store.categoryKind).toBe("expense");
+  });
+});
+
+describe("setCategoryArchived", () => {
+  it("patches archived on the open Category", async () => {
+    const store = createTicketStore(user, makeSnapshot());
+    store.openCategory("c1", "expense");
+    await store.setCategoryArchived(true);
+
+    expect(sendMutation).toHaveBeenCalledWith("/categories/c1/archived", {
+      method: "PATCH",
+      body: { archived: true },
+    });
   });
 });
 

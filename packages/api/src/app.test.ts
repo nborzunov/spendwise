@@ -204,7 +204,12 @@ Deno.test("a signed-in User can create an Expense Category, add an Expense, and 
   expect(created.status).toBe(200);
   const category = ((await created.json()) as { categories: { id: string; name: string }[] })
     .categories[0];
-  expect(category).toEqual({ id: expect.any(String), name: "Groceries", defaultLimit: 0 });
+  expect(category).toEqual({
+    id: expect.any(String),
+    name: "Groceries",
+    defaultLimit: 0,
+    archived: false,
+  });
 
   const added = await app.request("/expenses", {
     method: "POST",
@@ -1019,6 +1024,34 @@ Deno.test("changing the kind of an unknown Category is refused", async () => {
     method: "PATCH",
     headers: { "content-type": "application/json", cookie },
     body: JSON.stringify({ kind: "investment" }),
+  });
+  expect(refused.status).toBe(404);
+  expect(await refused.json()).toEqual({ error: "unknown expense category" });
+});
+
+Deno.test("a signed-in User can archive a Category so it leaves this Month's list", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const gym = await createCategory(app, cookie, "Gym");
+  await createCategory(app, cookie, "Groceries");
+
+  const archived = await app.request(`/categories/${gym}/archived`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ archived: true }),
+  });
+  expect(archived.status).toBe(200);
+  expect(await archived.json()).toMatchObject({
+    categories: [{ name: "Groceries", archived: false }],
+    archivedCategories: [{ id: gym, name: "Gym", archived: true }],
+  });
+});
+
+Deno.test("archiving an unknown Category is refused", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const refused = await app.request("/categories/nope/archived", {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ archived: true }),
   });
   expect(refused.status).toBe(404);
   expect(await refused.json()).toEqual({ error: "unknown expense category" });

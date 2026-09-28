@@ -8,12 +8,15 @@ export type ExpenseCategory = {
   id: string;
   name: string;
   defaultLimit: number;
+  /** Archived Categories drop out of the pickers and out of Months they have no Expenses in. */
+  archived: boolean;
 };
 
 export type InvestmentCategory = {
   id: string;
   name: string;
   defaultTarget: number;
+  archived: boolean;
 };
 
 export type Expense = {
@@ -75,6 +78,8 @@ export type LedgerSnapshot = {
   month: Month;
   categories: ExpenseCategory[];
   investmentCategories: InvestmentCategory[];
+  archivedCategories: ExpenseCategory[];
+  archivedInvestmentCategories: InvestmentCategory[];
   expenses: Expense[];
   investments: Investment[];
   incomes: Income[];
@@ -133,6 +138,7 @@ export type Ledger = {
   ): InvestmentCategory;
   reorderCategories(user: User, kind: CategoryKind, ids: readonly string[]): void;
   changeCategoryKind(user: User, id: string, kind: CategoryKind): void;
+  setCategoryArchived(user: User, id: string, archived: boolean): void;
   addExpense(
     user: User,
     input: { categoryId: string; amount: number; date: string; description: string },
@@ -299,7 +305,11 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
   return {
     createExpenseCategory(user, input) {
       const owned = categoriesByUser.get(user.id) ?? [];
-      const category = { id: String(nextId++), ...requireCategoryFields(owned, input) };
+      const category = {
+        id: String(nextId++),
+        ...requireCategoryFields(owned, input),
+        archived: false,
+      };
       categoriesByUser.set(user.id, [...owned, category]);
       return category;
     },
@@ -316,6 +326,7 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
           name: input.name,
           defaultLimit: input.defaultLimit ?? owned[index].defaultLimit,
         }),
+        archived: owned[index].archived,
       };
       const next = owned.slice();
       next.splice(index, 1, updated);
@@ -325,7 +336,11 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
 
     createInvestmentCategory(user, input) {
       const owned = investmentCategoriesByUser.get(user.id) ?? [];
-      const category = { id: String(nextId++), ...requireInvestmentCategoryFields(owned, input) };
+      const category = {
+        id: String(nextId++),
+        ...requireInvestmentCategoryFields(owned, input),
+        archived: false,
+      };
       investmentCategoriesByUser.set(user.id, [...owned, category]);
       return category;
     },
@@ -345,6 +360,7 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
             defaultTarget: input.defaultTarget ?? owned[index].defaultTarget,
           },
         ),
+        archived: owned[index].archived,
       };
       const next = owned.slice();
       next.splice(index, 1, updated);
@@ -394,7 +410,7 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
         categoriesByUser.set(user.id, others(expenses));
         investmentCategoriesByUser.set(user.id, [
           ...investments,
-          { id, name: moving.name, defaultTarget: cap },
+          { id, name: moving.name, defaultTarget: cap, archived: moving.archived },
         ]);
         const owned = expensesByUser.get(user.id) ?? [];
         expensesByUser.set(user.id, elsewhere(owned));
@@ -406,11 +422,33 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
         return;
       }
       investmentCategoriesByUser.set(user.id, others(investments));
-      categoriesByUser.set(user.id, [...expenses, { id, name: moving.name, defaultLimit: cap }]);
+      categoriesByUser.set(user.id, [
+        ...expenses,
+        { id, name: moving.name, defaultLimit: cap, archived: moving.archived },
+      ]);
       const owned = investmentsByUser.get(user.id) ?? [];
       investmentsByUser.set(user.id, elsewhere(owned));
       expensesByUser.set(user.id, [...(expensesByUser.get(user.id) ?? []), ...claimed(owned)]);
       moveMonthAmounts(targetsByUser, limitsByUser, user.id, id);
+    },
+
+    setCategoryArchived(user, id, archived) {
+      const expenses = categoriesByUser.get(user.id) ?? [];
+      const expenseIndex = expenses.findIndex((category) => category.id === id);
+      if (expenseIndex >= 0) {
+        const next = expenses.slice();
+        next[expenseIndex] = { ...expenses[expenseIndex], archived };
+        categoriesByUser.set(user.id, next);
+        return;
+      }
+      const investments = investmentCategoriesByUser.get(user.id) ?? [];
+      const investmentIndex = investments.findIndex((category) => category.id === id);
+      if (investmentIndex < 0) {
+        throw new UnknownCategoryError();
+      }
+      const next = investments.slice();
+      next[investmentIndex] = { ...investments[investmentIndex], archived };
+      investmentCategoriesByUser.set(user.id, next);
     },
 
     addExpense(user, input) {
@@ -566,8 +604,8 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       const current = monthInTimezone(now(), user.timezone);
       const viewed = month ?? current;
       const disabled = disabledByUser.get(user.id) ?? new Set<FeatureId>();
-      const categories = categoriesByUser.get(user.id) ?? [];
-      const investmentCategories = featureOn(disabled, "investments")
+      const ownedCategories = categoriesByUser.get(user.id) ?? [];
+      const ownedInvestmentCategories = featureOn(disabled, "investments")
         ? (investmentCategoriesByUser.get(user.id) ?? [])
         : [];
       const allExpenses = expensesByUser.get(user.id) ?? [];
@@ -607,10 +645,26 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
           priorExpenses,
           featureOn(disabled, "investments") ? priorInvestments : [],
         );
+      // An archived Category stays on a Month it has Transactions in, so that Month still reads
+      // the way it did. It leaves the Months it is empty in, which is every Month from now on.
+      const categories = ownedCategories.filter(
+        (category) =>
+          !category.archived ||
+          expenses.some((expense) => expense.categoryId === category.id),
+      );
+      const investmentCategories = ownedInvestmentCategories.filter(
+        (category) =>
+          !category.archived ||
+          investments.some((investment) => investment.categoryId === category.id),
+      );
       return {
         month: viewed,
         categories,
         investmentCategories,
+        archivedCategories: ownedCategories.filter((category) => category.archived),
+        archivedInvestmentCategories: ownedInvestmentCategories.filter(
+          (category) => category.archived,
+        ),
         expenses,
         investments,
         incomes,
@@ -663,8 +717,8 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
     },
 
     importBooks(user, books) {
-      categoriesByUser.set(user.id, cloneList(books.categories));
-      investmentCategoriesByUser.set(user.id, cloneList(books.investmentCategories));
+      categoriesByUser.set(user.id, cloneCategories(books.categories));
+      investmentCategoriesByUser.set(user.id, cloneInvestmentCategories(books.investmentCategories));
       expensesByUser.set(user.id, cloneList(books.expenses));
       investmentsByUser.set(user.id, cloneList(books.investments));
       incomesByUser.set(user.id, cloneList(books.incomes));
@@ -722,6 +776,16 @@ function cloneList<T extends object>(items: readonly T[] | undefined): T[] {
   return (items ?? []).map((item) => ({ ...item }));
 }
 
+function cloneCategories(items: readonly ExpenseCategory[] | undefined): ExpenseCategory[] {
+  return (items ?? []).map((item) => ({ ...item, archived: item.archived === true }));
+}
+
+function cloneInvestmentCategories(
+  items: readonly InvestmentCategory[] | undefined,
+): InvestmentCategory[] {
+  return (items ?? []).map((item) => ({ ...item, archived: item.archived === true }));
+}
+
 function dumpMonthAmounts(
   amountsByUser: Map<string, Map<string, Map<string, number>>>,
   userId: string,
@@ -767,17 +831,18 @@ function reordered<T extends { id: string }>(
   ids: readonly string[],
   UnknownError: new () => Error,
 ): T[] {
-  const remaining = new Map(owned.map((item) => [item.id, item]));
-  const ordered: T[] = [];
+  const byId = new Map(owned.map((item) => [item.id, item]));
+  const named: T[] = [];
   for (const id of ids) {
-    const item = remaining.get(id);
+    const item = byId.get(id);
     if (!item) {
       throw new UnknownError();
     }
-    remaining.delete(id);
-    ordered.push(item);
+    named.push(item);
   }
-  return [...ordered, ...remaining.values()];
+  const queue = named.slice();
+  const namedIds = new Set(ids);
+  return owned.map((item) => (namedIds.has(item.id) ? queue.shift()! : item));
 }
 
 function moveMonthAmounts(

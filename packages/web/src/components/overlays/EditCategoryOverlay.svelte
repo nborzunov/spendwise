@@ -10,8 +10,10 @@
   let s = $derived(store.snapshot);
   let category = $derived(
     store.categoryKind === "investment"
-      ? s.investmentCategories.find((entry) => entry.id === store.categoryId)
-      : s.categories.find((entry) => entry.id === store.categoryId),
+      ? (s.investmentCategories.find((entry) => entry.id === store.categoryId) ??
+        s.archivedInvestmentCategories.find((entry) => entry.id === store.categoryId))
+      : (s.categories.find((entry) => entry.id === store.categoryId) ??
+        s.archivedCategories.find((entry) => entry.id === store.categoryId)),
   );
   let capValue = $derived(
     store.categoryKind === "investment"
@@ -87,6 +89,11 @@
     {/if}
     <div class="actions">
       <Cmd label="Save" onclick={() => form.requestSubmit()} />
+      {#if category.archived}
+        <Cmd label="Restore" onclick={() => store.setCategoryArchived(false)} />
+      {:else}
+        <Cmd label="Archive" onclick={() => store.setCategoryArchived(true)} />
+      {/if}
     </div>
   </form>
 {/if}

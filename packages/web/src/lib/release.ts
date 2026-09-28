@@ -18,6 +18,7 @@ export const releases: Release[] = [
       "Show an overspent Category in bold and an untouched one dimmed.",
       "Put Categories in your own order.",
       "Turn an Expense Category into an Investment Category, or back.",
+      "Archive a Category you no longer use.",
     ],
   },
   {

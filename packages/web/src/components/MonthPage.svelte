@@ -5,7 +5,7 @@
   import MonthHead from "./MonthHead.svelte";
   import Footer from "./Footer.svelte";
   import { money } from "../lib/format";
-  import { featureOn, investedIn, spentIn } from "../lib/ledger";
+  import { featureOn, hiddenArchived, investedIn, spentIn } from "../lib/ledger";
   import type { TicketStore } from "../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
@@ -13,6 +13,10 @@
   let s = $derived(store.snapshot);
   let limitsOn = $derived(featureOn(s, "limits"));
   let investmentsOn = $derived(featureOn(s, "investments"));
+  let hiddenExpense = $derived(hiddenArchived(s.categories, s.archivedCategories));
+  let hiddenInvestment = $derived(
+    hiddenArchived(s.investmentCategories, s.archivedInvestmentCategories),
+  );
 
   function expenseAmount(categoryId: string): string {
     const cap = s.limits.find((entry) => entry.categoryId === categoryId);
@@ -104,7 +108,7 @@
     {/if}
   </span>
 </p>
-{#if s.categories.length === 0}
+{#if s.categories.length === 0 && hiddenExpense.length === 0}
   <p class="empty">No Expense Categories yet.</p>
 {:else if reordering === "expense"}
   {#each s.categories as category, index (category.id)}
@@ -120,6 +124,19 @@
       <span>{category.name}</span><span>{expenseAmount(category.id)}</span>
     </button>
   {/each}
+  {#if hiddenExpense.length > 0}
+    <p class="muted">Archived</p>
+    {#each hiddenExpense as category (category.id)}
+      <button
+        type="button"
+        class="line row idle"
+        aria-label={category.name}
+        onclick={() => store.openCategory(category.id, "expense")}
+      >
+        <span>{category.name}</span><span></span>
+      </button>
+    {/each}
+  {/if}
 {/if}
 
 {#if investmentsOn}
@@ -145,7 +162,7 @@
       {/if}
     </span>
   </p>
-  {#if s.investmentCategories.length === 0}
+  {#if s.investmentCategories.length === 0 && hiddenInvestment.length === 0}
     <p class="empty">No Investment Categories yet.</p>
   {:else if reordering === "investment"}
     {#each s.investmentCategories as category, index (category.id)}
@@ -161,6 +178,19 @@
         <span>{category.name}</span><span>{investmentAmount(category.id)}</span>
       </button>
     {/each}
+    {#if hiddenInvestment.length > 0}
+      <p class="muted">Archived</p>
+      {#each hiddenInvestment as category (category.id)}
+        <button
+          type="button"
+          class="line row idle"
+          aria-label={category.name}
+          onclick={() => store.openCategory(category.id, "investment")}
+        >
+          <span>{category.name}</span><span></span>
+        </button>
+      {/each}
+    {/if}
   {/if}
 {/if}
 

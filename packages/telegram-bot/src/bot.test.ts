@@ -96,6 +96,19 @@ Deno.test("a linked chat can add, list, and change categories", async () => {
   reply = await say(bot, 4242, "50");
   expect(reply.text).toBe("This Month's Limit is 50.");
 
+  reply = await tap(bot, 4242, reply, "Edit");
+  reply = await tap(bot, 4242, reply, "Food");
+  reply = await tap(bot, 4242, reply, "Archive");
+  expect(labels(reply)).toContain("Restore");
+  reply = await tap(bot, 4242, reply, "Back");
+  const archivedList = await tap(bot, 4242, reply, "List");
+  expect(archivedList.text).toContain("Food (archived)");
+  reply = await tap(bot, 4242, archivedList, "Back");
+  reply = await tap(bot, 4242, reply, "Edit");
+  reply = await tap(bot, 4242, reply, "Food (archived)");
+  reply = await tap(bot, 4242, reply, "Restore");
+  expect(labels(reply)).toContain("Archive");
+
   const june = await ledger(app, "4242");
   expect(june.categories).toEqual([expect.objectContaining({ name: "Food", defaultLimit: 250 })]);
   expect(june.limits).toEqual([expect.objectContaining({ limit: 50 })]);

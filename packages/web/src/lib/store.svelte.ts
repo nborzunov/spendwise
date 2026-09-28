@@ -2,6 +2,7 @@ import type { LedgerSnapshot, Month, User } from "@finance-tracker/domain";
 import { addMonths } from "./format";
 import {
   featureOn,
+  liveCategories,
   visibleTx,
   type EditTarget,
   type Overlay,
@@ -39,9 +40,16 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
     snapshot = next;
     if (page === "category") {
       // A Category can change kind under us, so follow it rather than bouncing to the Month.
-      if (next.categories.some((category) => category.id === categoryId)) {
+      // Archived Categories leave the Month list but still live on the snapshot, so stay put.
+      if (
+        next.categories.some((category) => category.id === categoryId) ||
+        next.archivedCategories.some((category) => category.id === categoryId)
+      ) {
         categoryKind = "expense";
-      } else if (next.investmentCategories.some((category) => category.id === categoryId)) {
+      } else if (
+        next.investmentCategories.some((category) => category.id === categoryId) ||
+        next.archivedInvestmentCategories.some((category) => category.id === categoryId)
+      ) {
         categoryKind = "investment";
       } else {
         page = "month";
@@ -83,10 +91,10 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
     if (candidate.kind === "investment") {
       return (
         featureOn(snapshot, "investments") &&
-        snapshot.investmentCategories.some((category) => category.id === candidate.id)
+        liveCategories(snapshot.investmentCategories).some((category) => category.id === candidate.id)
       );
     }
-    return snapshot.categories.some((category) => category.id === candidate.id);
+    return liveCategories(snapshot.categories).some((category) => category.id === candidate.id);
   }
 
   return {
@@ -171,6 +179,10 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
       await mutate("/category-order", { method: "PUT", body: { kind, ids } });
     },
 
+    async setCategoryArchived(archived: boolean): Promise<void> {
+      await mutate(`/categories/${categoryId}/archived`, { method: "PATCH", body: { archived } });
+    },
+
     async saveCategory(input: {
       name: string;
       cap: number;
@@ -242,13 +254,13 @@ export function createTicketStore(user: User, initial: LedgerSnapshot) {
       if (pick && pickStillValid(pick)) {
         return;
       }
-      const firstExpense = snapshot.categories[0];
+      const firstExpense = liveCategories(snapshot.categories)[0];
       if (firstExpense) {
         pick = { kind: "expense", id: firstExpense.id };
         return;
       }
       const firstInvestment = featureOn(snapshot, "investments")
-        ? snapshot.investmentCategories[0]
+        ? liveCategories(snapshot.investmentCategories)[0]
         : undefined;
       if (firstInvestment) {
         pick = { kind: "investment", id: firstInvestment.id };

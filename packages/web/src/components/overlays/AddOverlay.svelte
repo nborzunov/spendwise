@@ -3,7 +3,7 @@
   import Dash from "../Dash.svelte";
   import OverlayTitle from "./OverlayTitle.svelte";
   import { defaultDate } from "../../lib/format";
-  import { featureOn, pickEquals, type Pick } from "../../lib/ledger";
+  import { featureOn, liveCategories, pickEquals, type Pick } from "../../lib/ledger";
   import type { TicketStore } from "../../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
@@ -68,10 +68,10 @@
 <OverlayTitle {store} title="ADD" />
 
 <Dash />
-{#if s.categories.length === 0}
+{#if liveCategories(s.categories).length === 0}
   <p class="empty">No Expense Categories.</p>
 {:else}
-  {#each s.categories as category (category.id)}
+  {#each liveCategories(s.categories) as category (category.id)}
     <button
       type="button"
       class="line choice"
@@ -84,9 +84,9 @@
   {/each}
 {/if}
 
-{#if investmentsOn && s.investmentCategories.length > 0}
+{#if investmentsOn && liveCategories(s.investmentCategories).length > 0}
   <Dash />
-  {#each s.investmentCategories as category (category.id)}
+  {#each liveCategories(s.investmentCategories) as category (category.id)}
     <button
       type="button"
       class="line choice"

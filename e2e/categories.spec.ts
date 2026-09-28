@@ -115,3 +115,27 @@ test("a kind change that would collide with an existing name is refused", async 
   await expect(categoryButton(page, "Travel")).toContainText("0 / 400");
   await expect(categoryButton(page, "travel")).toContainText("0 / 200");
 });
+
+test("archiving a Category takes it off this Month until it is restored", async ({ page, request }) => {
+  await signIn(page, request, "category-archive@example.com");
+  await addExpenseCategory(page, "Gym", "50");
+  await addExpenseCategory(page, "Groceries", "400");
+
+  const edit = await openCategoryEdit(page, "Gym");
+  await edit.getByRole("button", { name: "Archive" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await monthCommand(page).click();
+  await expect(categoryButton(page, "Groceries")).toBeVisible();
+  await expect(categoryButton(page, "Gym")).toHaveCount(0);
+  await expect(page.getByText("Archived")).toBeVisible();
+  await page.getByRole("button", { name: "Gym", exact: true }).click();
+
+  await page.getByRole("button", { name: "Edit Category" }).click();
+  await page.getByRole("form", { name: "Edit Category" }).getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await monthCommand(page).click();
+  await expect(categoryButton(page, "Gym")).toBeVisible();
+  await expect(page.getByText("Archived")).toHaveCount(0);
+});

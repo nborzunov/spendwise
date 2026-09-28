@@ -4,12 +4,14 @@ import {
   categoryList,
   categoryName,
   dateInTimezone,
+  editorCategories,
   featureOn,
   formatAmount,
   helpText,
   incomeLine,
   monthReport,
   monthTitle,
+  pickerCategories,
   previousMonths,
   todayReport,
   transactionLine,
@@ -191,6 +193,16 @@ export function createBot(options: {
         prompts.set(event.userId, { type: "category-default", kind, id });
         return reply(event.chatId, kind === "expense" ? "Default Limit?" : "Default Target?", cancelOnly());
       }
+      if (field === "archive") {
+        const current = editorCategories(snapshot, kind).find((category) => category.id === id);
+        const saved = await client.send(String(event.userId), `/categories/${id}/archived`, "PATCH", {
+          archived: !current?.archived,
+        });
+        if (!saved.ok) {
+          return reply(event.chatId, saved.error, categoryMenu());
+        }
+        return categoryEditor(event.chatId, saved.snapshot, kind, id);
+      }
       prompts.set(event.userId, { type: "category-month", kind, id });
       return reply(
         event.chatId,
@@ -200,7 +212,7 @@ export function createBot(options: {
     }
     if (data === "tx:add:expense" || data === "tx:add:investment") {
       const kind: Kind = data.endsWith("investment") ? "investment" : "expense";
-      const categories = kind === "expense" ? snapshot.categories : snapshot.investmentCategories;
+      const categories = pickerCategories(snapshot, kind);
       if (categories.length === 0) {
         const name = kind === "expense" ? "Expense Category" : "Investment Category";
         return reply(event.chatId, `Add an ${name} first.`, transactionMenu(snapshot));
@@ -238,7 +250,10 @@ export function createBot(options: {
       const [, field, kindName, id] = data.split(":");
       const kind = kindName as EntryKind;
       if (field === "category") {
-        const categories = kind === "investment" ? snapshot.investmentCategories : snapshot.categories;
+        const categories = pickerCategories(
+          snapshot,
+          kind === "investment" ? "investment" : "expense",
+        );
         return reply(event.chatId, "Which Category?", [
           ...categories.map((category) => [button(category.name, `setcat:${kind}:${id}:${category.id}`)]),
           [button("Cancel", "cancel")],
@@ -554,10 +569,11 @@ export function createBot(options: {
     typed: { amount: number; description: string },
   ): Promise<ChatReply> {
     const today = dateInTimezone(now(), user.timezone);
-    if (snapshot.categories.length === 0) {
+    const live = pickerCategories(snapshot, "expense");
+    if (live.length === 0) {
       return reply(event.chatId, "Add an Expense Category first.", mainMenu());
     }
-    const matches = snapshot.categories.filter((category) => nameMatches(category.name, typed.description));
+    const matches = live.filter((category) => nameMatches(category.name, typed.description));
     const match = matches.length === 1 ? matches[0] : undefined;
     if (match) {
       return await saveExpense(event, snapshot, {
@@ -574,7 +590,7 @@ export function createBot(options: {
       date: today,
     });
     return reply(event.chatId, "Which Category?", [
-      ...snapshot.categories.map((category) => [button(category.name, `typed:${category.id}`)]),
+      ...live.map((category) => [button(category.name, `typed:${category.id}`)]),
       [button("Cancel", "cancel")],
     ]);
   }
@@ -736,11 +752,19 @@ function cancelOnly(): ChatButton[][] {
 }
 
 function categoryButtons(snapshot: LedgerSnapshot, prefix: string): ChatButton[][] {
-  const rows = snapshot.categories.map((category) => [button(category.name, `${prefix}:expense:${category.id}`)]);
+  const rows = editorCategories(snapshot, "expense").map((category) => [
+    button(
+      category.archived ? `${category.name} (archived)` : category.name,
+      `${prefix}:expense:${category.id}`,
+    ),
+  ]);
   if (featureOn(snapshot, "investments")) {
     rows.push(
-      ...snapshot.investmentCategories.map((category) => [
-        button(category.name, `${prefix}:investment:${category.id}`),
+      ...editorCategories(snapshot, "investment").map((category) => [
+        button(
+          category.archived ? `${category.name} (archived)` : category.name,
+          `${prefix}:investment:${category.id}`,
+        ),
       ]),
     );
   }
@@ -748,13 +772,15 @@ function categoryButtons(snapshot: LedgerSnapshot, prefix: string): ChatButton[]
 }
 
 function categoryEditor(chatId: number, snapshot: LedgerSnapshot, kind: Kind, id: string): ChatReply {
-  const name = categoryName(snapshot, kind, id);
+  const category = editorCategories(snapshot, kind).find((entry) => entry.id === id);
+  const name = category?.name ?? "Category";
   const rows = [[button("Rename", `catfield:name:${kind}:${id}`)]];
   const showCap = kind === "investment" || featureOn(snapshot, "limits");
   if (showCap) {
     rows.push([button("Change default", `catfield:default:${kind}:${id}`)]);
     rows.push([button("Change this month", `catfield:month:${kind}:${id}`)]);
   }
+  rows.push([button(category?.archived ? "Restore" : "Archive", `catfield:archive:${kind}:${id}`)]);
   rows.push([button("Back", "menu:categories")]);
   return reply(chatId, name, rows);
 }

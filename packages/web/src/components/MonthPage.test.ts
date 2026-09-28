@@ -24,8 +24,8 @@ const allFeatures: Feature[] = [
 function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
   return {
     month: { year: 2026, month: 9 },
-    categories: [{ id: "c1", name: "food", defaultLimit: 300 }],
-    investmentCategories: [{ id: "i1", name: "Crypto", defaultTarget: 100 }],
+    categories: [{ id: "c1", name: "food", defaultLimit: 300, archived: false }],
+    investmentCategories: [{ id: "i1", name: "Crypto", defaultTarget: 100, archived: false }],
     expenses: [],
     investments: [],
     incomes: [],
@@ -37,6 +37,8 @@ function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
     openingSet: false,
     limits: [],
     targets: [],
+    archivedCategories: [],
+    archivedInvestmentCategories: [],
     features: allFeatures,
     ...overrides,
   };
@@ -151,9 +153,9 @@ describe("MonthPage Category emphasis", () => {
 });
 
 const threeCategories = [
-  { id: "c1", name: "food", defaultLimit: 300 },
-  { id: "c2", name: "rent", defaultLimit: 900 },
-  { id: "c3", name: "travel", defaultLimit: 100 },
+  { id: "c1", name: "food", defaultLimit: 300, archived: false },
+  { id: "c2", name: "rent", defaultLimit: 900, archived: false },
+  { id: "c3", name: "travel", defaultLimit: 100, archived: false },
 ];
 
 describe("MonthPage Category reordering", () => {
@@ -218,5 +220,31 @@ describe("MonthPage Category reordering", () => {
 
     expect(await screen.findByRole("button", { name: "Reorder Expense Categories" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Move food down" })).toBeNull();
+  });
+});
+
+describe("MonthPage archived Categories", () => {
+  it("lists an archived Category with no spending under Archived", () => {
+    renderMonth(
+      makeSnapshot({
+        categories: [threeCategories[0]],
+        archivedCategories: [{ id: "c2", name: "rent", defaultLimit: 900, archived: true }],
+      }),
+    );
+    expect(screen.getByText("Archived")).toBeInTheDocument();
+    expect(categoryRow("rent")).toHaveClass("idle");
+  });
+
+  it("keeps an archived Category with spending on the Month list", () => {
+    renderMonth(
+      makeSnapshot({
+        categories: [{ id: "c2", name: "rent", defaultLimit: 900, archived: true }],
+        archivedCategories: [{ id: "c2", name: "rent", defaultLimit: 900, archived: true }],
+        expenses: [{ id: "e1", categoryId: "c2", amount: 80, date: "2026-09-04", description: "flat" }],
+        limits: [{ categoryId: "c2", limit: 900, spent: 80, overspend: false }],
+      }),
+    );
+    expect(screen.queryByText("Archived")).toBeNull();
+    expect(categoryRow("rent")).toBeInTheDocument();
   });
 });

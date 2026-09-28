@@ -13,8 +13,10 @@
   let investment = $derived(store.categoryKind === "investment");
   let category = $derived(
     investment
-      ? s.investmentCategories.find((entry) => entry.id === store.categoryId)
-      : s.categories.find((entry) => entry.id === store.categoryId),
+      ? (s.investmentCategories.find((entry) => entry.id === store.categoryId) ??
+        s.archivedInvestmentCategories.find((entry) => entry.id === store.categoryId))
+      : (s.categories.find((entry) => entry.id === store.categoryId) ??
+        s.archivedCategories.find((entry) => entry.id === store.categoryId)),
   );
 
   $effect(() => {

@@ -69,7 +69,7 @@ export async function addTransaction(
 }
 
 export function categoryButton(page: Page, name: string) {
-  return page.getByRole("button", { name: new RegExp(`^${name} `) });
+  return page.getByRole("button", { name: new RegExp(`^${name} \\d`) });
 }
 
 export async function openCategoryEdit(page: Page, name: string) {

@@ -18,8 +18,10 @@ const allFeatures: Feature[] = [
 function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
   return {
     month: { year: 2026, month: 9 },
-    categories: [{ id: "c1", name: "food", defaultLimit: 300 }],
-    investmentCategories: [{ id: "i1", name: "Crypto", defaultTarget: 100 }],
+    categories: [{ id: "c1", name: "food", defaultLimit: 300, archived: false }],
+    investmentCategories: [{ id: "i1", name: "Crypto", defaultTarget: 100, archived: false }],
+    archivedCategories: [],
+    archivedInvestmentCategories: [],
     expenses: [],
     investments: [],
     incomes: [],
