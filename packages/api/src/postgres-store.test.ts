@@ -8,7 +8,7 @@ import { postgresStore } from "./books-store.ts";
 const url = Deno.env.get("TEST_DATABASE_URL");
 
 Deno.test({
-  name: "postgres store round-trips a User and books",
+  name: "a User's email and timezone come back as saved",
   ignore: !url,
   fn: async () => {
     const store = postgresStore(url as string);
@@ -19,6 +19,20 @@ Deno.test({
     };
     await store.saveUser(user);
     expect(await store.loadUser(user.email)).toEqual(user);
+  },
+});
+
+Deno.test({
+  name: "Categories, Transactions, Limits, Targets, Opening, and disabled Features come back unchanged",
+  ignore: !url,
+  fn: async () => {
+    const store = postgresStore(url as string);
+    const user = {
+      id: randomBytes(16).toString("hex"),
+      email: `ada-${randomBytes(8).toString("hex")}@example.com`,
+      timezone: "Europe/Berlin",
+    };
+    await store.saveUser(user);
 
     const books = {
       categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
@@ -52,7 +66,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "postgres store migrates a JSON books blob into rows",
+  name: "an older JSON books blob migrates into rows",
   ignore: !url,
   fn: async () => {
     const pool = new Pool({ connectionString: url });
@@ -126,7 +140,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "postgres store keeps the order the User chose for their Categories",
+  name: "Category order survives a save",
   ignore: !url,
   fn: async () => {
     const store = postgresStore(url as string);
@@ -170,7 +184,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "postgres store round-trips an archived Category",
+  name: "an archived Category survives a save",
   ignore: !url,
   fn: async () => {
     const store = postgresStore(url as string);
@@ -205,7 +219,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "postgres store reads Categories written before ordering in insertion order",
+  name: "Categories written before ordering come back in insertion order",
   ignore: !url,
   fn: async () => {
     const store = postgresStore(url as string);
@@ -242,7 +256,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "postgres store keeps an Expense as its own row",
+  name: "an Expense stays its own stored row",
   ignore: !url,
   fn: async () => {
     const store = postgresStore(url as string);
