@@ -15,7 +15,7 @@ const TAMPERED_INIT =
 
 const now = () => new Date(1750000000 * 1000);
 
-Deno.test("a signed-in session can link a verified chat, and that chat reaches the same ledger", async () => {
+Deno.test("a signed-in User can link a verified chat, and that chat reaches the same ledger", async () => {
   const { app, cookie } = await signedIn("ada@example.com");
   const categoryId = await createCategory(app, cookie, "Groceries");
   const linked = await link(app, cookie, ADA_INIT);
@@ -45,21 +45,31 @@ Deno.test("a signed-in session can link a verified chat, and that chat reaches t
   });
 });
 
-Deno.test("a forged or tampered Telegram payload links nothing", async () => {
+Deno.test("a forged Telegram payload links nothing", async () => {
   const { app, cookie } = await signedIn("ada@example.com");
   const forged = await link(app, cookie, FORGED_INIT);
   expect(forged.status).toBe(401);
+  expect((await app.request("/ledger", { headers: bot("4242") })).status).toBe(401);
+  expect((await app.request("/me", { headers: { cookie } })).status).toBe(200);
+});
+
+Deno.test("a tampered Telegram payload links nothing", async () => {
+  const { app, cookie } = await signedIn("ada@example.com");
   const tampered = await link(app, cookie, TAMPERED_INIT);
   expect(tampered.status).toBe(401);
-  const supplied = await link(app, cookie, ADA_INIT, { telegramUserId: "9999" });
-  expect(supplied.status).toBe(200);
-
-  expect((await app.request("/ledger", { headers: bot("4242") })).status).toBe(200);
   expect((await app.request("/ledger", { headers: bot("9999") })).status).toBe(401);
   expect((await app.request("/me", { headers: { cookie } })).status).toBe(200);
 });
 
-Deno.test("a Telegram payload older than one day is rejected", async () => {
+Deno.test("a supplied chat id does not replace the verified User", async () => {
+  const { app, cookie } = await signedIn("ada@example.com");
+  const supplied = await link(app, cookie, ADA_INIT, { telegramUserId: "9999" });
+  expect(supplied.status).toBe(200);
+  expect((await app.request("/ledger", { headers: bot("4242") })).status).toBe(200);
+  expect((await app.request("/ledger", { headers: bot("9999") })).status).toBe(401);
+});
+
+Deno.test("a day-old Telegram payload links nothing", async () => {
   const mailer = recordingMailer();
   const app = createApp({
     mailer,
@@ -73,7 +83,7 @@ Deno.test("a Telegram payload older than one day is rejected", async () => {
   expect((await app.request("/ledger", { headers: bot("4242") })).status).toBe(401);
 });
 
-Deno.test("signing in as someone else moves the chat, and the same User links again quietly", async () => {
+Deno.test("linking the same User again stays quiet", async () => {
   const mailer = recordingMailer();
   const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
   const ada = await signIn(app, mailer, "ada@example.com");
@@ -84,6 +94,14 @@ Deno.test("signing in as someone else moves the chat, and the same User links ag
   expect(await adaLedger.json()).toMatchObject({
     categories: [expect.objectContaining({ name: "Groceries" })],
   });
+});
+
+Deno.test("signing in as someone else moves the chat", async () => {
+  const mailer = recordingMailer();
+  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
+  const ada = await signIn(app, mailer, "ada@example.com");
+  await createCategory(app, ada, "Groceries");
+  expect((await link(app, ada, ADA_INIT)).status).toBe(200);
 
   const bob = await signIn(app, mailer, "bob@example.com");
   await createCategory(app, bob, "Rent");
@@ -98,7 +116,7 @@ Deno.test("signing in as someone else moves the chat, and the same User links ag
   });
 });
 
-Deno.test("another chat keeps its own books, and an id without the bot credential is rejected", async () => {
+Deno.test("another chat keeps its own books", async () => {
   const mailer = recordingMailer();
   const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
   const ada = await signIn(app, mailer, "ada@example.com");
@@ -116,8 +134,23 @@ Deno.test("another chat keeps its own books, and an id without the bot credentia
   expect(await bobLedger.json()).toMatchObject({
     categories: [expect.objectContaining({ name: "Rent" })],
   });
+});
+
+Deno.test("an unlinked chat id is rejected", async () => {
+  const mailer = recordingMailer();
+  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
+  const ada = await signIn(app, mailer, "ada@example.com");
+  await link(app, ada, ADA_INIT);
 
   expect((await app.request("/ledger", { headers: bot("1") })).status).toBe(401);
+});
+
+Deno.test("an id without the bot credential is rejected", async () => {
+  const mailer = recordingMailer();
+  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
+  const ada = await signIn(app, mailer, "ada@example.com");
+  await link(app, ada, ADA_INIT);
+
   expect(
     (
       await app.request("/ledger", {
