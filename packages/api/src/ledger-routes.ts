@@ -30,6 +30,7 @@ export function mountLedgerRoutes(
   },
 ): void {
   const { ledger, store, sessionUser } = options;
+  const writes = new Map<string, Promise<void>>();
 
   app.get("/ledger", readMonth);
   app.post("/expense-categories", createExpenseCategory);
@@ -178,13 +179,34 @@ export function mountLedgerRoutes(
       return context.json({ error: "signed out" }, 401);
     }
     const body = await readBody(context);
-    try {
-      run(user, body);
-    } catch (error) {
-      return ledgerFailure(context, error);
-    }
-    await store.saveBooks(user.id, ledger.exportBooks(user));
-    return context.json(ledger.snapshot(user));
+    const idempotencyKey = context.req.header("idempotency-key") || undefined;
+    // A save writes the whole books snapshot. The next change waits until that
+    // write finishes, so an earlier snapshot cannot replace a later one.
+    return writeInTurn(user.id, async () => {
+      if (idempotencyKey && (await store.hasIdempotencyKey(user.id, idempotencyKey))) {
+        return context.json(ledger.snapshot(user));
+      }
+      try {
+        run(user, body);
+      } catch (error) {
+        return ledgerFailure(context, error);
+      }
+      await store.saveBooks(user.id, ledger.exportBooks(user), idempotencyKey);
+      return context.json(ledger.snapshot(user));
+    });
+  }
+
+  function writeInTurn(userId: string, write: () => Promise<Response>): Promise<Response> {
+    const previous = writes.get(userId) ?? Promise.resolve();
+    const done = previous.catch(() => undefined).then(write);
+    writes.set(
+      userId,
+      done.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return done;
   }
 }
 

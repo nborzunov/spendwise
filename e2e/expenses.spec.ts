@@ -65,6 +65,42 @@ test("a signed-in User can add an Expense to a Category and see used / cap", asy
   await expect(page.getByText("No Transactions.")).toBeVisible();
 });
 
+test("tapping Add again before the Expense saves records it once", async ({ page, request }) => {
+  await signIn(page, request, "double-add@example.com");
+  await addExpenseCategory(page, "Groceries", "400");
+
+  let releaseSave = () => {};
+  const saveHeld = new Promise<void>((resolve) => {
+    releaseSave = resolve;
+  });
+  await page.route("**/expenses", async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    await saveHeld;
+    await route.continue();
+  });
+
+  try {
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    const sheet = page.getByRole("form", { name: "Add Transaction" });
+    await sheet.getByLabel("Amount").fill("12.5");
+    await sheet.getByLabel("Description").fill("market");
+    const add = sheet.getByRole("button", { name: "Add Expense", exact: true });
+    await add.click();
+    await add.click();
+    releaseSave();
+
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(categoryButton(page, "Groceries")).toContainText("12.5 / 400");
+    await page.getByRole("button", { name: "Transactions" }).click();
+    await expect(page.getByRole("button", { name: /market/ })).toHaveCount(1);
+  } finally {
+    releaseSave();
+  }
+});
+
 test("Add Transaction does not leave an empty Investment block", async ({ page, request }) => {
   await signIn(page, request, "add-empty-invest@example.com");
   await addExpenseCategory(page, "Groceries", "400");

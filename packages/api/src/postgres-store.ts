@@ -45,11 +45,18 @@ export function postgresStore(url: string): BooksStore {
     return readBooks(await db(), userId);
   }
 
-  async function saveBooks(userId: string, books: Books): Promise<void> {
+  async function saveBooks(userId: string, books: Books, idempotencyKey?: string): Promise<void> {
     const client = await (await db()).connect();
     try {
       await client.query("BEGIN");
       await writeBooks(client, userId, books);
+      if (idempotencyKey) {
+        await client.query(
+          `INSERT INTO idempotency_keys (user_id, key) VALUES ($1, $2)
+           ON CONFLICT (user_id, key) DO NOTHING`,
+          [userId, idempotencyKey],
+        );
+      }
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");
@@ -57,6 +64,13 @@ export function postgresStore(url: string): BooksStore {
     } finally {
       client.release();
     }
+  }
+
+  async function hasIdempotencyKey(userId: string, key: string): Promise<boolean> {
+    const result = await (
+      await db()
+    ).query("SELECT 1 FROM idempotency_keys WHERE user_id = $1 AND key = $2", [userId, key]);
+    return (result.rowCount ?? 0) > 0;
   }
 
   async function linkTelegram(telegramUserId: string, userId: string): Promise<void> {
@@ -84,6 +98,7 @@ export function postgresStore(url: string): BooksStore {
     saveUser,
     loadBooks,
     saveBooks,
+    hasIdempotencyKey,
     linkTelegram,
     userIdForTelegram,
   };
@@ -101,6 +116,13 @@ async function ensureTables(pool: Pool): Promise<void> {
     CREATE TABLE IF NOT EXISTS telegram_links (
       telegram_user_id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users (id)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      user_id TEXT NOT NULL REFERENCES users (id),
+      key TEXT NOT NULL,
+      PRIMARY KEY (user_id, key)
     )
   `);
   await pool.query(`

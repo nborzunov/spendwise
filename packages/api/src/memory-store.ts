@@ -6,6 +6,7 @@ export function memoryStore(): BooksStore {
   const usersById = new Map<string, User>();
   const books = new Map<string, Books>();
   const telegramLinks = new Map<string, string>();
+  const idempotencyKeys = new Map<string, Set<string>>();
 
   async function loadUser(email: string): Promise<User | undefined> {
     const user = users.get(email);
@@ -27,8 +28,18 @@ export function memoryStore(): BooksStore {
     return stored ? structuredClone(stored) : undefined;
   }
 
-  async function saveBooks(userId: string, state: Books): Promise<void> {
+  async function saveBooks(userId: string, state: Books, idempotencyKey?: string): Promise<void> {
     books.set(userId, structuredClone(state));
+    if (!idempotencyKey) {
+      return;
+    }
+    const keys = idempotencyKeys.get(userId) ?? new Set<string>();
+    keys.add(idempotencyKey);
+    idempotencyKeys.set(userId, keys);
+  }
+
+  async function hasIdempotencyKey(userId: string, key: string): Promise<boolean> {
+    return idempotencyKeys.get(userId)?.has(key) ?? false;
   }
 
   async function linkTelegram(telegramUserId: string, userId: string): Promise<void> {
@@ -45,6 +56,7 @@ export function memoryStore(): BooksStore {
     saveUser,
     loadBooks,
     saveBooks,
+    hasIdempotencyKey,
     linkTelegram,
     userIdForTelegram,
   };
