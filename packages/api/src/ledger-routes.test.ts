@@ -1,3 +1,4 @@
+import type { Books } from "@finance-tracker/domain";
 import { expect } from "jsr:@std/expect";
 import { createApp } from "./app.ts";
 import { memoryStore } from "./books-store.ts";
@@ -29,6 +30,68 @@ Deno.test("an Expense survives a process restart when the store is shared", asyn
     expenses: [expect.objectContaining({ amount: 12, description: "lidl" })],
     categories: [expect.objectContaining({ name: "Groceries" })],
   });
+});
+
+Deno.test("two Expenses saved at the same time both remain after a restart", async () => {
+  const inner = memoryStore();
+  let releaseFirstSave: () => void = () => {};
+  let expenseSaves = 0;
+  let markFirstSaveEntered: () => void = () => {};
+  let markSecondSaveEntered: () => void = () => {};
+  const firstSaveEntered = new Promise<void>((resolve) => {
+    markFirstSaveEntered = resolve;
+  });
+  const secondSaveEntered = new Promise<void>((resolve) => {
+    markSecondSaveEntered = resolve;
+  });
+  const store = {
+    ...inner,
+    async saveBooks(userId: string, books: Books) {
+      if (books.expenses.length > 0) {
+        expenseSaves += 1;
+        if (expenseSaves === 1) {
+          markFirstSaveEntered();
+          await new Promise<void>((resolve) => {
+            releaseFirstSave = resolve;
+          });
+        }
+        if (expenseSaves === 2) {
+          markSecondSaveEntered();
+        }
+      }
+      await inner.saveBooks(userId, books);
+    },
+  };
+
+  const sessionSecret = "test-session-secret";
+  const mailer = recordingMailer();
+  const now = () => new Date("2026-09-04T10:00:00Z");
+  const app = createApp({ mailer, sessionSecret, store, now });
+  const cookie = await signInOn(app, mailer, "ada@example.com");
+  const categoryId = await createCategory(app, cookie, "Groceries");
+  const expense = (amount: number, description: string) =>
+    app.request("/expenses", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ categoryId, amount, date: "2026-09-04", description }),
+    });
+
+  const first = expense(12, "lidl");
+  await firstSaveEntered;
+  const second = expense(4, "bread");
+  await Promise.race([secondSaveEntered, new Promise((resolve) => setTimeout(resolve, 200))]);
+  releaseFirstSave();
+  expect((await first).status).toBe(200);
+  expect((await second).status).toBe(200);
+
+  const restarted = createApp({ mailer: recordingMailer(), sessionSecret, store: inner, now });
+  const listed = await restarted.request("/ledger", { headers: { cookie } });
+  expect(listed.status).toBe(200);
+  const body = (await listed.json()) as { expenses: { amount: number; description: string }[] };
+  expect(body.expenses.map((expense) => [expense.amount, expense.description])).toEqual([
+    [12, "lidl"],
+    [4, "bread"],
+  ]);
 });
 
 Deno.test("a signed-in User can create an Expense Category, add an Expense, and see it in this Month", async () => {

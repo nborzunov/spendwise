@@ -10,6 +10,7 @@ export type LedgerClient = {
     path: string,
     method: string,
     body?: Record<string, unknown>,
+    idempotencyKey?: string,
   ): Promise<LedgerResult>;
 };
 
@@ -47,10 +48,11 @@ export function createLedgerClient(options: {
       }
       return (await response.json()) as LedgerSnapshot;
     },
-    async send(telegramUserId, path, method, body) {
+    async send(telegramUserId, path, method, body, idempotencyKey) {
       const response = await request(telegramUserId, path, {
         method,
         body: body ? JSON.stringify(body) : undefined,
+        headers: idempotencyKey ? { "idempotency-key": idempotencyKey } : undefined,
       });
       const payload = (await response.json().catch(() => ({}))) as LedgerSnapshot & { error?: string };
       if (!response.ok) {

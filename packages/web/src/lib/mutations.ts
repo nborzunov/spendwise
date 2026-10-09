@@ -110,6 +110,8 @@ export function createMutations(deps: {
     }
   }
 
+  let adding = false;
+
   return {
     mutate,
 
@@ -143,19 +145,27 @@ export function createMutations(deps: {
     },
 
     async addTransaction(input: TransactionInput): Promise<void> {
+      if (adding) {
+        return;
+      }
       const pick = deps.screen.pick;
       if (!pick) {
         deps.setStatus("Choose a Category or Income.");
         return;
       }
-      if (pick.kind === "income") {
-        await mutate("/incomes", { method: "POST", body: { ...input } });
-        return;
+      adding = true;
+      try {
+        if (pick.kind === "income") {
+          await mutate("/incomes", { method: "POST", body: { ...input } });
+          return;
+        }
+        await mutate(pick.kind === "investment" ? "/investments" : "/expenses", {
+          method: "POST",
+          body: { ...input, categoryId: pick.id },
+        });
+      } finally {
+        adding = false;
       }
-      await mutate(pick.kind === "investment" ? "/investments" : "/expenses", {
-        method: "POST",
-        body: { ...input, categoryId: pick.id },
-      });
     },
 
     async saveEdit(input: TransactionInput): Promise<void> {

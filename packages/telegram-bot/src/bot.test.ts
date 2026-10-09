@@ -1,5 +1,6 @@
 import { expect } from "jsr:@std/expect";
 import { createApp } from "../../api/src/app.ts";
+import { memoryStore } from "../../api/src/books-store.ts";
 import { createBot, type ChatReply, type TelegramUpdate } from "./bot.ts";
 
 const BOT_TOKEN = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
@@ -162,6 +163,37 @@ Deno.test("a typed Expense posts when the Category name matches", async () => {
   expect(posted.text).toContain("Saved.");
   expect(labels(posted)).not.toContain("Groceries");
   expect((await ledger(app, "4242")).expenses).toEqual([
+    expect.objectContaining({ amount: 12, description: "Groceries" }),
+  ]);
+});
+
+Deno.test("a typed Expense delivered again records one Expense", async () => {
+  const { bot, now, store } = await session();
+  await addExpenseCategory(bot, "Groceries", "400");
+  const update: TelegramUpdate = {
+    update_id: 77,
+    message: { chat: { id: 4242, type: "private" }, from: { id: 4242 }, text: "12 Groceries" },
+  };
+  const posted = await bot.handle(update);
+  expect(posted[0]?.text).toContain("Saved.");
+
+  const restartedApp = createApp({
+    mailer: recordingMailer(),
+    now,
+    store,
+    botToken: BOT_TOKEN,
+    botCredential: BOT_CREDENTIAL,
+  });
+  const restarted = createBot({
+    apiBase: "http://ledger.test/",
+    credential: BOT_CREDENTIAL,
+    signInUrl: SIGN_IN_URL,
+    fetchImpl: appFetch(restartedApp),
+    now,
+  });
+  await restarted.handle(update);
+
+  expect((await ledger(restartedApp, "4242")).expenses).toEqual([
     expect.objectContaining({ amount: 12, description: "Groceries" }),
   ]);
 });
@@ -483,7 +515,8 @@ type LedgerBody = {
 async function session(options: { link?: boolean; now?: () => Date } = {}) {
   const now = options.now ?? NOW;
   const mailer = recordingMailer();
-  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
+  const store = memoryStore();
+  const app = createApp({ mailer, now, store, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
   const cookie =
     options.link === false ? "" : await link(app, mailer, "ada@example.com", ADA_INIT);
   const bot = createBot({
@@ -493,7 +526,7 @@ async function session(options: { link?: boolean; now?: () => Date } = {}) {
     fetchImpl: appFetch(app),
     now,
   });
-  return { app, bot, cookie, now };
+  return { app, bot, cookie, now, store };
 }
 
 async function link(
@@ -588,16 +621,18 @@ async function tap(bot: ReturnType<typeof createBot>, userId: number, reply: Cha
   return one(await bot.handle(callback(userId, button.data)));
 }
 
+let nextUpdateId = 1;
+
 function message(userId: number, extra: Record<string, unknown>): TelegramUpdate {
   return {
-    update_id: 1,
+    update_id: nextUpdateId++,
     message: { chat: { id: userId, type: "private" }, from: { id: userId }, ...extra },
   };
 }
 
 function callback(userId: number, data: string): TelegramUpdate {
   return {
-    update_id: 1,
+    update_id: nextUpdateId++,
     callback_query: {
       id: "cb",
       from: { id: userId },
