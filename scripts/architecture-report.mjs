@@ -7,18 +7,26 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "architecture-report");
 
-/** @typedef {{ name: string, ok: boolean, detail: string, exitCode: number }} ToolResult */
+/**
+ * @typedef {{
+ *   name: string,
+ *   ok: boolean,
+ *   detail: string,
+ *   exitCode: number,
+ *   href: string,
+ *   embed: string,
+ * }} ToolResult
+ */
 
 /**
  * @param {string} command
  * @param {string[]} args
- * @param {{ cwd?: string, shell?: boolean }} [opts]
+ * @param {{ cwd?: string }} [opts]
  */
 function run(command, args, opts = {}) {
   const result = spawnSync(command, args, {
     cwd: opts.cwd ?? root,
     encoding: "utf8",
-    shell: opts.shell ?? false,
     env: process.env,
     maxBuffer: 32 * 1024 * 1024,
   });
@@ -40,15 +48,25 @@ function section(title, body) {
 
 /**
  * @param {ToolResult[]} results
- * @param {{ cycles: number, orphans: number, knipIssues: number, clones: number, packagesMermaid: string, knipMd: boolean }} metrics
+ * @param {{ cycles: number, orphans: number, knipIssues: number, clones: number, moduleMermaid: string }} metrics
  */
 function renderIndex(results, metrics) {
   const generatedAt = new Date().toISOString();
-  const rows = results
-    .map(
-      (r) =>
-        `<tr><td>${r.name}</td><td class="${r.ok ? "ok" : "warn"}">${r.ok ? "ok" : "findings"}</td><td>${escapeHtml(r.detail)}</td></tr>`,
-    )
+  const nested = results
+    .map((r) => {
+      const status = r.ok ? "ok" : "findings";
+      return `<details class="tool" ${r.ok ? "" : "open"}>
+  <summary>
+    <span class="tool-name"><a href="${escapeHtml(r.href)}">${escapeHtml(r.name)}</a></span>
+    <span class="${r.ok ? "ok" : "warn"}">${status}</span>
+    <span class="tool-detail">${escapeHtml(r.detail)}</span>
+  </summary>
+  <div class="embed">
+    <p class="embed-bar"><a href="${escapeHtml(r.href)}" target="_blank" rel="noreferrer">Open full report ↗</a></p>
+    <iframe src="${escapeHtml(r.embed)}" title="${escapeHtml(r.name)} report" loading="lazy"></iframe>
+  </div>
+</details>`;
+    })
     .join("\n");
 
   return `<!doctype html>
@@ -58,28 +76,37 @@ function renderIndex(results, metrics) {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Architecture report</title>
   <style>
-    :root { color-scheme: light dark; --fg: CanvasText; --muted: color-mix(in oklab, CanvasText 55%, Canvas); --line: color-mix(in oklab, CanvasText 18%, Canvas); --ok: #1a7f37; --warn: #9a6700; }
-    body { font: 16px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 56rem; padding: 2rem 1.25rem 4rem; color: var(--fg); }
+    :root { color-scheme: light dark; --fg: CanvasText; --muted: color-mix(in oklab, CanvasText 55%, Canvas); --line: color-mix(in oklab, CanvasText 18%, Canvas); --ok: #1a7f37; --warn: #9a6700; --panel: color-mix(in oklab, Canvas 92%, CanvasText 8%); }
+    body { font: 16px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 72rem; padding: 2rem 1.25rem 4rem; color: var(--fg); }
     h1 { font-size: 1.75rem; margin: 0 0 0.25rem; }
     h2 { font-size: 1.15rem; margin: 2rem 0 0.75rem; }
-    p, li { color: var(--muted); }
+    p { color: var(--muted); }
     .meta { font-size: 0.9rem; margin-bottom: 1.5rem; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-    th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-    .ok { color: var(--ok); font-weight: 600; }
-    .warn { color: var(--warn); font-weight: 600; }
     .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0.75rem; margin: 1rem 0 0; }
     .card { border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.85rem 0.9rem; }
     .card strong { display: block; font-size: 1.5rem; color: var(--fg); }
     .card span { font-size: 0.85rem; color: var(--muted); }
     a { color: inherit; }
-    pre.mermaid { overflow: auto; border: 1px solid var(--line); border-radius: 0.5rem; padding: 1rem; background: color-mix(in oklab, Canvas 92%, CanvasText 8%); color: var(--fg); font-size: 0.85rem; }
-    ul.links { padding-left: 1.2rem; }
+    .ok { color: var(--ok); font-weight: 600; }
+    .warn { color: var(--warn); font-weight: 600; }
+    details.tool { border: 1px solid var(--line); border-radius: 0.5rem; margin: 0.65rem 0; overflow: hidden; background: var(--panel); }
+    details.tool > summary { cursor: pointer; list-style: none; display: grid; grid-template-columns: minmax(8rem, 12rem) 5.5rem 1fr; gap: 0.75rem; align-items: baseline; padding: 0.85rem 1rem; }
+    details.tool > summary::-webkit-details-marker { display: none; }
+    details.tool > summary .tool-name { font-weight: 600; }
+    details.tool > summary .tool-detail { color: var(--muted); font-size: 0.92rem; }
+    .embed { border-top: 1px solid var(--line); background: Canvas; }
+    .embed-bar { margin: 0; padding: 0.55rem 1rem; font-size: 0.9rem; border-bottom: 1px solid var(--line); }
+    .embed iframe { display: block; width: 100%; height: min(70vh, 48rem); border: 0; background: Canvas; }
+    .map-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 0.5rem; padding: 1rem; background: var(--panel); }
+    .map-wrap .mermaid { min-width: 64rem; }
   </style>
   <script type="module">
     import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
-    mermaid.initialize({ startOnLoad: true, theme: "neutral" });
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: "neutral",
+      flowchart: { curve: "basis", nodeSpacing: 28, rankSpacing: 48, padding: 12 },
+    });
   </script>
 </head>
 <body>
@@ -89,31 +116,72 @@ function renderIndex(results, metrics) {
   ${section(
     "Snapshot",
     `<div class="cards">
-      <div class="card"><strong>${metrics.cycles}</strong><span>circular chains</span></div>
+      <div class="card"><strong>${metrics.cycles}</strong><span>circular edges</span></div>
       <div class="card"><strong>${metrics.orphans}</strong><span>orphan modules</span></div>
       <div class="card"><strong>${metrics.knipIssues}</strong><span>knip issues</span></div>
       <div class="card"><strong>${metrics.clones}</strong><span>clone groups</span></div>
     </div>`,
   )}
 
-  ${section("Tool runs", `<table><thead><tr><th>Tool</th><th>Status</th><th>Detail</th></tr></thead><tbody>\n${rows}\n</tbody></table>`)}
-
   ${section(
-    "Package map",
-    metrics.packagesMermaid
-      ? `<p>Collapsed import graph across packages (and e2e/scripts).</p><pre class="mermaid">${escapeHtml(metrics.packagesMermaid)}</pre>`
-      : `<p>No Mermaid package map was produced.</p>`,
+    "Tool runs",
+    `<p>Expand a tool to read its report here, or open the full page.</p>\n${nested}`,
   )}
 
   ${section(
-    "Details",
-    `<ul class="links">
-      <li><a href="./deps.html">dependency-cruiser graph</a> · <a href="./deps.txt">text report</a></li>
-      <li><a href="./knip.json">knip JSON</a>${metrics.knipMd ? ' · <a href="./knip.md">knip markdown</a>' : ""}</li>
-      <li><a href="./jscpd/html/index.html">jscpd HTML</a> · <a href="./jscpd/jscpd-report.json">jscpd JSON</a></li>
-      <li><a href="./summary.json">summary.json</a></li>
-    </ul>`,
+    "Module map",
+    metrics.moduleMermaid
+      ? `<p>Import graph by module, grouped by package (tests omitted). Scroll sideways if needed.</p>
+    <div class="map-wrap"><pre class="mermaid">${escapeHtml(metrics.moduleMermaid)}</pre></div>
+    <p><a href="./modules.mmd">modules.mmd</a> · <a href="./deps.html">interactive dependency-cruiser graph</a></p>`
+      : `<p>No module map was produced. See <a href="./deps.html">deps.html</a>.</p>`,
   )}
+</body>
+</html>
+`;
+}
+
+/** @param {string} markdown */
+function markdownToHtmlPage(markdown) {
+  const body = escapeHtml(markdown)
+    .replaceAll(/^### (.+)$/gm, "<h3>$1</h3>")
+    .replaceAll(/^## (.+)$/gm, "<h2>$1</h2>")
+    .replaceAll(/^# (.+)$/gm, "<h1>$1</h1>")
+    .replaceAll(
+      /^\|(.+)\|$/gm,
+      (row) =>
+        `<tr>${row
+          .slice(1, -1)
+          .split("|")
+          .map((cell) => `<td>${cell.trim()}</td>`)
+          .join("")}</tr>`,
+    )
+    .replaceAll(/(?:<tr>.*?<\/tr>\n?)+/gs, (table) => {
+      const rows = table.trim().split("\n");
+      if (rows.length < 2) return table;
+      const head = rows[0].replaceAll("<td>", "<th>").replaceAll("</td>", "</th>");
+      const bodyRows = rows.slice(2).join("\n");
+      return `<table>${head}${bodyRows}</table>`;
+    });
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>knip report</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 15px/1.45 system-ui, sans-serif; margin: 1.25rem; }
+    h1, h2, h3 { line-height: 1.2; }
+    table { border-collapse: collapse; width: 100%; margin: 0.75rem 0 1.5rem; }
+    th, td { border: 1px solid color-mix(in oklab, CanvasText 18%, Canvas); padding: 0.4rem 0.55rem; text-align: left; vertical-align: top; }
+    th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+${body}
 </body>
 </html>
 `;
@@ -129,7 +197,7 @@ function escapeHtml(value) {
 }
 
 /** @param {string} source */
-function packageBucket(source) {
+function packageOf(source) {
   const packageMatch = source.match(/^packages\/([^/]+)/);
   if (packageMatch) return packageMatch[1];
   if (source.startsWith("e2e/") || source === "e2e") return "e2e";
@@ -137,9 +205,38 @@ function packageBucket(source) {
   return null;
 }
 
+/** @param {string} source */
+function moduleLabel(source) {
+  const cleaned = source
+    .replace(/^packages\//, "")
+    .replace(/\.svelte$/, "")
+    .replace(/\.tsx?$/, "")
+    .replace(/\.mjs$/, "")
+    .replace(/\.cjs$/, "")
+    .replace(/\.js$/, "");
+  const pkg = packageOf(source);
+  if (!pkg) return cleaned;
+  const rest = cleaned.slice(pkg.length + 1).replace(/^src\//, "");
+  return rest || pkg;
+}
+
+/** @param {string} source */
+function isMapNoise(source) {
+  return (
+    /\.(test|spec)\.[cm]?[jt]sx?$/.test(source) ||
+    /\/vitest\.setup\./.test(source) ||
+    /\/vite\.config\./.test(source) ||
+    /\/vitest\.config\./.test(source) ||
+    /\/svelte\.config\./.test(source) ||
+    source.startsWith("node_modules/") ||
+    source.startsWith("jsr:") ||
+    source.startsWith("npm:")
+  );
+}
+
 /** @param {string} name */
 function mermaidId(name) {
-  return name.replaceAll(/[^a-zA-Z0-9_]/g, "_");
+  return `n_${name.replaceAll(/[^a-zA-Z0-9]/g, "_")}`;
 }
 
 /**
@@ -148,6 +245,59 @@ function mermaidId(name) {
  */
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {Array<Record<string, unknown>>} modules
+ */
+function buildModuleMermaid(modules) {
+  /** @type {Map<string, Set<string>>} */
+  const byPackage = new Map();
+  /** @type {Set<string>} */
+  const edges = new Set();
+  /** @type {Set<string>} */
+  const nodes = new Set();
+
+  for (const mod of modules) {
+    if (typeof mod.source !== "string" || isMapNoise(mod.source)) continue;
+    const fromPkg = packageOf(mod.source);
+    if (!fromPkg) continue;
+    nodes.add(mod.source);
+    if (!byPackage.has(fromPkg)) byPackage.set(fromPkg, new Set());
+    byPackage.get(fromPkg)?.add(mod.source);
+
+    if (!Array.isArray(mod.dependencies)) continue;
+    for (const dep of mod.dependencies) {
+      if (!isRecord(dep) || typeof dep.resolved !== "string") continue;
+      if (isMapNoise(dep.resolved)) continue;
+      const toPkg = packageOf(dep.resolved);
+      if (!toPkg) continue;
+      nodes.add(dep.resolved);
+      if (!byPackage.has(toPkg)) byPackage.set(toPkg, new Set());
+      byPackage.get(toPkg)?.add(dep.resolved);
+      edges.add(`${mod.source}\0${dep.resolved}`);
+    }
+  }
+
+  const lines = ["flowchart TB"];
+  for (const pkg of [...byPackage.keys()].sort()) {
+    const subgraphId = mermaidId(`pkg_${pkg}`);
+    lines.push(`  subgraph ${subgraphId}["${pkg}"]`);
+    lines.push("    direction TB");
+    for (const source of [...(byPackage.get(pkg) ?? [])].sort()) {
+      if (!nodes.has(source)) continue;
+      lines.push(`    ${mermaidId(source)}["${moduleLabel(source)}"]`);
+    }
+    lines.push("  end");
+  }
+
+  for (const edge of [...edges].sort()) {
+    const [from, to] = edge.split("\0");
+    if (!nodes.has(from) || !nodes.has(to)) continue;
+    lines.push(`  ${mermaidId(from)} --> ${mermaidId(to)}`);
+  }
+
+  return lines.join("\n");
 }
 
 async function main() {
@@ -196,42 +346,21 @@ async function main() {
   let cycles = 0;
   let orphans = 0;
   /** @type {string} */
-  let packagesMermaid = "";
+  let moduleMermaid = "";
   try {
     const graph = JSON.parse(cruiseJson.stdout || "{}");
-    const modules = Array.isArray(graph.modules) ? graph.modules : [];
-    orphans = modules.filter((m) => isRecord(m) && m.orphan === true).length;
-    /** @type {Set<string>} */
-    const edges = new Set();
-    /** @type {Set<string>} */
-    const nodes = new Set();
+    const modules = Array.isArray(graph.modules)
+      ? graph.modules.filter((m) => isRecord(m))
+      : [];
+    orphans = modules.filter((m) => m.orphan === true).length;
     for (const mod of modules) {
-      if (!isRecord(mod) || typeof mod.source !== "string") continue;
-      const fromPkg = packageBucket(mod.source);
-      if (!fromPkg) continue;
-      nodes.add(fromPkg);
       if (!Array.isArray(mod.dependencies)) continue;
       for (const dep of mod.dependencies) {
-        if (!isRecord(dep)) continue;
-        if (dep.circular === true) cycles += 1;
-        if (typeof dep.resolved !== "string") continue;
-        const toPkg = packageBucket(dep.resolved);
-        if (!toPkg || toPkg === fromPkg) continue;
-        nodes.add(toPkg);
-        edges.add(`${fromPkg}-->${toPkg}`);
+        if (isRecord(dep) && dep.circular === true) cycles += 1;
       }
     }
-    packagesMermaid = [
-      "flowchart LR",
-      ...[...nodes].sort().map((name) => `  ${mermaidId(name)}["${name}"]`),
-      ...[...edges]
-        .sort()
-        .map((edge) => {
-          const [from, to] = edge.split("-->");
-          return `  ${mermaidId(from)} --> ${mermaidId(to)}`;
-        }),
-    ].join("\n");
-    await writeFile(join(outDir, "packages.mmd"), `${packagesMermaid}\n`);
+    moduleMermaid = buildModuleMermaid(/** @type {Array<Record<string, unknown>>} */ (modules));
+    await writeFile(join(outDir, "modules.mmd"), `${moduleMermaid}\n`);
   } catch {
     // keep zeros / empty map
   }
@@ -239,18 +368,17 @@ async function main() {
   results.push({
     name: "dependency-cruiser",
     ok: cruiseHtml.status === 0 && cruiseText.status === 0,
-    detail:
-      cruiseHtml.error?.message ||
-      `exit ${cruiseText.status}; see deps.html / deps.txt (${cycles} circular edges, ${orphans} orphans)`,
+    detail: cruiseHtml.error?.message || `${cycles} circular edges, ${orphans} orphans`,
     exitCode: cruiseText.status,
+    href: "./deps.html",
+    embed: "./deps.html",
   });
 
-  const knipJsonPath = join(outDir, "knip.json");
-  const knipMdPath = join(outDir, "knip.md");
   const knipJson = run("npx", ["knip", "--reporter", "json", "--no-exit-code"]);
   const knipMd = run("npx", ["knip", "--reporter", "markdown", "--no-exit-code"]);
-  await writeFile(knipJsonPath, knipJson.stdout || "{}");
-  await writeFile(knipMdPath, knipMd.stdout || "");
+  await writeFile(join(outDir, "knip.json"), knipJson.stdout || "{}");
+  await writeFile(join(outDir, "knip.md"), knipMd.stdout || "");
+  await writeFile(join(outDir, "knip.html"), markdownToHtmlPage(knipMd.stdout || "# Knip\n\nNo output.\n"));
 
   let knipIssues = 0;
   try {
@@ -292,8 +420,10 @@ async function main() {
   results.push({
     name: "knip",
     ok: knipIssues === 0 && !knipJson.error,
-    detail: knipJson.error?.message || `${knipIssues} issue(s); see knip.md`,
+    detail: knipJson.error?.message || `${knipIssues} issue(s)`,
     exitCode: knipJson.status,
+    href: "./knip.html",
+    embed: "./knip.html",
   });
 
   const jscpd = run("npx", [
@@ -316,14 +446,22 @@ async function main() {
   results.push({
     name: "jscpd",
     ok: !jscpd.error && clones === 0,
-    detail: jscpd.error?.message || `${clones} clone group(s); see jscpd/html/index.html`,
+    detail: jscpd.error?.message || `${clones} clone group(s)`,
     exitCode: jscpd.status,
+    href: "./jscpd/html/index.html",
+    embed: "./jscpd/html/index.html",
   });
 
   const summary = {
     generatedAt: new Date().toISOString(),
     metrics: { cycles, orphans, knipIssues, clones },
-    results,
+    results: results.map(({ name, ok, detail, exitCode, href }) => ({
+      name,
+      ok,
+      detail,
+      exitCode,
+      href,
+    })),
   };
   await writeFile(join(outDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
   await writeFile(
@@ -333,8 +471,7 @@ async function main() {
       orphans,
       knipIssues,
       clones,
-      packagesMermaid,
-      knipMd: Boolean(knipMd.stdout?.trim()),
+      moduleMermaid,
     }),
   );
 
