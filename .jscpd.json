@@ -1,0 +1,15 @@
+{
+  "threshold": 0,
+  "reporters": ["html", "json", "console"],
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/dev-dist/**",
+    "**/architecture-report/**",
+    "**/*.test.ts",
+    "**/*.spec.ts"
+  ],
+  "format": ["typescript", "javascript", "tsx", "jsx"],
+  "minLines": 8,
+  "minTokens": 50
+}

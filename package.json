@@ -7,6 +7,7 @@
     "packages/*"
   ],
   "scripts": {
+    "architecture-report": "node scripts/architecture-report.mjs",
     "build": "npm run build --workspaces --if-present",
     "dev:api": "deno task --cwd packages/api dev",
     "dev:bot": "deno task --cwd packages/telegram-bot dev",
@@ -22,6 +23,9 @@
   "devDependencies": {
     "@biomejs/biome": "^2.5.14",
     "@playwright/test": "^1.62.1",
-    "husky": "^9.1.7"
+    "dependency-cruiser": "^17.3.6",
+    "husky": "^9.1.7",
+    "jscpd": "^4.0.5",
+    "knip": "^5.82.1"
   }
 }

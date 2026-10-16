@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@finance-tracker/domain": ["./packages/domain/src/index.ts"],
+      "@finance-tracker/domain/*": ["./packages/domain/src/*"]
+    }
+  },
+  "include": ["packages/**/*.{ts,svelte}", "e2e/**/*.ts", "scripts/**/*.{js,mjs,ts}"]
+}

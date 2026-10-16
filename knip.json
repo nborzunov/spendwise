@@ -1,0 +1,50 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "typescript": {
+    "config": ["tsconfig.architecture.json", "packages/web/tsconfig.json"]
+  },
+  "ignore": ["architecture-report/**", "packages/web/dist/**", "packages/web/dev-dist/**"],
+  "ignoreDependencies": [
+    "@finance-tracker/domain",
+    "dependency-cruiser",
+    "jscpd",
+    "knip",
+    "jsr",
+    "npm"
+  ],
+  "ignoreBinaries": ["deno"],
+  "ignoreUnresolved": ["jsr:*", "npm:*", "https:*", "http:*"],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "packages/domain/src/index.ts",
+        "packages/domain/src/**/*.test.ts",
+        "packages/api/src/server.ts",
+        "packages/api/src/**/*.test.ts",
+        "packages/telegram-bot/src/server.ts",
+        "packages/telegram-bot/src/**/*.test.ts",
+        "e2e/**/*.ts",
+        "scripts/**/*.{js,mjs,ts}",
+        "playwright.config.*"
+      ],
+      "project": [
+        "packages/domain/src/**/*.ts",
+        "packages/api/src/**/*.ts",
+        "packages/telegram-bot/src/**/*.ts",
+        "e2e/**/*.ts",
+        "scripts/**/*.{js,mjs,ts}"
+      ]
+    },
+    "packages/web": {
+      "entry": [
+        "src/main.ts",
+        "src/**/*.{test,spec}.{ts,js}",
+        "vite.config.ts",
+        "vitest.config.ts",
+        "vitest.setup.ts",
+        "svelte.config.js"
+      ],
+      "project": ["src/**/*.{ts,svelte}", "*.{ts,js}"]
+    }
+  }
+}
