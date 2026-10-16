@@ -1,5 +1,6 @@
 import type { Books } from "./books.ts";
 import { requireAmount } from "./expenses.ts";
+import type { Income, IncomeInput, RecurrentIncome, RecurrentSegment } from "./models.ts";
 import {
   type Month,
   monthKey,
@@ -8,25 +9,7 @@ import {
   sameMonth,
 } from "./month.ts";
 
-export type Income = {
-  id: string;
-  amount: number;
-  date: string;
-  description: string;
-};
-
-export type RecurrentIncome = {
-  amount: number;
-  description: string;
-};
-
-export type RecurrentSegment = RecurrentIncome & { start: Month; end?: Month };
-
-export type IncomeInput = {
-  amount: number;
-  date: string;
-  description: string;
-};
+export type { Income, IncomeInput, RecurrentIncome, RecurrentSegment } from "./models.ts";
 
 export class UnknownIncomeError extends Error {
   constructor() {

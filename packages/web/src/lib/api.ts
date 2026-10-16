@@ -1,6 +1,6 @@
 import type { LedgerSnapshot, Month } from "@finance-tracker/domain";
 
-export type MutationResult = { ok: true } | { ok: false; error: string };
+type MutationResult = { ok: true } | { ok: false; error: string };
 
 export type MutationRequest = {
   method: string;

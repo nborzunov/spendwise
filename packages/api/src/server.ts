@@ -1,6 +1,6 @@
 import { serveStatic } from "jsr:@hono/hono/deno";
 import { createApp } from "./app.ts";
-import { postgresStore } from "./books-store.ts";
+import { postgresStore } from "./postgres-store.ts";
 import { mailerFromEnv, memoryMailer } from "./mailer.ts";
 import type { OperatorBooks } from "./operator-books.ts";
 

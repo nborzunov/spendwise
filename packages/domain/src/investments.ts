@@ -1,21 +1,9 @@
 import type { Books } from "./books.ts";
 import { UnknownInvestmentCategoryError } from "./categories.ts";
 import { requireAmount } from "./expenses.ts";
+import type { Investment, InvestmentInput } from "./models.ts";
 
-export type Investment = {
-  id: string;
-  categoryId: string;
-  amount: number;
-  date: string;
-  description: string;
-};
-
-export type InvestmentInput = {
-  categoryId: string;
-  amount: number;
-  date: string;
-  description: string;
-};
+export type { Investment, InvestmentInput } from "./models.ts";
 
 export class UnknownInvestmentError extends Error {
   constructor() {

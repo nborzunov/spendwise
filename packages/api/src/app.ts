@@ -1,8 +1,9 @@
 import { Hono } from "jsr:@hono/hono";
 import { cors } from "jsr:@hono/hono/cors";
 import { createAuth } from "./auth.ts";
-import { fakeDatabase, type BooksStore } from "./books-store.ts";
+import type { BooksStore } from "./books-store.ts";
 import type { Database } from "./database.ts";
+import { fakeDatabase } from "./fake-database.ts";
 import { mountLedgerRoutes } from "./ledger-routes.ts";
 import type { Mailer, MemoryMailer } from "./mailer.ts";
 import type { OperatorBooks } from "./operator-books.ts";
@@ -11,9 +12,7 @@ import { mountTelegramLink } from "./telegram-link.ts";
 
 const DEV_SESSION_SECRET = "dev-insecure-session-secret";
 
-export type AppStore = BooksStore & Database;
-
-export type AppOptions = {
+type AppOptions = {
   mailer?: Mailer;
   now?: () => Date;
   secureCookie?: boolean;
@@ -21,7 +20,7 @@ export type AppOptions = {
   sessionSecret?: string;
   testInbox?: MemoryMailer;
   operator?: { email: string; books: OperatorBooks };
-  store?: AppStore;
+  store?: BooksStore & Database;
   botToken?: string;
   botCredential?: string;
 };

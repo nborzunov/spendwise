@@ -4,12 +4,13 @@ import { deleteCookie, getCookie, setCookie } from "jsr:@hono/hono/cookie";
 import { InvalidCodeError, InvalidEmailError, SESSION_MAX_AGE_SECONDS, type Auth } from "./auth.ts";
 import type { BooksStore } from "./books-store.ts";
 import type { Database } from "./database.ts";
+import { readBody, stringField } from "./http.ts";
 import { copyOperatorBooks, type OperatorBooks } from "./operator-books.ts";
 import { bearerMatches } from "./telegram-auth.ts";
 
 const SESSION_COOKIE = "session";
 
-export type SignIn = {
+type SignIn = {
   mount(app: Hono): void;
   sessionUser(context: Context): Promise<User | undefined>;
 };
@@ -146,15 +147,3 @@ function authFailure(context: { json: (body: { error: string }, status: 400 | 40
   throw error;
 }
 
-async function readBody(context: { req: { json: () => Promise<unknown> } }): Promise<Record<string, unknown>> {
-  const body = await context.req.json().catch(() => null);
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return {};
-  }
-  return body as Record<string, unknown>;
-}
-
-function stringField(body: Record<string, unknown>, key: string): string {
-  const value = body[key];
-  return typeof value === "string" ? value : "";
-}

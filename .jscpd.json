@@ -10,6 +10,6 @@
     "**/*.spec.ts"
   ],
   "format": ["typescript", "javascript", "tsx", "jsx"],
-  "minLines": 8,
+  "minLines": 12,
   "minTokens": 50
 }

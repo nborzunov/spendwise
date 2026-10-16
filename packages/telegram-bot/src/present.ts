@@ -100,27 +100,13 @@ export function categoryList(snapshot: LedgerSnapshot): string {
 }
 
 export function transactionList(snapshot: LedgerSnapshot): string {
-  const expenses = snapshot.expenses;
-  const investments = featureOn(snapshot, "investments") ? snapshot.investments : [];
-  const incomes = featureOn(snapshot, "income") ? snapshot.incomes : [];
-  if (expenses.length + investments.length + incomes.length === 0) {
-    return "Nothing is recorded yet.";
-  }
-  const lines = [monthTitle(snapshot.month), "", "Expenses"];
-  lines.push(...(expenses.length ? expenses.map((expense) => transactionLine(snapshot, expense, "expense")) : ["None"]));
-  if (featureOn(snapshot, "investments")) {
-    lines.push("", "Investments");
-    lines.push(
-      ...(investments.length
-        ? investments.map((investment) => transactionLine(snapshot, investment, "investment"))
-        : ["None"]),
-    );
-  }
-  if (featureOn(snapshot, "income")) {
-    lines.push("", "Income");
-    lines.push(...(incomes.length ? incomes.map((income) => incomeLine(income)) : ["None"]));
-  }
-  return lines.join("\n");
+  return transactionSections(snapshot, {
+    title: monthTitle(snapshot.month),
+    empty: "Nothing is recorded yet.",
+    expenses: snapshot.expenses,
+    investments: featureOn(snapshot, "investments") ? snapshot.investments : [],
+    incomes: featureOn(snapshot, "income") ? snapshot.incomes : [],
+  });
 }
 
 export function monthReport(snapshot: LedgerSnapshot, today: string): string {
@@ -156,18 +142,39 @@ export function monthReport(snapshot: LedgerSnapshot, today: string): string {
 }
 
 export function todayReport(snapshot: LedgerSnapshot, today: string): string {
-  const expenses = snapshot.expenses.filter((expense) => expense.date === today);
-  const investments = featureOn(snapshot, "investments")
-    ? snapshot.investments.filter((investment) => investment.date === today)
-    : [];
-  const incomes = featureOn(snapshot, "income")
-    ? snapshot.incomes.filter((income) => income.date === today)
-    : [];
+  return transactionSections(snapshot, {
+    title: "Today",
+    empty: "Nothing is recorded yet today.",
+    expenses: snapshot.expenses.filter((expense) => expense.date === today),
+    investments: featureOn(snapshot, "investments")
+      ? snapshot.investments.filter((investment) => investment.date === today)
+      : [],
+    incomes: featureOn(snapshot, "income")
+      ? snapshot.incomes.filter((income) => income.date === today)
+      : [],
+  });
+}
+
+function transactionSections(
+  snapshot: LedgerSnapshot,
+  options: {
+    title: string;
+    empty: string;
+    expenses: LedgerSnapshot["expenses"];
+    investments: LedgerSnapshot["investments"];
+    incomes: LedgerSnapshot["incomes"];
+  },
+): string {
+  const { title, empty, expenses, investments, incomes } = options;
   if (expenses.length + investments.length + incomes.length === 0) {
-    return "Nothing is recorded yet today.";
+    return empty;
   }
-  const lines = ["Today", "", "Expenses"];
-  lines.push(...(expenses.length ? expenses.map((expense) => transactionLine(snapshot, expense, "expense")) : ["None"]));
+  const lines = [title, "", "Expenses"];
+  lines.push(
+    ...(expenses.length
+      ? expenses.map((expense) => transactionLine(snapshot, expense, "expense"))
+      : ["None"]),
+  );
   if (featureOn(snapshot, "investments")) {
     lines.push("", "Investments");
     lines.push(

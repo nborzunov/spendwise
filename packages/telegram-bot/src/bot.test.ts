@@ -1,6 +1,6 @@
 import { expect } from "jsr:@std/expect";
 import { createApp } from "../../api/src/app.ts";
-import { fakeDatabase } from "../../api/src/books-store.ts";
+import { fakeDatabase } from "../../api/src/fake-database.ts";
 import { createBot, type ChatReply, type TelegramUpdate } from "./bot.ts";
 
 const BOT_TOKEN = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";

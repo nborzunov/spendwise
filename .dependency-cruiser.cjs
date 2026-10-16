@@ -6,7 +6,11 @@ module.exports = {
       severity: "warn",
       comment: "Circular dependencies make the graph harder to change.",
       from: {},
-      to: { circular: true },
+      to: {
+        circular: true,
+        // Domain Books aggregates entity types; those modules import Books for mutators.
+        dependencyTypesNot: ["type-only"],
+      },
     },
     {
       name: "no-orphans",
@@ -23,6 +27,9 @@ module.exports = {
           "(^|/)vite\\.config\\.ts$",
           "(^|/)vitest\\.config\\.ts$",
           "(^|/)vitest\\.setup\\.ts$",
+          "(^|/)svelte\\.config\\.js$",
+          "(^|/)e2e/",
+          "\\.spec\\.ts$",
         ],
       },
       to: {},
@@ -57,7 +64,19 @@ module.exports = {
       path: "^(packages|e2e|scripts)/",
     },
     exclude: {
-      path: ["node_modules", "dist", "dev-dist", "architecture-report"],
+      path: [
+        "node_modules",
+        "dist",
+        "dev-dist",
+        "architecture-report",
+        "(^|/)vite\\.config\\.ts$",
+        "(^|/)vitest\\.config\\.ts$",
+        "(^|/)vitest\\.setup\\.ts$",
+        "(^|/)svelte\\.config\\.js$",
+        "\\.test\\.ts$",
+        "\\.spec\\.ts$",
+        "^e2e/",
+      ],
     },
     reporterOptions: {
       dot: {

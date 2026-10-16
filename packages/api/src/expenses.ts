@@ -7,7 +7,7 @@ import {
 import type { Database, Tx } from "./database.ts";
 import { remember } from "./idempotency.ts";
 
-export type ExpenseWrite = { expense: Expense | null };
+type ExpenseWrite = { expense: Expense | null };
 
 export async function addExpense(
   db: Database,

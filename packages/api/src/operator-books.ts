@@ -78,7 +78,7 @@ export async function copyOperatorBooks(
   }
 }
 
-export function beforeMonth(date: string, month: { year: number; month: number }): boolean {
+function beforeMonth(date: string, month: { year: number; month: number }): boolean {
   const [year, monthNumber] = date.split("-").map(Number);
   return year < month.year || (year === month.year && monthNumber < month.month);
 }

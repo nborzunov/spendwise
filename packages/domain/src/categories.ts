@@ -1,31 +1,19 @@
 import type { Books } from "./books.ts";
+import type {
+  CategoryInput,
+  CategoryKind,
+  ExpenseCategory,
+  InvestmentCategory,
+  InvestmentCategoryInput,
+} from "./models.ts";
 
-export type ExpenseCategory = {
-  id: string;
-  name: string;
-  defaultLimit: number;
-  /** Archived Categories drop out of the pickers and out of Months they have no Expenses in. */
-  archived: boolean;
-};
-
-export type InvestmentCategory = {
-  id: string;
-  name: string;
-  defaultTarget: number;
-  archived: boolean;
-};
-
-export type CategoryKind = "expense" | "investment";
-
-export type CategoryInput = {
-  name: string;
-  defaultLimit?: number;
-};
-
-export type InvestmentCategoryInput = {
-  name: string;
-  defaultTarget?: number;
-};
+export type {
+  CategoryInput,
+  CategoryKind,
+  ExpenseCategory,
+  InvestmentCategory,
+  InvestmentCategoryInput,
+} from "./models.ts";
 
 export class UnknownCategoryError extends Error {
   constructor() {

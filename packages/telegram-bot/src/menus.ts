@@ -11,29 +11,11 @@ import {
   todayReport,
   transactionList,
 } from "./present.ts";
+import { button, reply, type ChatButton, type ChatReply } from "./reply.ts";
 import { signInReply } from "./sign-in.ts";
 
-export type ChatButton = { label: string; data?: string; url?: string };
-
-export type ChatReply = {
-  chatId: number;
-  text: string;
-  buttons: ChatButton[][];
-  parseMode?: "HTML";
-};
-
-export function reply(
-  chatId: number,
-  text: string,
-  buttons: ChatButton[][],
-  parseMode?: "HTML",
-): ChatReply {
-  return parseMode ? { chatId, text, buttons, parseMode } : { chatId, text, buttons };
-}
-
-export function button(label: string, data: string): ChatButton {
-  return { label, data };
-}
+export type { ChatButton, ChatReply } from "./reply.ts";
+export { button, reply } from "./reply.ts";
 
 export function isListOrReport(data: string): boolean {
   return data === "cat:list" || data === "tx:list" || data.startsWith("report:");
@@ -153,7 +135,7 @@ export function transactionMenu(snapshot: LedgerSnapshot): ChatButton[][] {
   return rows;
 }
 
-export function reportMenu(): ChatButton[][] {
+function reportMenu(): ChatButton[][] {
   return [
     [button("This month", "report:month"), button("Today", "report:today")],
     [button("Past months", "report:past")],

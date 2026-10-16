@@ -5,8 +5,6 @@ import { createScreen } from "./screen.svelte";
 
 export type TicketStore = ReturnType<typeof createTicketStore>;
 
-export type { TransactionInput } from "./mutations";
-
 export function createTicketStore(user: User, initial: LedgerSnapshot) {
   let snapshot = $state(initial);
   let status = $state("");

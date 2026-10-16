@@ -20,7 +20,7 @@ import type { Database, Tx } from "./database.ts";
 import { remember } from "./idempotency.ts";
 import { replaceCategoryMonthAmounts } from "./month-amounts.ts";
 
-export type CategoryWrite = {
+type CategoryWrite = {
   category: ExpenseCategory | InvestmentCategory | null;
 };
 

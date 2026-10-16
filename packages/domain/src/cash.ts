@@ -7,7 +7,7 @@ export class InvalidOpeningError extends Error {
   }
 }
 
-export function requireOpening(value: number): number {
+function requireOpening(value: number): number {
   if (!(value >= 0) || !Number.isFinite(value)) {
     throw new InvalidOpeningError();
   }

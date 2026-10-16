@@ -3,7 +3,7 @@ import { expect } from "jsr:@std/expect";
 import type { FeatureId } from "@finance-tracker/domain";
 // @ts-types="npm:@types/pg"
 import { Pool } from "npm:pg";
-import { postgresStore } from "./books-store.ts";
+import { postgresStore } from "./postgres-store.ts";
 import { seedBooks } from "./seed-books.ts";
 
 const url = Deno.env.get("TEST_DATABASE_URL");

@@ -7,7 +7,7 @@ import {
 import type { Database, Tx } from "./database.ts";
 import { remember } from "./idempotency.ts";
 
-export type InvestmentWrite = { investment: Investment | null };
+type InvestmentWrite = { investment: Investment | null };
 
 export async function addInvestment(
   db: Database,

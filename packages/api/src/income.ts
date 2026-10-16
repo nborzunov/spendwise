@@ -11,8 +11,8 @@ import {
 import type { Database, Tx } from "./database.ts";
 import { remember } from "./idempotency.ts";
 
-export type IncomeWrite = { income: Income | null };
-export type RecurrentWrite = { income: RecurrentIncome };
+type IncomeWrite = { income: Income | null };
+type RecurrentWrite = { income: RecurrentIncome };
 
 export async function addIncome(
   db: Database,

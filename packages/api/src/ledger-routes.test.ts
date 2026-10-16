@@ -1,6 +1,6 @@
 import { expect } from "jsr:@std/expect";
 import { createApp } from "./app.ts";
-import { fakeDatabase } from "./books-store.ts";
+import { fakeDatabase } from "./fake-database.ts";
 
 Deno.test("an Expense survives a process restart when the store is shared", async () => {
   const store = fakeDatabase();

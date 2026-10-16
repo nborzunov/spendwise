@@ -1,17 +1,7 @@
 import type { Books } from "./books.ts";
+import type { Feature, FeatureId } from "./models.ts";
 
-export type FeatureId =
-  | "limits"
-  | "income"
-  | "investments"
-  | "cash"
-  | "recurrentIncome";
-
-export type Feature = {
-  id: FeatureId;
-  name: string;
-  enabled: boolean;
-};
+export type { Feature, FeatureId } from "./models.ts";
 
 const FEATURES: { id: FeatureId; name: string }[] = [
   { id: "limits", name: "Limits" },

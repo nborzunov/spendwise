@@ -1,32 +1,20 @@
 import type { Books } from "./books.ts";
-import type { ExpenseCategory, InvestmentCategory } from "./categories.ts";
 import {
   requireLimit,
   requireTarget,
   UnknownCategoryError,
   UnknownInvestmentCategoryError,
 } from "./categories.ts";
+import type {
+  ExpenseCategory,
+  InvestmentCategory,
+  MonthAmount,
+  MonthLimit,
+  MonthTarget,
+} from "./models.ts";
 import type { Month } from "./month.ts";
 
-export type MonthLimit = {
-  categoryId: string;
-  limit: number;
-  spent: number;
-  overspend: boolean;
-};
-
-export type MonthTarget = {
-  categoryId: string;
-  target: number;
-  invested: number;
-  success: boolean;
-};
-
-export type MonthAmount = {
-  month: Month;
-  categoryId: string;
-  amount: number;
-};
+export type { MonthAmount, MonthLimit, MonthTarget } from "./models.ts";
 
 export function setMonthLimitAmounts(
   amounts: readonly MonthAmount[],

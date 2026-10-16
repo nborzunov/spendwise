@@ -6,9 +6,7 @@ import type {
   Income,
   Investment,
   InvestmentCategory,
-  Month,
   MonthAmount,
-  RecurrentIncome,
   RecurrentSegment,
 } from "@finance-tracker/domain";
 
@@ -17,16 +15,16 @@ export type IdempotencyRecord = {
   kind: string | null;
 };
 
-export type IdempotencyStore = {
+type IdempotencyStore = {
   find(userId: string, key: string): Promise<IdempotencyRecord | undefined>;
   save(userId: string, key: string, kind: string, rowId: string | null): Promise<void>;
 };
 
-export type IdStore = {
+type IdStore = {
   next(userId: string): Promise<string>;
 };
 
-export type ExpenseStore = {
+type ExpenseStore = {
   categoryExists(userId: string, categoryId: string): Promise<boolean>;
   find(userId: string, id: string): Promise<Expense | undefined>;
   listForCategory(userId: string, categoryId: string): Promise<Expense[]>;
@@ -35,19 +33,19 @@ export type ExpenseStore = {
   remove(userId: string, id: string): Promise<void>;
 };
 
-export type IncomeStore = {
+type IncomeStore = {
   find(userId: string, id: string): Promise<Income | undefined>;
   insert(userId: string, income: Income): Promise<void>;
   update(userId: string, income: Income): Promise<void>;
   remove(userId: string, id: string): Promise<void>;
 };
 
-export type RecurrentStore = {
+type RecurrentStore = {
   load(userId: string): Promise<RecurrentSegment[]>;
   save(userId: string, segments: RecurrentSegment[]): Promise<void>;
 };
 
-export type InvestmentStore = {
+type InvestmentStore = {
   categoryExists(userId: string, categoryId: string): Promise<boolean>;
   find(userId: string, id: string): Promise<Investment | undefined>;
   listForCategory(userId: string, categoryId: string): Promise<Investment[]>;
@@ -56,7 +54,7 @@ export type InvestmentStore = {
   remove(userId: string, id: string): Promise<void>;
 };
 
-export type CategoryStore = {
+type CategoryStore = {
   listExpense(userId: string): Promise<ExpenseCategory[]>;
   listInvestment(userId: string): Promise<InvestmentCategory[]>;
   upsertExpense(userId: string, category: ExpenseCategory): Promise<void>;
@@ -67,7 +65,7 @@ export type CategoryStore = {
   removeInvestment(userId: string, id: string): Promise<void>;
 };
 
-export type BooksSnapshotStore = {
+type BooksSnapshotStore = {
   load(userId: string): Promise<Books>;
 };
 
@@ -82,11 +80,11 @@ export type LimitsStore = {
   removeTargetsForCategory(userId: string, categoryId: string): Promise<void>;
 };
 
-export type CashStore = {
+type CashStore = {
   saveOpening(userId: string, opening: number): Promise<void>;
 };
 
-export type FeatureStore = {
+type FeatureStore = {
   loadDisabled(userId: string): Promise<FeatureId[]>;
   saveDisabled(userId: string, disabled: FeatureId[]): Promise<void>;
 };
@@ -108,5 +106,3 @@ export type Tx = {
 export type Database = {
   transaction<T>(run: (tx: Tx) => Promise<T>): Promise<T>;
 };
-
-export type { Month, RecurrentIncome };

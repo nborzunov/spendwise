@@ -1,6 +1,6 @@
 import type { LedgerSnapshot, Month, User } from "@finance-tracker/domain";
 
-export type LedgerResult = { ok: true; snapshot: LedgerSnapshot } | { ok: false; error: string };
+type LedgerResult = { ok: true; snapshot: LedgerSnapshot } | { ok: false; error: string };
 
 export type LedgerClient = {
   me(telegramUserId: string): Promise<User | undefined>;

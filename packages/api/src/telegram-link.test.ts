@@ -1,6 +1,7 @@
 import { expect } from "jsr:@std/expect";
 import { createApp } from "./app.ts";
-import { fakeDatabase, postgresStore } from "./books-store.ts";
+import { fakeDatabase } from "./fake-database.ts";
+import { postgresStore } from "./postgres-store.ts";
 
 const BOT_TOKEN = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
 const BOT_CREDENTIAL = "bot-credential-test";

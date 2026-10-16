@@ -21,6 +21,7 @@ import {
 import type { Context, Hono } from "jsr:@hono/hono";
 import type { BooksStore } from "./books-store.ts";
 import type { Database } from "./database.ts";
+import { numberField, readBody, stringField, stringListField } from "./http.ts";
 import { openMonth } from "./month.ts";
 import {
   changeCategoryKind as changeCategoryKindUseCase,
@@ -397,15 +398,19 @@ function expenseFields(body: Record<string, unknown>): {
   date: string;
   description: string;
 } {
-  return {
-    categoryId: stringField(body, "categoryId"),
-    amount: numberField(body, "amount"),
-    date: stringField(body, "date"),
-    description: stringField(body, "description"),
-  };
+  return categorizedTransactionFields(body);
 }
 
 function investmentFields(body: Record<string, unknown>): {
+  categoryId: string;
+  amount: number;
+  date: string;
+  description: string;
+} {
+  return categorizedTransactionFields(body);
+}
+
+function categorizedTransactionFields(body: Record<string, unknown>): {
   categoryId: string;
   amount: number;
   date: string;
@@ -458,29 +463,6 @@ function commandFailure(
     return context.json({ error: error.message }, 404);
   }
   throw error;
-}
-
-async function readBody(context: { req: { json: () => Promise<unknown> } }): Promise<Record<string, unknown>> {
-  const body = await context.req.json().catch(() => null);
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return {};
-  }
-  return body as Record<string, unknown>;
-}
-
-function stringField(body: Record<string, unknown>, key: string): string {
-  const value = body[key];
-  return typeof value === "string" ? value : "";
-}
-
-function numberField(body: Record<string, unknown>, key: string): number {
-  const value = body[key];
-  return typeof value === "number" ? value : Number.NaN;
-}
-
-function stringListField(body: Record<string, unknown>, key: string): string[] {
-  const value = body[key];
-  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 }
 
 function monthFromQuery(context: { req: { query: (key: string) => string | undefined } }): Month | undefined {

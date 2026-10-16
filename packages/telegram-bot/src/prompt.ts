@@ -1,6 +1,6 @@
 export type Kind = "expense" | "investment";
 export type EntryKind = Kind | "income";
-export type Editing = "none" | "description" | "date";
+type Editing = "none" | "description" | "date";
 
 export type Prompt =
   | { type: "category-name"; kind: Kind }
