@@ -21,6 +21,7 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+architecture-report/
 
 # Local runtime/config files
 .env
