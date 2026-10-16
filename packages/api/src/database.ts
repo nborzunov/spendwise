@@ -7,6 +7,7 @@ import type {
   Investment,
   InvestmentCategory,
   Month,
+  MonthAmount,
   RecurrentIncome,
   RecurrentSegment,
 } from "@finance-tracker/domain";
@@ -62,10 +63,13 @@ export type CategoryStore = {
 
 export type BooksSnapshotStore = {
   load(userId: string): Promise<Books>;
-  saveTransactions(
-    userId: string,
-    books: Pick<Books, "expenses" | "investments" | "limits" | "targets">,
-  ): Promise<void>;
+};
+
+export type LimitsStore = {
+  upsertLimit(userId: string, entry: MonthAmount): Promise<void>;
+  upsertTarget(userId: string, entry: MonthAmount): Promise<void>;
+  removeLimitsForCategory(userId: string, categoryId: string): Promise<void>;
+  removeTargetsForCategory(userId: string, categoryId: string): Promise<void>;
 };
 
 export type CashStore = {
@@ -83,14 +87,12 @@ export type Tx = {
   investments: InvestmentStore;
   categories: CategoryStore;
   snapshot: BooksSnapshotStore;
+  limits: LimitsStore;
   cash: CashStore;
   features: FeatureStore;
   idempotency: IdempotencyStore;
   ids: IdStore;
 };
-
-/** @deprecated Prefer Tx; kept for expense-only call sites during the migration. */
-export type ExpenseTx = Tx;
 
 export type Database = {
   transaction<T>(run: (tx: Tx) => Promise<T>): Promise<T>;

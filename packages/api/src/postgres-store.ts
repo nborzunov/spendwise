@@ -325,46 +325,35 @@ function makeTx(client: PoolClient): Tx {
       async load(userId) {
         return (await readBooks(client, userId)) ?? emptyBooks();
       },
-      async saveTransactions(userId, books) {
-        await client.query("DELETE FROM expenses WHERE user_id = $1", [userId]);
-        await client.query("DELETE FROM investments WHERE user_id = $1", [userId]);
-        await client.query("DELETE FROM month_limits WHERE user_id = $1", [userId]);
-        await client.query("DELETE FROM month_targets WHERE user_id = $1", [userId]);
-        for (const expense of books.expenses) {
-          await client.query(
-            `INSERT INTO expenses (user_id, id, category_id, amount, date, description)
-             VALUES ($1, $2, $3, $4, $5, $6)`,
-            [userId, expense.id, expense.categoryId, expense.amount, expense.date, expense.description],
-          );
-        }
-        for (const investment of books.investments) {
-          await client.query(
-            `INSERT INTO investments (user_id, id, category_id, amount, date, description)
-             VALUES ($1, $2, $3, $4, $5, $6)`,
-            [
-              userId,
-              investment.id,
-              investment.categoryId,
-              investment.amount,
-              investment.date,
-              investment.description,
-            ],
-          );
-        }
-        for (const limit of books.limits) {
-          await client.query(
-            `INSERT INTO month_limits (user_id, year, month, category_id, amount)
-             VALUES ($1, $2, $3, $4, $5)`,
-            [userId, limit.month.year, limit.month.month, limit.categoryId, limit.amount],
-          );
-        }
-        for (const target of books.targets) {
-          await client.query(
-            `INSERT INTO month_targets (user_id, year, month, category_id, amount)
-             VALUES ($1, $2, $3, $4, $5)`,
-            [userId, target.month.year, target.month.month, target.categoryId, target.amount],
-          );
-        }
+    },
+    limits: {
+      async upsertLimit(userId, entry) {
+        await client.query(
+          `INSERT INTO month_limits (user_id, year, month, category_id, amount)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (user_id, year, month, category_id) DO UPDATE SET amount = EXCLUDED.amount`,
+          [userId, entry.month.year, entry.month.month, entry.categoryId, entry.amount],
+        );
+      },
+      async upsertTarget(userId, entry) {
+        await client.query(
+          `INSERT INTO month_targets (user_id, year, month, category_id, amount)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (user_id, year, month, category_id) DO UPDATE SET amount = EXCLUDED.amount`,
+          [userId, entry.month.year, entry.month.month, entry.categoryId, entry.amount],
+        );
+      },
+      async removeLimitsForCategory(userId, categoryId) {
+        await client.query("DELETE FROM month_limits WHERE user_id = $1 AND category_id = $2", [
+          userId,
+          categoryId,
+        ]);
+      },
+      async removeTargetsForCategory(userId, categoryId) {
+        await client.query("DELETE FROM month_targets WHERE user_id = $1 AND category_id = $2", [
+          userId,
+          categoryId,
+        ]);
       },
     },
     cash: {

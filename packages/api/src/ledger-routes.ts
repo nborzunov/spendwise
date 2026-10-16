@@ -1,7 +1,6 @@
 import {
   DuplicateCategoryError,
   DuplicateInvestmentCategoryError,
-  emptyBooks,
   InvalidAmountError,
   InvalidCategoryKindError,
   InvalidLimitError,
@@ -16,13 +15,13 @@ import {
   UnknownIncomeError,
   UnknownInvestmentCategoryError,
   UnknownInvestmentError,
-  viewMonth,
   type Month,
   type User,
 } from "@finance-tracker/domain";
 import type { Context, Hono } from "jsr:@hono/hono";
 import type { BooksStore } from "./books-store.ts";
 import type { Database } from "./database.ts";
+import { openMonth } from "./month.ts";
 import {
   changeCategoryKind as changeCategoryKindUseCase,
   createExpenseCategory as createExpenseCategoryUseCase,
@@ -95,11 +94,14 @@ export function mountLedgerRoutes(
       return context.json({ error: "signed out" }, 401);
     }
     return writeInTurn(user.id, async () => {
-      const books = (await store.loadBooks(user.id)) ?? emptyBooks();
-      const viewed = viewMonth(books, user.timezone, now(), monthFromQuery(context));
-      // First open of a Month stores default Limits and Targets for Categories in that Month.
-      await store.saveBooks(user.id, viewed.books);
-      return context.json(viewed.snapshot);
+      const snapshot = await openMonth(
+        store,
+        user.id,
+        user.timezone,
+        now(),
+        monthFromQuery(context),
+      );
+      return context.json(snapshot);
     });
   }
 

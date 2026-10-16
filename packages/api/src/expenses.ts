@@ -4,7 +4,7 @@ import {
   expenseFrom,
   UnknownExpenseError,
 } from "@finance-tracker/domain";
-import type { Database, ExpenseTx } from "./database.ts";
+import type { Database, Tx } from "./database.ts";
 
 export type ExpenseWrite = { expense: Expense | null };
 
@@ -75,7 +75,7 @@ export async function deleteExpense(
 }
 
 async function replayExpense(
-  tx: ExpenseTx,
+  tx: Tx,
   userId: string,
   key: string | undefined,
 ): Promise<ExpenseWrite | undefined> {
@@ -93,7 +93,7 @@ async function replayExpense(
 }
 
 async function remember(
-  tx: ExpenseTx,
+  tx: Tx,
   userId: string,
   key: string | undefined,
   kind: string,

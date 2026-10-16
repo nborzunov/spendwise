@@ -14,6 +14,7 @@ import {
   setCategoryArchived as setArchivedOn,
 } from "@finance-tracker/domain";
 import type { Database, Tx } from "./database.ts";
+import { replaceCategoryMonthAmounts } from "./month-amounts.ts";
 
 export type CategoryWrite = {
   category: ExpenseCategory | InvestmentCategory | null;
@@ -151,11 +152,29 @@ export async function changeCategoryKind(
     }
     const books = await tx.snapshot.load(userId);
     const changed = changeKind(books, id, kind);
-    const next = changed.changed ? moveMonthAmounts(changed.books, id, kind) : changed.books;
-    // Transactions and Month amounts move before Category rows so foreign keys stay valid.
-    await tx.snapshot.saveTransactions(userId, next);
-    await tx.categories.saveExpense(userId, next.categories);
-    await tx.categories.saveInvestment(userId, next.investmentCategories);
+    if (!changed.changed) {
+      await remember(tx, userId, key, "category-kind", null);
+      return;
+    }
+    const next = moveMonthAmounts(changed.books, id, kind);
+    // Destination Category first, then that Category's Transactions and Month amounts, then drop the source.
+    if (kind === "investment") {
+      await tx.categories.saveInvestment(userId, next.investmentCategories);
+      for (const expense of books.expenses.filter((row) => row.categoryId === id)) {
+        await tx.investments.insert(userId, expense);
+        await tx.expenses.remove(userId, expense.id);
+      }
+      await replaceCategoryMonthAmounts(tx.limits, userId, id, kind, next.limits, next.targets);
+      await tx.categories.saveExpense(userId, next.categories);
+    } else {
+      await tx.categories.saveExpense(userId, next.categories);
+      for (const investment of books.investments.filter((row) => row.categoryId === id)) {
+        await tx.expenses.insert(userId, investment);
+        await tx.investments.remove(userId, investment.id);
+      }
+      await replaceCategoryMonthAmounts(tx.limits, userId, id, kind, next.limits, next.targets);
+      await tx.categories.saveInvestment(userId, next.investmentCategories);
+    }
     await remember(tx, userId, key, "category-kind", null);
   });
 }

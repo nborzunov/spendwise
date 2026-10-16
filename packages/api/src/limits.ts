@@ -4,6 +4,7 @@ import {
   setMonthTarget as setTargetOn,
 } from "@finance-tracker/domain";
 import type { Database, Tx } from "./database.ts";
+import { persistLimitChanges, persistTargetChanges } from "./month-amounts.ts";
 
 export async function setMonthLimit(
   db: Database,
@@ -19,7 +20,7 @@ export async function setMonthLimit(
     }
     const books = await tx.snapshot.load(userId);
     const next = setLimitOn(books, categoryId, limit, month);
-    await tx.snapshot.saveTransactions(userId, next);
+    await persistLimitChanges(tx, userId, books.limits, next.limits);
     await remember(tx, userId, key, "month-limit", null);
   });
 }
@@ -38,7 +39,7 @@ export async function setMonthTarget(
     }
     const books = await tx.snapshot.load(userId);
     const next = setTargetOn(books, categoryId, target, month);
-    await tx.snapshot.saveTransactions(userId, next);
+    await persistTargetChanges(tx, userId, books.targets, next.targets);
     await remember(tx, userId, key, "month-target", null);
   });
 }

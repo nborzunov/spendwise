@@ -1,6 +1,7 @@
 import {
   type Books,
   emptyBooks,
+  type MonthAmount,
   nextIdAfter,
   type User,
 } from "@finance-tracker/domain";
@@ -142,13 +143,32 @@ export function fakeDatabase(): BooksStore & Database {
       async load(userId) {
         return structuredClone(booksFor(userId));
       },
-      async saveTransactions(userId, books) {
+    },
+    limits: {
+      async upsertLimit(userId, entry) {
         putBooks(userId, {
           ...booksFor(userId),
-          expenses: structuredClone(books.expenses),
-          investments: structuredClone(books.investments),
-          limits: structuredClone(books.limits),
-          targets: structuredClone(books.targets),
+          limits: putAmount(booksFor(userId).limits, entry),
+        });
+      },
+      async upsertTarget(userId, entry) {
+        putBooks(userId, {
+          ...booksFor(userId),
+          targets: putAmount(booksFor(userId).targets, entry),
+        });
+      },
+      async removeLimitsForCategory(userId, categoryId) {
+        const books = booksFor(userId);
+        putBooks(userId, {
+          ...books,
+          limits: books.limits.filter((amount) => amount.categoryId !== categoryId),
+        });
+      },
+      async removeTargetsForCategory(userId, categoryId) {
+        const books = booksFor(userId);
+        putBooks(userId, {
+          ...books,
+          targets: books.targets.filter((amount) => amount.categoryId !== categoryId),
         });
       },
     },
@@ -257,4 +277,20 @@ export function fakeDatabase(): BooksStore & Database {
     linkTelegram,
     userIdForTelegram,
   };
+}
+
+function putAmount(amounts: readonly MonthAmount[], entry: MonthAmount): MonthAmount[] {
+  const index = amounts.findIndex(
+    (amount) =>
+      amount.categoryId === entry.categoryId &&
+      amount.month.year === entry.month.year &&
+      amount.month.month === entry.month.month,
+  );
+  const next = { ...entry, month: { year: entry.month.year, month: entry.month.month } };
+  if (index < 0) {
+    return [...amounts, next];
+  }
+  const copy = amounts.slice();
+  copy[index] = next;
+  return copy;
 }
