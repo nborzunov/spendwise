@@ -250,6 +250,78 @@ function isRecord(value) {
 /**
  * @param {Array<Record<string, unknown>>} modules
  */
+function buildPackageMermaid(modules) {
+  /** @type {Set<string>} */
+  const nodes = new Set();
+  /** @type {Set<string>} */
+  const edges = new Set();
+
+  for (const mod of modules) {
+    if (typeof mod.source !== "string" || isMapNoise(mod.source)) continue;
+    const fromPkg = packageOf(mod.source);
+    if (!fromPkg) continue;
+    nodes.add(fromPkg);
+    if (!Array.isArray(mod.dependencies)) continue;
+    for (const dep of mod.dependencies) {
+      if (!isRecord(dep) || typeof dep.resolved !== "string" || isMapNoise(dep.resolved)) continue;
+      const toPkg = packageOf(dep.resolved);
+      if (!toPkg || toPkg === fromPkg) continue;
+      nodes.add(toPkg);
+      edges.add(`${fromPkg}-->${toPkg}`);
+    }
+  }
+
+  return [
+    "flowchart LR",
+    ...[...nodes].sort().map((name) => `  ${mermaidId(name)}["${name}"]`),
+    ...[...edges]
+      .sort()
+      .map((edge) => {
+        const [from, to] = edge.split("-->");
+        return `  ${mermaidId(from)} --> ${mermaidId(to)}`;
+      }),
+  ].join("\n");
+}
+
+/**
+ * @param {ToolResult[]} results
+ * @param {{ cycles: number, orphans: number, knipIssues: number, clones: number, packageMermaid: string, runUrl: string }} metrics
+ */
+function renderPrComment(results, metrics) {
+  const toolRows = results
+    .map((r) => `| ${r.name} | ${r.ok ? "ok" : "findings"} | ${r.detail} |`)
+    .join("\n");
+  const runLine = metrics.runUrl
+    ? `Full dashboard (nested reports + module map): download the **architecture-report** artifact from [this CI run](${metrics.runUrl}) and open \`index.html\`.`
+    : "Full dashboard: run `npm run architecture-report` and open `architecture-report/index.html`.";
+
+  return `<!-- architecture-report-sticky -->
+## Architecture report
+
+| Metric | Count |
+| --- | ---: |
+| Circular edges | ${metrics.cycles} |
+| Orphan modules | ${metrics.orphans} |
+| Knip issues | ${metrics.knipIssues} |
+| Clone groups | ${metrics.clones} |
+
+| Tool | Status | Detail |
+| --- | --- | --- |
+${toolRows}
+
+### Package map
+
+\`\`\`mermaid
+${metrics.packageMermaid}
+\`\`\`
+
+${runLine}
+`;
+}
+
+/**
+ * @param {Array<Record<string, unknown>>} modules
+ */
 function buildModuleMermaid(modules) {
   /** @type {Map<string, Set<string>>} */
   const byPackage = new Map();
@@ -347,6 +419,8 @@ async function main() {
   let orphans = 0;
   /** @type {string} */
   let moduleMermaid = "";
+  /** @type {string} */
+  let packageMermaid = "";
   try {
     const graph = JSON.parse(cruiseJson.stdout || "{}");
     const modules = Array.isArray(graph.modules)
@@ -359,8 +433,11 @@ async function main() {
         if (isRecord(dep) && dep.circular === true) cycles += 1;
       }
     }
-    moduleMermaid = buildModuleMermaid(/** @type {Array<Record<string, unknown>>} */ (modules));
+    const typedModules = /** @type {Array<Record<string, unknown>>} */ (modules);
+    moduleMermaid = buildModuleMermaid(typedModules);
+    packageMermaid = buildPackageMermaid(typedModules);
     await writeFile(join(outDir, "modules.mmd"), `${moduleMermaid}\n`);
+    await writeFile(join(outDir, "packages.mmd"), `${packageMermaid}\n`);
   } catch {
     // keep zeros / empty map
   }
@@ -463,7 +540,18 @@ async function main() {
       href,
     })),
   };
+  const runUrl = process.env.ARCHITECTURE_RUN_URL ?? "";
+  const prComment = renderPrComment(results, {
+    cycles,
+    orphans,
+    knipIssues,
+    clones,
+    packageMermaid,
+    runUrl,
+  });
+
   await writeFile(join(outDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
+  await writeFile(join(outDir, "pr-comment.md"), prComment);
   await writeFile(
     join(outDir, "index.html"),
     renderIndex(results, {
