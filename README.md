@@ -32,6 +32,16 @@ npm test
 npm run test:e2e
 ```
 
+## Architecture report
+
+Rebuild a static dashboard of the package import map, unused-code hints, and copy-paste clones:
+
+```bash
+npm run architecture-report
+```
+
+Open `architecture-report/index.html`. CI regenerates the same folder on every pull request and every push to `main`, then uploads it as the `architecture-report` workflow artifact.
+
 ## Environment variables
 
 | Variable | Required | Default | Notes |
