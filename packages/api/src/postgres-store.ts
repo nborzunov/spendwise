@@ -127,6 +127,19 @@ function makeTx(client: PoolClient): Tx {
         const row = result.rows[0];
         return row ? expenseFromRow(row) : undefined;
       },
+      async listForCategory(userId, categoryId) {
+        const result = await client.query<{
+          id: string;
+          category_id: string;
+          amount: number;
+          date: string;
+          description: string;
+        }>(
+          "SELECT id, category_id, amount, date, description FROM expenses WHERE user_id = $1 AND category_id = $2",
+          [userId, categoryId],
+        );
+        return result.rows.map(expenseFromRow);
+      },
       async insert(userId, expense) {
         await client.query(
           `INSERT INTO expenses (user_id, id, category_id, amount, date, description)
@@ -245,6 +258,19 @@ function makeTx(client: PoolClient): Tx {
         const row = result.rows[0];
         return row ? investmentFromRow(row) : undefined;
       },
+      async listForCategory(userId, categoryId) {
+        const result = await client.query<{
+          id: string;
+          category_id: string;
+          amount: number;
+          date: string;
+          description: string;
+        }>(
+          "SELECT id, category_id, amount, date, description FROM investments WHERE user_id = $1 AND category_id = $2",
+          [userId, categoryId],
+        );
+        return result.rows.map(investmentFromRow);
+      },
       async insert(userId, investment) {
         await client.query(
           `INSERT INTO investments (user_id, id, category_id, amount, date, description)
@@ -345,6 +371,12 @@ function makeTx(client: PoolClient): Tx {
       },
       async listTargets(userId) {
         return await readMonthAmounts(client, "month_targets", userId);
+      },
+      async listLimitsForCategory(userId, categoryId) {
+        return await readMonthAmounts(client, "month_limits", userId, categoryId);
+      },
+      async listTargetsForCategory(userId, categoryId) {
+        return await readMonthAmounts(client, "month_targets", userId, categoryId);
       },
       async upsertLimit(userId, entry) {
         await client.query(
@@ -806,13 +838,25 @@ async function readMonthAmounts(
   client: PoolClient,
   table: "month_limits" | "month_targets",
   userId: string,
+  categoryId?: string,
 ): Promise<MonthAmount[]> {
-  const result = await client.query<{
-    year: number;
-    month: number;
-    category_id: string;
-    amount: number;
-  }>(`SELECT year, month, category_id, amount FROM ${table} WHERE user_id = $1`, [userId]);
+  const result = categoryId
+    ? await client.query<{
+        year: number;
+        month: number;
+        category_id: string;
+        amount: number;
+      }>(
+        `SELECT year, month, category_id, amount FROM ${table}
+         WHERE user_id = $1 AND category_id = $2`,
+        [userId, categoryId],
+      )
+    : await client.query<{
+        year: number;
+        month: number;
+        category_id: string;
+        amount: number;
+      }>(`SELECT year, month, category_id, amount FROM ${table} WHERE user_id = $1`, [userId]);
   return result.rows.map((row) => ({
     month: { year: row.year, month: row.month },
     categoryId: row.category_id,

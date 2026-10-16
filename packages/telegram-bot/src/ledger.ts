@@ -58,7 +58,7 @@ export function createLedgerClient(options: {
       if (!response.ok) {
         return { ok: false, error: payload.error ?? "Could not save." };
       }
-      // Commands that have moved off the ledger return the changed row; reload the Month.
+      // Commands return the changed row; the Month is reloaded so the bot shows saved books.
       const snapshot = await this.ledger(telegramUserId);
       if (!snapshot) {
         return { ok: false, error: "Could not save." };

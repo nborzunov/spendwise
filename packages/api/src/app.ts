@@ -1,7 +1,7 @@
 import { Hono } from "jsr:@hono/hono";
 import { cors } from "jsr:@hono/hono/cors";
 import { createAuth } from "./auth.ts";
-import { memoryStore, type BooksStore } from "./books-store.ts";
+import { fakeDatabase, type BooksStore } from "./books-store.ts";
 import type { Database } from "./database.ts";
 import { mountLedgerRoutes } from "./ledger-routes.ts";
 import type { Mailer, MemoryMailer } from "./mailer.ts";
@@ -27,7 +27,7 @@ export type AppOptions = {
 };
 
 export function createApp(options: AppOptions = {}): Hono {
-  const store = options.store ?? memoryStore();
+  const store = options.store ?? fakeDatabase();
   const auth = createAuth({
     mailer: options.mailer ?? { async sendSignInCode() {} },
     now: options.now,

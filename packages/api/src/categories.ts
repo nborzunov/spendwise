@@ -183,7 +183,21 @@ export async function changeCategoryKind(
     if (key && (await tx.idempotency.find(userId, key))) {
       return;
     }
-    const books = await tx.snapshot.load(userId);
+    const categories = await tx.categories.listExpense(userId);
+    const investmentCategories = await tx.categories.listInvestment(userId);
+    const expenses = await tx.expenses.listForCategory(userId, id);
+    const investments = await tx.investments.listForCategory(userId, id);
+    const limits = await tx.limits.listLimitsForCategory(userId, id);
+    const targets = await tx.limits.listTargetsForCategory(userId, id);
+    const books = {
+      ...emptyBooks(),
+      categories,
+      investmentCategories,
+      expenses,
+      investments,
+      limits,
+      targets,
+    };
     const changed = changeKind(books, id, kind);
     if (!changed.changed) {
       await remember(tx, userId, key, "category-kind", null);
@@ -192,21 +206,29 @@ export async function changeCategoryKind(
     const next = moveMonthAmounts(changed.books, id, kind);
     // Destination Category first, then that Category's Transactions and Month amounts, then drop the source.
     if (kind === "investment") {
-      await tx.categories.replaceInvestment(userId, next.investmentCategories);
-      for (const expense of books.expenses.filter((row) => row.categoryId === id)) {
+      const moved = next.investmentCategories.find((category) => category.id === id);
+      if (!moved) {
+        throw new UnknownCategoryError();
+      }
+      await tx.categories.upsertInvestment(userId, moved);
+      for (const expense of expenses) {
         await tx.investments.insert(userId, expense);
         await tx.expenses.remove(userId, expense.id);
       }
       await replaceCategoryMonthAmounts(tx.limits, userId, id, kind, next.limits, next.targets);
-      await tx.categories.replaceExpense(userId, next.categories);
+      await tx.categories.removeExpense(userId, id);
     } else {
-      await tx.categories.replaceExpense(userId, next.categories);
-      for (const investment of books.investments.filter((row) => row.categoryId === id)) {
+      const moved = next.categories.find((category) => category.id === id);
+      if (!moved) {
+        throw new UnknownInvestmentCategoryError();
+      }
+      await tx.categories.upsertExpense(userId, moved);
+      for (const investment of investments) {
         await tx.expenses.insert(userId, investment);
         await tx.investments.remove(userId, investment.id);
       }
       await replaceCategoryMonthAmounts(tx.limits, userId, id, kind, next.limits, next.targets);
-      await tx.categories.replaceInvestment(userId, next.investmentCategories);
+      await tx.categories.removeInvestment(userId, id);
     }
     await remember(tx, userId, key, "category-kind", null);
   });

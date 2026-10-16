@@ -87,8 +87,9 @@ async function replayExpense(
   if (!prior) {
     return undefined;
   }
-  if (!prior.rowId) {
-    return { expense: null };
+  if (prior.rowId) {
+    return { expense: (await tx.expenses.find(userId, prior.rowId)) ?? null };
   }
-  return { expense: (await tx.expenses.find(userId, prior.rowId)) ?? null };
+  // Deletes and pre-column keys store no row id. Callers reload the Month.
+  return { expense: null };
 }

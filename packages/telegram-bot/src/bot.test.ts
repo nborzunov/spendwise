@@ -1,6 +1,6 @@
 import { expect } from "jsr:@std/expect";
 import { createApp } from "../../api/src/app.ts";
-import { memoryStore } from "../../api/src/books-store.ts";
+import { fakeDatabase } from "../../api/src/books-store.ts";
 import { createBot, type ChatReply, type TelegramUpdate } from "./bot.ts";
 
 const BOT_TOKEN = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
@@ -515,7 +515,7 @@ type LedgerBody = {
 async function session(options: { link?: boolean; now?: () => Date } = {}) {
   const now = options.now ?? NOW;
   const mailer = recordingMailer();
-  const store = memoryStore();
+  const store = fakeDatabase();
   const app = createApp({ mailer, now, store, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
   const cookie =
     options.link === false ? "" : await link(app, mailer, "ada@example.com", ADA_INIT);

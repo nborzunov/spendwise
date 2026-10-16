@@ -1,9 +1,9 @@
 import { expect } from "jsr:@std/expect";
 import { createApp } from "./app.ts";
-import { memoryStore } from "./books-store.ts";
+import { fakeDatabase } from "./books-store.ts";
 
 Deno.test("an Expense survives a process restart when the store is shared", async () => {
-  const store = memoryStore();
+  const store = fakeDatabase();
   const sessionSecret = "test-session-secret";
   const mailer = recordingMailer();
   const now = () => new Date("2026-09-04T10:00:00Z");
@@ -32,7 +32,7 @@ Deno.test("an Expense survives a process restart when the store is shared", asyn
 });
 
 Deno.test("two Expenses saved at the same time both remain after a restart", async () => {
-  const store = memoryStore();
+  const store = fakeDatabase();
   const sessionSecret = "test-session-secret";
   const mailer = recordingMailer();
   const now = () => new Date("2026-09-04T10:00:00Z");

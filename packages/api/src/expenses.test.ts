@@ -122,6 +122,19 @@ Deno.test("repeating a delete with the same key succeeds without an error", asyn
   expect((await db.loadBooks("ada"))?.expenses).toEqual([]);
 });
 
+Deno.test("a pre-column idempotency key does not double-count an Expense", async () => {
+  const db = fakeDatabase();
+  await seedBooks(db, "ada", booksWithGroceries());
+  await db.transaction(async (tx) => {
+    await tx.idempotency.save("ada", "legacy-key", "expense", null);
+  });
+
+  const replayed = await addExpense(db, "ada", market, "legacy-key");
+
+  expect(replayed.expense).toBeNull();
+  expect((await db.loadBooks("ada"))?.expenses).toEqual([]);
+});
+
 function booksWithGroceries() {
   return {
     categories: [{ id: "1", name: "Groceries", defaultLimit: 0, archived: false }],

@@ -42,6 +42,11 @@ export function fakeDatabase(): BooksStore & Database {
         const expense = booksFor(userId).expenses.find((item) => item.id === id);
         return expense ? { ...expense } : undefined;
       },
+      async listForCategory(userId, categoryId) {
+        return booksFor(userId)
+          .expenses.filter((item) => item.categoryId === categoryId)
+          .map((item) => ({ ...item }));
+      },
       async insert(userId, expense) {
         const books = booksFor(userId);
         putBooks(userId, { ...books, expenses: [...books.expenses, { ...expense }] });
@@ -100,6 +105,11 @@ export function fakeDatabase(): BooksStore & Database {
       async find(userId, id) {
         const investment = booksFor(userId).investments.find((item) => item.id === id);
         return investment ? { ...investment } : undefined;
+      },
+      async listForCategory(userId, categoryId) {
+        return booksFor(userId)
+          .investments.filter((item) => item.categoryId === categoryId)
+          .map((item) => ({ ...item }));
       },
       async insert(userId, investment) {
         const books = booksFor(userId);
@@ -194,6 +204,16 @@ export function fakeDatabase(): BooksStore & Database {
       },
       async listTargets(userId) {
         return structuredClone(booksFor(userId).targets);
+      },
+      async listLimitsForCategory(userId, categoryId) {
+        return structuredClone(
+          booksFor(userId).limits.filter((amount) => amount.categoryId === categoryId),
+        );
+      },
+      async listTargetsForCategory(userId, categoryId) {
+        return structuredClone(
+          booksFor(userId).targets.filter((amount) => amount.categoryId === categoryId),
+        );
       },
       async upsertLimit(userId, entry) {
         putBooks(userId, {

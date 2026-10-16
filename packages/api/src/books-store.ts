@@ -9,5 +9,5 @@ export type BooksStore = {
   userIdForTelegram(telegramUserId: string): Promise<string | undefined>;
 };
 
-export { memoryStore } from "./memory-store.ts";
+export { fakeDatabase } from "./fake-database.ts";
 export { postgresStore } from "./postgres-store.ts";

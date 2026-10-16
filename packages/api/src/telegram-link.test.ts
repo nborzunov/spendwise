@@ -1,6 +1,6 @@
 import { expect } from "jsr:@std/expect";
 import { createApp } from "./app.ts";
-import { memoryStore, postgresStore } from "./books-store.ts";
+import { fakeDatabase, postgresStore } from "./books-store.ts";
 
 const BOT_TOKEN = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
 const BOT_CREDENTIAL = "bot-credential-test";
@@ -162,7 +162,7 @@ Deno.test("an id without the bot credential is rejected", async () => {
 });
 
 Deno.test("a linked chat still reaches the ledger after the API restarts", async () => {
-  const store = memoryStore();
+  const store = fakeDatabase();
   const mailer = recordingMailer();
   const first = createApp({
     mailer,

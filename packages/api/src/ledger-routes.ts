@@ -106,13 +106,13 @@ export function mountLedgerRoutes(
   }
 
   async function postExpenseCategory(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       return await createExpenseCategoryUseCase(store, user.id, categoryFields(body), key);
     });
   }
 
   async function patchExpenseCategory(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       return await editExpenseCategoryUseCase(
         store,
         user.id,
@@ -124,7 +124,7 @@ export function mountLedgerRoutes(
   }
 
   async function postInvestmentCategory(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       return await createInvestmentCategoryUseCase(
         store,
         user.id,
@@ -135,7 +135,7 @@ export function mountLedgerRoutes(
   }
 
   async function patchInvestmentCategory(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       return await editInvestmentCategoryUseCase(
         store,
         user.id,
@@ -147,7 +147,7 @@ export function mountLedgerRoutes(
   }
 
   async function putCategoryOrder(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       await reorderCategoriesUseCase(
         store,
         user.id,
@@ -160,7 +160,7 @@ export function mountLedgerRoutes(
   }
 
   async function patchCategoryKind(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       await changeCategoryKindUseCase(
         store,
         user.id,
@@ -173,7 +173,7 @@ export function mountLedgerRoutes(
   }
 
   async function patchCategoryArchived(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       await setCategoryArchivedUseCase(
         store,
         user.id,
@@ -186,7 +186,7 @@ export function mountLedgerRoutes(
   }
 
   async function patchMonthLimit(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       const month = monthFromBody(body) ?? monthInTimezone(now(), user.timezone);
       await setMonthLimitUseCase(
         store,
@@ -201,7 +201,7 @@ export function mountLedgerRoutes(
   }
 
   async function patchMonthTarget(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       const month = monthFromBody(body) ?? monthInTimezone(now(), user.timezone);
       await setMonthTargetUseCase(
         store,
@@ -216,14 +216,14 @@ export function mountLedgerRoutes(
   }
 
   async function putOpening(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       await setOpeningUseCase(store, user.id, numberField(body, "opening"), key);
       return {};
     });
   }
 
   async function patchFeature(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       await setFeatureUseCase(
         store,
         user.id,
@@ -236,13 +236,13 @@ export function mountLedgerRoutes(
   }
 
   async function postExpense(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       return await addExpenseUseCase(store, user.id, expenseFields(body), key);
     });
   }
 
   async function patchExpense(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       return await editExpenseUseCase(
         store,
         user.id,
@@ -254,20 +254,20 @@ export function mountLedgerRoutes(
   }
 
   async function removeExpense(context: Context) {
-    return mutateRow(context, async (user, _body, key) => {
+    return runCommand(context, async (user, _body, key) => {
       await deleteExpenseUseCase(store, user.id, context.req.param("id") ?? "", key);
       return {};
     });
   }
 
   async function postInvestment(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       return await addInvestmentUseCase(store, user.id, investmentFields(body), key);
     });
   }
 
   async function patchInvestment(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       return await editInvestmentUseCase(
         store,
         user.id,
@@ -279,20 +279,20 @@ export function mountLedgerRoutes(
   }
 
   async function removeInvestment(context: Context) {
-    return mutateRow(context, async (user, _body, key) => {
+    return runCommand(context, async (user, _body, key) => {
       await deleteInvestmentUseCase(store, user.id, context.req.param("id") ?? "", key);
       return {};
     });
   }
 
   async function postIncome(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       return await addIncomeUseCase(store, user.id, incomeFields(body), key);
     });
   }
 
   async function patchIncome(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       return await editIncomeUseCase(
         store,
         user.id,
@@ -304,14 +304,14 @@ export function mountLedgerRoutes(
   }
 
   async function removeIncome(context: Context) {
-    return mutateRow(context, async (user, _body, key) => {
+    return runCommand(context, async (user, _body, key) => {
       await deleteIncomeUseCase(store, user.id, context.req.param("id") ?? "", key);
       return {};
     });
   }
 
   async function putRecurrentIncome(context: Context) {
-    return mutateRow(context, async (user, body, key) => {
+    return runCommand(context, async (user, body, key) => {
       return await setRecurrentUseCase(
         store,
         user.id,
@@ -326,7 +326,7 @@ export function mountLedgerRoutes(
   }
 
   async function removeRecurrentIncome(context: Context) {
-    return mutateRow(context, async (user, _body, key) => {
+    return runCommand(context, async (user, _body, key) => {
       await clearRecurrentUseCase(
         store,
         user.id,
@@ -337,7 +337,7 @@ export function mountLedgerRoutes(
     });
   }
 
-  async function mutateRow(
+  async function runCommand(
     context: Context,
     run: (
       user: User,
@@ -355,7 +355,7 @@ export function mountLedgerRoutes(
       try {
         return context.json(await run(user, body, idempotencyKey));
       } catch (error) {
-        return ledgerFailure(context, error);
+        return commandFailure(context, error);
       }
     });
   }
@@ -431,7 +431,7 @@ function incomeFields(body: Record<string, unknown>): {
   };
 }
 
-function ledgerFailure(
+function commandFailure(
   context: { json: (body: { error: string }, status: 400 | 404) => Response },
   error: unknown,
 ) {

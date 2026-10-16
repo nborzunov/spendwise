@@ -29,6 +29,7 @@ export type IdStore = {
 export type ExpenseStore = {
   categoryExists(userId: string, categoryId: string): Promise<boolean>;
   find(userId: string, id: string): Promise<Expense | undefined>;
+  listForCategory(userId: string, categoryId: string): Promise<Expense[]>;
   insert(userId: string, expense: Expense): Promise<void>;
   update(userId: string, expense: Expense): Promise<void>;
   remove(userId: string, id: string): Promise<void>;
@@ -49,6 +50,7 @@ export type RecurrentStore = {
 export type InvestmentStore = {
   categoryExists(userId: string, categoryId: string): Promise<boolean>;
   find(userId: string, id: string): Promise<Investment | undefined>;
+  listForCategory(userId: string, categoryId: string): Promise<Investment[]>;
   insert(userId: string, investment: Investment): Promise<void>;
   update(userId: string, investment: Investment): Promise<void>;
   remove(userId: string, id: string): Promise<void>;
@@ -72,6 +74,8 @@ export type BooksSnapshotStore = {
 export type LimitsStore = {
   listLimits(userId: string): Promise<MonthAmount[]>;
   listTargets(userId: string): Promise<MonthAmount[]>;
+  listLimitsForCategory(userId: string, categoryId: string): Promise<MonthAmount[]>;
+  listTargetsForCategory(userId: string, categoryId: string): Promise<MonthAmount[]>;
   upsertLimit(userId: string, entry: MonthAmount): Promise<void>;
   upsertTarget(userId: string, entry: MonthAmount): Promise<void>;
   removeLimitsForCategory(userId: string, categoryId: string): Promise<void>;
