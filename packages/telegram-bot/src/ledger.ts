@@ -54,11 +54,16 @@ export function createLedgerClient(options: {
         body: body ? JSON.stringify(body) : undefined,
         headers: idempotencyKey ? { "idempotency-key": idempotencyKey } : undefined,
       });
-      const payload = (await response.json().catch(() => ({}))) as LedgerSnapshot & { error?: string };
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
         return { ok: false, error: payload.error ?? "Could not save." };
       }
-      return { ok: true, snapshot: payload };
+      // Commands that have moved off the ledger return the changed row; reload the Month.
+      const snapshot = await this.ledger(telegramUserId);
+      if (!snapshot) {
+        return { ok: false, error: "Could not save." };
+      }
+      return { ok: true, snapshot };
     },
   };
 }

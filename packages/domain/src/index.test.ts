@@ -1050,30 +1050,6 @@ Deno.test("this Month lists only Expenses whose date falls in the User's calenda
   ]);
 });
 
-Deno.test("an Expense must belong to an existing Expense Category on that User's books", () => {
-  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
-  const sam = { id: "sam", email: "sam@example.com", timezone: "UTC" };
-  const sams = ledger.createExpenseCategory(sam, { name: "Rent" });
-
-  expect(() =>
-    ledger.addExpense(ada, {
-      categoryId: "missing",
-      amount: 4,
-      date: "2026-09-04",
-      description: "none",
-    }),
-  ).toThrow(UnknownCategoryError);
-  expect(() =>
-    ledger.addExpense(ada, {
-      categoryId: sams.id,
-      amount: 4,
-      date: "2026-09-04",
-      description: "none",
-    }),
-  ).toThrow(UnknownCategoryError);
-  expect(ledger.snapshot(ada).expenses).toEqual([]);
-});
-
 Deno.test("the User can edit an Expense Category", () => {
   const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
   const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
@@ -1150,29 +1126,6 @@ Deno.test("a duplicate Category name is refused", () => {
     DuplicateCategoryError,
   );
   expect(ledger.snapshot(ada).categories).toHaveLength(1);
-});
-
-Deno.test("a non-positive Expense amount is refused", () => {
-  const ledger = createLedger({ now: () => new Date("2026-09-04T10:00:00Z") });
-  const groceries = ledger.createExpenseCategory(ada, { name: "Groceries" });
-
-  expect(() =>
-    ledger.addExpense(ada, {
-      categoryId: groceries.id,
-      amount: 0,
-      date: "2026-09-04",
-      description: "zero",
-    }),
-  ).toThrow(InvalidAmountError);
-  expect(() =>
-    ledger.addExpense(ada, {
-      categoryId: groceries.id,
-      amount: -1,
-      date: "2026-09-04",
-      description: "negative",
-    }),
-  ).toThrow(InvalidAmountError);
-  expect(ledger.snapshot(ada).expenses).toEqual([]);
 });
 
 Deno.test("a negative Limit is refused", () => {

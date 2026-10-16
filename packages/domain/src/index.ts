@@ -1,5 +1,6 @@
 export type { Books, User } from "./books.ts";
-export { InvalidOpeningError } from "./cash.ts";
+export { emptyBooks, nextIdAfter } from "./books.ts";
+export { InvalidOpeningError, setOpening } from "./cash.ts";
 export type {
   CategoryInput,
   CategoryKind,
@@ -8,26 +9,41 @@ export type {
   InvestmentCategoryInput,
 } from "./categories.ts";
 export {
+  changeKind,
+  createExpenseCategory,
+  createInvestmentCategory,
   DuplicateCategoryError,
   DuplicateInvestmentCategoryError,
+  editExpenseCategory,
+  editInvestmentCategory,
   InvalidCategoryKindError,
   InvalidLimitError,
   InvalidNameError,
   InvalidTargetError,
+  reorderCategories,
   requireCategoryKind,
+  setCategoryArchived,
   UnknownCategoryError,
   UnknownInvestmentCategoryError,
 } from "./categories.ts";
-export type { Expense } from "./expenses.ts";
-export { InvalidAmountError, UnknownExpenseError } from "./expenses.ts";
+export type { Expense, ExpenseInput } from "./expenses.ts";
+export { expenseFrom, InvalidAmountError, UnknownExpenseError } from "./expenses.ts";
 export type { Feature, FeatureId } from "./features.ts";
-export { UnknownFeatureError } from "./features.ts";
-export type { Income, RecurrentIncome, RecurrentSegment } from "./income.ts";
-export { UnknownIncomeError } from "./income.ts";
-export type { Investment } from "./investments.ts";
-export { UnknownInvestmentError } from "./investments.ts";
+export { setFeature, UnknownFeatureError } from "./features.ts";
+export type { Income, IncomeInput, RecurrentIncome, RecurrentSegment } from "./income.ts";
+export {
+  clearRecurrentSegments,
+  incomeFrom,
+  setRecurrentSegments,
+  UnknownIncomeError,
+} from "./income.ts";
+export type { Investment, InvestmentInput } from "./investments.ts";
+export { investmentFrom, UnknownInvestmentError } from "./investments.ts";
 export type { Ledger } from "./ledger.ts";
 export { createLedger } from "./ledger.ts";
 export type { MonthAmount, MonthLimit, MonthTarget } from "./limits.ts";
+export { moveMonthAmounts, setMonthLimit, setMonthTarget } from "./limits.ts";
 export type { Month } from "./month.ts";
+export { monthInTimezone } from "./month.ts";
 export type { LedgerSnapshot } from "./snapshot.ts";
+export { viewMonth } from "./snapshot.ts";

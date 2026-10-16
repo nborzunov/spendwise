@@ -146,6 +146,7 @@ export type Ledger = {
   snapshot(user: User, month?: Month): LedgerSnapshot;
   exportBooks(user: User): Books;
   importBooks(user: User, books: Books): void;
+  forget(user: User): void;
 };
 
 export function createLedger(options: { now?: () => Date } = {}): Ledger {
@@ -334,6 +335,10 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
       const imported = acceptBooks(books);
       save(user.id, imported);
       nextId = Math.max(nextId, nextIdAfter(imported));
+    },
+
+    forget(user) {
+      booksByUser.delete(user.id);
     },
   };
 }

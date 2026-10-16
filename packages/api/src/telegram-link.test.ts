@@ -278,8 +278,8 @@ async function createCategory(app: ReturnType<typeof createApp>, cookie: string,
     headers: { "content-type": "application/json", cookie },
     body: JSON.stringify({ name, defaultLimit: 400 }),
   });
-  const body = (await response.json()) as { categories: { id: string; name: string }[] };
-  return body.categories.find((category) => category.name === name)?.id ?? "";
+  const body = (await response.json()) as { category: { id: string; name: string } };
+  return body.category?.name === name ? body.category.id : "";
 }
 
 function sessionCookie(response: Response): string {

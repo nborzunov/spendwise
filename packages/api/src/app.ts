@@ -1,8 +1,8 @@
-import { createLedger } from "@finance-tracker/domain";
 import { Hono } from "jsr:@hono/hono";
 import { cors } from "jsr:@hono/hono/cors";
 import { createAuth } from "./auth.ts";
 import { memoryStore, type BooksStore } from "./books-store.ts";
+import type { Database } from "./database.ts";
 import { mountLedgerRoutes } from "./ledger-routes.ts";
 import type { Mailer, MemoryMailer } from "./mailer.ts";
 import type { OperatorBooks } from "./operator-books.ts";
@@ -10,6 +10,8 @@ import { createSignIn } from "./sign-in.ts";
 import { mountTelegramLink } from "./telegram-link.ts";
 
 const DEV_SESSION_SECRET = "dev-insecure-session-secret";
+
+export type AppStore = BooksStore & Database;
 
 export type AppOptions = {
   mailer?: Mailer;
@@ -19,7 +21,7 @@ export type AppOptions = {
   sessionSecret?: string;
   testInbox?: MemoryMailer;
   operator?: { email: string; books: OperatorBooks };
-  store?: BooksStore;
+  store?: AppStore;
   botToken?: string;
   botCredential?: string;
 };
@@ -32,14 +34,13 @@ export function createApp(options: AppOptions = {}): Hono {
     sessionSecret: options.sessionSecret ?? DEV_SESSION_SECRET,
     store,
   });
-  const ledger = createLedger({ now: options.now });
   const signIn = createSignIn({
     auth,
     store,
-    ledger,
     secureCookie: options.secureCookie,
     operator: options.operator,
     botCredential: options.botCredential,
+    now: options.now,
   });
   const app = new Hono();
 
@@ -73,7 +74,11 @@ export function createApp(options: AppOptions = {}): Hono {
     botToken: options.botToken,
     now: options.now ?? (() => new Date()),
   });
-  mountLedgerRoutes(app, { ledger, store, sessionUser: signIn.sessionUser });
+  mountLedgerRoutes(app, {
+    store,
+    sessionUser: signIn.sessionUser,
+    now: options.now,
+  });
 
   return app;
 }

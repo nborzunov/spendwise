@@ -35,12 +35,21 @@ export class UnknownIncomeError extends Error {
   }
 }
 
+export function incomeFrom(id: string, input: IncomeInput): Income {
+  return {
+    id,
+    amount: requireAmount(input.amount),
+    date: input.date,
+    description: input.description,
+  };
+}
+
 export function addIncome(
   books: Books,
   id: string,
   input: IncomeInput,
 ): { books: Books; income: Income } {
-  const income = makeIncome(id, input);
+  const income = incomeFrom(id, input);
   return { books: { ...books, incomes: [...books.incomes, income] }, income };
 }
 
@@ -53,7 +62,7 @@ export function editIncome(
   if (index < 0) {
     throw new UnknownIncomeError();
   }
-  const income = makeIncome(id, input);
+  const income = incomeFrom(id, input);
   const incomes = books.incomes.slice();
   incomes[index] = income;
   return { books: { ...books, incomes }, income };
@@ -69,15 +78,15 @@ export function deleteIncome(books: Books, id: string): Books {
   return { ...books, incomes };
 }
 
-export function setRecurrentIncome(
-  books: Books,
+export function setRecurrentSegments(
+  segments: readonly RecurrentSegment[],
   input: { amount: number; description: string },
   current: Month,
-): { books: Books; income: RecurrentIncome } {
+): { segments: RecurrentSegment[]; income: RecurrentIncome } {
   const amount = requireAmount(input.amount);
   const description = input.description;
-  const segments = books.recurrent.map((segment) => ({ ...segment }));
-  const open = segments.find((segment) => !segment.end);
+  const next = segments.map((segment) => ({ ...segment }));
+  const open = next.find((segment) => !segment.end);
   if (open && sameMonth(open.start, current)) {
     open.amount = amount;
     open.description = description;
@@ -85,22 +94,35 @@ export function setRecurrentIncome(
     if (open) {
       open.end = current;
     }
-    segments.push({ amount, description, start: current });
+    next.push({ amount, description, start: current });
   }
-  return {
-    books: { ...books, recurrent: segments },
-    income: { amount, description },
-  };
+  return { segments: next, income: { amount, description } };
+}
+
+export function clearRecurrentSegments(
+  segments: readonly RecurrentSegment[],
+  current: Month,
+): RecurrentSegment[] {
+  const next = segments.map((segment) => ({ ...segment }));
+  const open = next.find((segment) => !segment.end);
+  if (!open) {
+    return next;
+  }
+  open.end = current;
+  return next;
+}
+
+export function setRecurrentIncome(
+  books: Books,
+  input: { amount: number; description: string },
+  current: Month,
+): { books: Books; income: RecurrentIncome } {
+  const set = setRecurrentSegments(books.recurrent, input, current);
+  return { books: { ...books, recurrent: set.segments }, income: set.income };
 }
 
 export function clearRecurrentIncome(books: Books, current: Month): Books {
-  const segments = books.recurrent.map((segment) => ({ ...segment }));
-  const open = segments.find((segment) => !segment.end);
-  if (!open) {
-    return books;
-  }
-  open.end = current;
-  return { ...books, recurrent: segments };
+  return { ...books, recurrent: clearRecurrentSegments(books.recurrent, current) };
 }
 
 export function openRecurrent(
@@ -132,15 +154,6 @@ export function priorScheduledIncome(
   return monthsBefore(earliest, month).flatMap((entry) =>
     scheduledIncome(segments, entry),
   );
-}
-
-function makeIncome(id: string, input: IncomeInput): Income {
-  return {
-    id,
-    amount: requireAmount(input.amount),
-    date: input.date,
-    description: input.description,
-  };
 }
 
 function incomeFromRecurrent(recurrent: RecurrentIncome, month: Month): Income {

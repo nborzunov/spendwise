@@ -24,12 +24,33 @@ export class UnknownInvestmentError extends Error {
   }
 }
 
+export function investmentFrom(
+  id: string,
+  input: InvestmentInput,
+  categoryKnown: boolean,
+): Investment {
+  if (!categoryKnown) {
+    throw new UnknownInvestmentCategoryError();
+  }
+  return {
+    id,
+    categoryId: input.categoryId,
+    amount: requireAmount(input.amount),
+    date: input.date,
+    description: input.description,
+  };
+}
+
 export function addInvestment(
   books: Books,
   id: string,
   input: InvestmentInput,
 ): { books: Books; investment: Investment } {
-  const investment = makeInvestment(books, id, input);
+  const investment = investmentFrom(
+    id,
+    input,
+    books.investmentCategories.some((category) => category.id === input.categoryId),
+  );
   return {
     books: { ...books, investments: [...books.investments, investment] },
     investment,
@@ -47,7 +68,11 @@ export function editInvestment(
   if (index < 0) {
     throw new UnknownInvestmentError();
   }
-  const investment = makeInvestment(books, id, input);
+  const investment = investmentFrom(
+    id,
+    input,
+    books.investmentCategories.some((category) => category.id === input.categoryId),
+  );
   const investments = books.investments.slice();
   investments[index] = investment;
   return { books: { ...books, investments }, investment };
@@ -65,23 +90,3 @@ export function deleteInvestment(books: Books, id: string): Books {
   return { ...books, investments };
 }
 
-function makeInvestment(
-  books: Books,
-  id: string,
-  input: InvestmentInput,
-): Investment {
-  if (
-    !books.investmentCategories.some(
-      (category) => category.id === input.categoryId,
-    )
-  ) {
-    throw new UnknownInvestmentCategoryError();
-  }
-  return {
-    id,
-    categoryId: input.categoryId,
-    amount: requireAmount(input.amount),
-    date: input.date,
-    description: input.description,
-  };
-}

@@ -1,0 +1,99 @@
+import type {
+  Books,
+  Expense,
+  ExpenseCategory,
+  FeatureId,
+  Income,
+  Investment,
+  InvestmentCategory,
+  Month,
+  RecurrentIncome,
+  RecurrentSegment,
+} from "@finance-tracker/domain";
+
+export type IdempotencyRecord = {
+  rowId: string | null;
+  kind: string | null;
+};
+
+export type IdempotencyStore = {
+  find(userId: string, key: string): Promise<IdempotencyRecord | undefined>;
+  save(userId: string, key: string, kind: string, rowId: string | null): Promise<void>;
+};
+
+export type IdStore = {
+  next(userId: string): Promise<string>;
+};
+
+export type ExpenseStore = {
+  categoryExists(userId: string, categoryId: string): Promise<boolean>;
+  find(userId: string, id: string): Promise<Expense | undefined>;
+  insert(userId: string, expense: Expense): Promise<void>;
+  update(userId: string, expense: Expense): Promise<void>;
+  remove(userId: string, id: string): Promise<void>;
+};
+
+export type IncomeStore = {
+  find(userId: string, id: string): Promise<Income | undefined>;
+  insert(userId: string, income: Income): Promise<void>;
+  update(userId: string, income: Income): Promise<void>;
+  remove(userId: string, id: string): Promise<void>;
+};
+
+export type RecurrentStore = {
+  load(userId: string): Promise<RecurrentSegment[]>;
+  save(userId: string, segments: RecurrentSegment[]): Promise<void>;
+};
+
+export type InvestmentStore = {
+  categoryExists(userId: string, categoryId: string): Promise<boolean>;
+  find(userId: string, id: string): Promise<Investment | undefined>;
+  insert(userId: string, investment: Investment): Promise<void>;
+  update(userId: string, investment: Investment): Promise<void>;
+  remove(userId: string, id: string): Promise<void>;
+};
+
+export type CategoryStore = {
+  listExpense(userId: string): Promise<ExpenseCategory[]>;
+  listInvestment(userId: string): Promise<InvestmentCategory[]>;
+  saveExpense(userId: string, categories: ExpenseCategory[]): Promise<void>;
+  saveInvestment(userId: string, categories: InvestmentCategory[]): Promise<void>;
+};
+
+export type BooksSnapshotStore = {
+  load(userId: string): Promise<Books>;
+  saveTransactions(
+    userId: string,
+    books: Pick<Books, "expenses" | "investments" | "limits" | "targets">,
+  ): Promise<void>;
+};
+
+export type CashStore = {
+  saveOpening(userId: string, opening: number): Promise<void>;
+};
+
+export type FeatureStore = {
+  saveDisabled(userId: string, disabled: FeatureId[]): Promise<void>;
+};
+
+export type Tx = {
+  expenses: ExpenseStore;
+  incomes: IncomeStore;
+  recurrent: RecurrentStore;
+  investments: InvestmentStore;
+  categories: CategoryStore;
+  snapshot: BooksSnapshotStore;
+  cash: CashStore;
+  features: FeatureStore;
+  idempotency: IdempotencyStore;
+  ids: IdStore;
+};
+
+/** @deprecated Prefer Tx; kept for expense-only call sites during the migration. */
+export type ExpenseTx = Tx;
+
+export type Database = {
+  transaction<T>(run: (tx: Tx) => Promise<T>): Promise<T>;
+};
+
+export type { Month, RecurrentIncome };

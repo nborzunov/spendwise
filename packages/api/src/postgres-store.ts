@@ -1,9 +1,21 @@
-import type { Books, FeatureId, User } from "@finance-tracker/domain";
+import type {
+  Books,
+  Expense,
+  ExpenseCategory,
+  FeatureId,
+  Income,
+  Investment,
+  InvestmentCategory,
+  RecurrentSegment,
+  User,
+} from "@finance-tracker/domain";
+import { emptyBooks } from "@finance-tracker/domain";
 // @ts-types="npm:@types/pg"
 import { Pool, type PoolClient } from "npm:pg";
 import type { BooksStore } from "./books-store.ts";
+import type { Database, IdempotencyRecord, Tx } from "./database.ts";
 
-export function postgresStore(url: string): BooksStore {
+export function postgresStore(url: string): BooksStore & Database {
   const pool = new Pool({ connectionString: url, allowExitOnIdle: true });
   const ready = (async () => {
     await ensureTables(pool);
@@ -13,6 +25,21 @@ export function postgresStore(url: string): BooksStore {
   async function db(): Promise<Pool> {
     await ready;
     return pool;
+  }
+
+  async function transaction<T>(run: (tx: Tx) => Promise<T>): Promise<T> {
+    const client = await (await db()).connect();
+    try {
+      await client.query("BEGIN");
+      const result = await run(makeTx(client));
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async function loadUser(email: string): Promise<User | undefined> {
@@ -52,7 +79,7 @@ export function postgresStore(url: string): BooksStore {
       await writeBooks(client, userId, books);
       if (idempotencyKey) {
         await client.query(
-          `INSERT INTO idempotency_keys (user_id, key) VALUES ($1, $2)
+          `INSERT INTO idempotency_keys (user_id, key, kind, row_id) VALUES ($1, $2, NULL, NULL)
            ON CONFLICT (user_id, key) DO NOTHING`,
           [userId, idempotencyKey],
         );
@@ -93,6 +120,7 @@ export function postgresStore(url: string): BooksStore {
   }
 
   return {
+    transaction,
     loadUser,
     loadUserById,
     saveUser,
@@ -101,6 +129,346 @@ export function postgresStore(url: string): BooksStore {
     hasIdempotencyKey,
     linkTelegram,
     userIdForTelegram,
+  };
+}
+
+function makeTx(client: PoolClient): Tx {
+  return {
+    expenses: {
+      async categoryExists(userId, categoryId) {
+        const result = await client.query(
+          "SELECT 1 FROM expense_categories WHERE user_id = $1 AND id = $2",
+          [userId, categoryId],
+        );
+        return (result.rowCount ?? 0) > 0;
+      },
+      async find(userId, id) {
+        const result = await client.query<{
+          id: string;
+          category_id: string;
+          amount: number;
+          date: string;
+          description: string;
+        }>(
+          "SELECT id, category_id, amount, date, description FROM expenses WHERE user_id = $1 AND id = $2",
+          [userId, id],
+        );
+        const row = result.rows[0];
+        return row ? expenseFromRow(row) : undefined;
+      },
+      async insert(userId, expense) {
+        await client.query(
+          `INSERT INTO expenses (user_id, id, category_id, amount, date, description)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [userId, expense.id, expense.categoryId, expense.amount, expense.date, expense.description],
+        );
+      },
+      async update(userId, expense) {
+        await client.query(
+          `UPDATE expenses
+           SET category_id = $3, amount = $4, date = $5, description = $6
+           WHERE user_id = $1 AND id = $2`,
+          [userId, expense.id, expense.categoryId, expense.amount, expense.date, expense.description],
+        );
+      },
+      async remove(userId, id) {
+        await client.query("DELETE FROM expenses WHERE user_id = $1 AND id = $2", [userId, id]);
+      },
+    },
+    incomes: {
+      async find(userId, id) {
+        const result = await client.query<{
+          id: string;
+          amount: number;
+          date: string;
+          description: string;
+        }>("SELECT id, amount, date, description FROM incomes WHERE user_id = $1 AND id = $2", [
+          userId,
+          id,
+        ]);
+        const row = result.rows[0];
+        return row ? incomeFromRow(row) : undefined;
+      },
+      async insert(userId, income) {
+        await client.query(
+          "INSERT INTO incomes (user_id, id, amount, date, description) VALUES ($1, $2, $3, $4, $5)",
+          [userId, income.id, income.amount, income.date, income.description],
+        );
+      },
+      async update(userId, income) {
+        await client.query(
+          `UPDATE incomes SET amount = $3, date = $4, description = $5 WHERE user_id = $1 AND id = $2`,
+          [userId, income.id, income.amount, income.date, income.description],
+        );
+      },
+      async remove(userId, id) {
+        await client.query("DELETE FROM incomes WHERE user_id = $1 AND id = $2", [userId, id]);
+      },
+    },
+    recurrent: {
+      async load(userId) {
+        const result = await client.query<{
+          amount: number;
+          description: string;
+          start_year: number;
+          start_month: number;
+          end_year: number | null;
+          end_month: number | null;
+        }>(
+          `SELECT amount, description, start_year, start_month, end_year, end_month
+           FROM recurrent_segments WHERE user_id = $1 ORDER BY ord`,
+          [userId],
+        );
+        return result.rows.map((row): RecurrentSegment => {
+          const segment: RecurrentSegment = {
+            amount: row.amount,
+            description: row.description,
+            start: { year: row.start_year, month: row.start_month },
+          };
+          if (row.end_year !== null && row.end_month !== null) {
+            segment.end = { year: row.end_year, month: row.end_month };
+          }
+          return segment;
+        });
+      },
+      async save(userId, segments) {
+        await client.query("DELETE FROM recurrent_segments WHERE user_id = $1", [userId]);
+        for (const [ord, segment] of segments.entries()) {
+          await client.query(
+            `INSERT INTO recurrent_segments
+               (user_id, ord, amount, description, start_year, start_month, end_year, end_month)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [
+              userId,
+              ord,
+              segment.amount,
+              segment.description,
+              segment.start.year,
+              segment.start.month,
+              segment.end?.year ?? null,
+              segment.end?.month ?? null,
+            ],
+          );
+        }
+      },
+    },
+    investments: {
+      async categoryExists(userId, categoryId) {
+        const result = await client.query(
+          "SELECT 1 FROM investment_categories WHERE user_id = $1 AND id = $2",
+          [userId, categoryId],
+        );
+        return (result.rowCount ?? 0) > 0;
+      },
+      async find(userId, id) {
+        const result = await client.query<{
+          id: string;
+          category_id: string;
+          amount: number;
+          date: string;
+          description: string;
+        }>(
+          "SELECT id, category_id, amount, date, description FROM investments WHERE user_id = $1 AND id = $2",
+          [userId, id],
+        );
+        const row = result.rows[0];
+        return row ? investmentFromRow(row) : undefined;
+      },
+      async insert(userId, investment) {
+        await client.query(
+          `INSERT INTO investments (user_id, id, category_id, amount, date, description)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            userId,
+            investment.id,
+            investment.categoryId,
+            investment.amount,
+            investment.date,
+            investment.description,
+          ],
+        );
+      },
+      async update(userId, investment) {
+        await client.query(
+          `UPDATE investments
+           SET category_id = $3, amount = $4, date = $5, description = $6
+           WHERE user_id = $1 AND id = $2`,
+          [
+            userId,
+            investment.id,
+            investment.categoryId,
+            investment.amount,
+            investment.date,
+            investment.description,
+          ],
+        );
+      },
+      async remove(userId, id) {
+        await client.query("DELETE FROM investments WHERE user_id = $1 AND id = $2", [userId, id]);
+      },
+    },
+    categories: {
+      async listExpense(userId) {
+        return await readExpenseCategories(client, userId);
+      },
+      async listInvestment(userId) {
+        return await readInvestmentCategories(client, userId);
+      },
+      async saveExpense(userId, categories) {
+        await writeExpenseCategories(client, userId, categories);
+      },
+      async saveInvestment(userId, categories) {
+        await writeInvestmentCategories(client, userId, categories);
+      },
+    },
+    snapshot: {
+      async load(userId) {
+        return (await readBooks(client, userId)) ?? emptyBooks();
+      },
+      async saveTransactions(userId, books) {
+        await client.query("DELETE FROM expenses WHERE user_id = $1", [userId]);
+        await client.query("DELETE FROM investments WHERE user_id = $1", [userId]);
+        await client.query("DELETE FROM month_limits WHERE user_id = $1", [userId]);
+        await client.query("DELETE FROM month_targets WHERE user_id = $1", [userId]);
+        for (const expense of books.expenses) {
+          await client.query(
+            `INSERT INTO expenses (user_id, id, category_id, amount, date, description)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [userId, expense.id, expense.categoryId, expense.amount, expense.date, expense.description],
+          );
+        }
+        for (const investment of books.investments) {
+          await client.query(
+            `INSERT INTO investments (user_id, id, category_id, amount, date, description)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [
+              userId,
+              investment.id,
+              investment.categoryId,
+              investment.amount,
+              investment.date,
+              investment.description,
+            ],
+          );
+        }
+        for (const limit of books.limits) {
+          await client.query(
+            `INSERT INTO month_limits (user_id, year, month, category_id, amount)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [userId, limit.month.year, limit.month.month, limit.categoryId, limit.amount],
+          );
+        }
+        for (const target of books.targets) {
+          await client.query(
+            `INSERT INTO month_targets (user_id, year, month, category_id, amount)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [userId, target.month.year, target.month.month, target.categoryId, target.amount],
+          );
+        }
+      },
+    },
+    cash: {
+      async saveOpening(userId, opening) {
+        await client.query(
+          `INSERT INTO openings (user_id, amount) VALUES ($1, $2)
+           ON CONFLICT (user_id) DO UPDATE SET amount = EXCLUDED.amount`,
+          [userId, opening],
+        );
+      },
+    },
+    features: {
+      async saveDisabled(userId, disabled) {
+        await client.query("DELETE FROM disabled_features WHERE user_id = $1", [userId]);
+        for (const featureId of disabled) {
+          await client.query("INSERT INTO disabled_features (user_id, feature_id) VALUES ($1, $2)", [
+            userId,
+            featureId,
+          ]);
+        }
+      },
+    },
+    idempotency: {
+      async find(userId, key) {
+        const result = await client.query<{ row_id: string | null; kind: string | null }>(
+          "SELECT row_id, kind FROM idempotency_keys WHERE user_id = $1 AND key = $2",
+          [userId, key],
+        );
+        const row = result.rows[0];
+        return row ? ({ rowId: row.row_id, kind: row.kind } satisfies IdempotencyRecord) : undefined;
+      },
+      async save(userId, key, kind, rowId) {
+        await client.query(
+          `INSERT INTO idempotency_keys (user_id, key, kind, row_id) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (user_id, key) DO NOTHING`,
+          [userId, key, kind, rowId],
+        );
+      },
+    },
+    ids: {
+      async next(userId) {
+        const result = await client.query<{ next_id: string }>(
+          `SELECT COALESCE(MAX(id::bigint), 0) + 1 AS next_id FROM (
+             SELECT id FROM expense_categories WHERE user_id = $1 AND id ~ '^[0-9]+$'
+             UNION ALL
+             SELECT id FROM investment_categories WHERE user_id = $1 AND id ~ '^[0-9]+$'
+             UNION ALL
+             SELECT id FROM expenses WHERE user_id = $1 AND id ~ '^[0-9]+$'
+             UNION ALL
+             SELECT id FROM investments WHERE user_id = $1 AND id ~ '^[0-9]+$'
+             UNION ALL
+             SELECT id FROM incomes WHERE user_id = $1 AND id ~ '^[0-9]+$'
+           ) ids`,
+          [userId],
+        );
+        return String(result.rows[0]?.next_id ?? "1");
+      },
+    },
+  };
+}
+
+function expenseFromRow(row: {
+  id: string;
+  category_id: string;
+  amount: number;
+  date: string;
+  description: string;
+}): Expense {
+  return {
+    id: row.id,
+    categoryId: row.category_id,
+    amount: row.amount,
+    date: row.date,
+    description: row.description,
+  };
+}
+
+function incomeFromRow(row: {
+  id: string;
+  amount: number;
+  date: string;
+  description: string;
+}): Income {
+  return {
+    id: row.id,
+    amount: row.amount,
+    date: row.date,
+    description: row.description,
+  };
+}
+
+function investmentFromRow(row: {
+  id: string;
+  category_id: string;
+  amount: number;
+  date: string;
+  description: string;
+}): Investment {
+  return {
+    id: row.id,
+    categoryId: row.category_id,
+    amount: row.amount,
+    date: row.date,
+    description: row.description,
   };
 }
 
@@ -125,6 +493,8 @@ async function ensureTables(pool: Pool): Promise<void> {
       PRIMARY KEY (user_id, key)
     )
   `);
+  await pool.query("ALTER TABLE idempotency_keys ADD COLUMN IF NOT EXISTS kind TEXT");
+  await pool.query("ALTER TABLE idempotency_keys ADD COLUMN IF NOT EXISTS row_id TEXT");
   await pool.query(`
     CREATE TABLE IF NOT EXISTS expense_categories (
       user_id TEXT NOT NULL REFERENCES users (id),
@@ -361,7 +731,106 @@ async function writeBooks(client: PoolClient, userId: string, books: Books): Pro
   }
 }
 
-async function readBooks(pool: Pool, userId: string): Promise<Books | undefined> {
+async function writeExpenseCategories(
+  client: PoolClient,
+  userId: string,
+  categories: ExpenseCategory[],
+): Promise<void> {
+  const ids = categories.map((category) => category.id);
+  for (const [ord, category] of categories.entries()) {
+    await client.query(
+      `INSERT INTO expense_categories (user_id, id, name, default_limit, ord, archived)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (user_id, id) DO UPDATE SET
+         name = EXCLUDED.name,
+         default_limit = EXCLUDED.default_limit,
+         ord = EXCLUDED.ord,
+         archived = EXCLUDED.archived`,
+      [userId, category.id, category.name, category.defaultLimit, ord, category.archived === true],
+    );
+  }
+  if (ids.length === 0) {
+    await client.query("DELETE FROM expense_categories WHERE user_id = $1", [userId]);
+  } else {
+    await client.query(
+      "DELETE FROM expense_categories WHERE user_id = $1 AND NOT (id = ANY($2::text[]))",
+      [userId, ids],
+    );
+  }
+}
+
+async function writeInvestmentCategories(
+  client: PoolClient,
+  userId: string,
+  categories: InvestmentCategory[],
+): Promise<void> {
+  const ids = categories.map((category) => category.id);
+  for (const [ord, category] of categories.entries()) {
+    await client.query(
+      `INSERT INTO investment_categories (user_id, id, name, default_target, ord, archived)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (user_id, id) DO UPDATE SET
+         name = EXCLUDED.name,
+         default_target = EXCLUDED.default_target,
+         ord = EXCLUDED.ord,
+         archived = EXCLUDED.archived`,
+      [userId, category.id, category.name, category.defaultTarget, ord, category.archived === true],
+    );
+  }
+  if (ids.length === 0) {
+    await client.query("DELETE FROM investment_categories WHERE user_id = $1", [userId]);
+  } else {
+    await client.query(
+      "DELETE FROM investment_categories WHERE user_id = $1 AND NOT (id = ANY($2::text[]))",
+      [userId, ids],
+    );
+  }
+}
+
+async function readExpenseCategories(client: PoolClient, userId: string): Promise<ExpenseCategory[]> {
+  const categories = await client.query<{
+    id: string;
+    name: string;
+    default_limit: number;
+    archived: boolean;
+  }>(
+    `SELECT id, name, default_limit, archived FROM expense_categories WHERE user_id = $1
+     ORDER BY ord NULLS LAST, length(id), id`,
+    [userId],
+  );
+  return categories.rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    defaultLimit: row.default_limit,
+    archived: row.archived === true,
+  }));
+}
+
+async function readInvestmentCategories(
+  client: PoolClient,
+  userId: string,
+): Promise<InvestmentCategory[]> {
+  const investmentCategories = await client.query<{
+    id: string;
+    name: string;
+    default_target: number;
+    archived: boolean;
+  }>(
+    `SELECT id, name, default_target, archived FROM investment_categories WHERE user_id = $1
+     ORDER BY ord NULLS LAST, length(id), id`,
+    [userId],
+  );
+  return investmentCategories.rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    defaultTarget: row.default_target,
+    archived: row.archived === true,
+  }));
+}
+
+type Queryable = Pick<Pool, "query">;
+
+async function readBooks(pool: Queryable, userId: string): Promise<Books | undefined> {
   const categories = await pool.query<{
     id: string;
     name: string;

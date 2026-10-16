@@ -1,4 +1,14 @@
-import type { Ledger, User } from "@finance-tracker/domain";
+import type { Month } from "@finance-tracker/domain";
+import type { Database } from "./database.ts";
+import type { BooksStore } from "./books-store.ts";
+import {
+  createExpenseCategory,
+  createInvestmentCategory,
+} from "./categories.ts";
+import { setOpening } from "./cash.ts";
+import { addExpense } from "./expenses.ts";
+import { addIncome, setRecurrentIncome } from "./income.ts";
+import { addInvestment } from "./investments.ts";
 
 export type OperatorBooks = {
   expenseCategories?: { name: string; defaultLimit?: number }[];
@@ -10,23 +20,35 @@ export type OperatorBooks = {
   opening?: number;
 };
 
-export function copyOperatorBooks(ledger: Ledger, user: User, books: OperatorBooks): void {
+export async function copyOperatorBooks(
+  store: BooksStore & Database,
+  userId: string,
+  books: OperatorBooks,
+  month: Month,
+): Promise<void> {
   const expenseIds = new Map<string, string>();
   for (const category of books.expenseCategories ?? []) {
-    const created = ledger.createExpenseCategory(user, category);
-    expenseIds.set(category.name.toLowerCase(), created.id);
+    const created = await createExpenseCategory(store, userId, category);
+    if (created.category) {
+      expenseIds.set(category.name.toLowerCase(), created.category.id);
+    }
   }
   const investmentIds = new Map<string, string>();
   for (const category of books.investmentCategories ?? []) {
-    const created = ledger.createInvestmentCategory(user, category);
-    investmentIds.set(category.name.toLowerCase(), created.id);
+    const created = await createInvestmentCategory(store, userId, category);
+    if (created.category) {
+      investmentIds.set(category.name.toLowerCase(), created.category.id);
+    }
+  }
+  if (books.opening !== undefined) {
+    await setOpening(store, userId, books.opening);
   }
   for (const expense of books.expenses ?? []) {
     const categoryId = expenseIds.get(expense.categoryName.toLowerCase());
     if (!categoryId) {
       continue;
     }
-    ledger.addExpense(user, {
+    await addExpense(store, userId, {
       categoryId,
       amount: expense.amount,
       date: expense.date,
@@ -38,29 +60,25 @@ export function copyOperatorBooks(ledger: Ledger, user: User, books: OperatorBoo
     if (!categoryId) {
       continue;
     }
-    ledger.addInvestment(user, {
+    await addInvestment(store, userId, {
       categoryId,
       amount: investment.amount,
       date: investment.date,
       description: investment.description,
     });
   }
-  const current = ledger.snapshot(user).month;
   for (const income of books.incomes ?? []) {
-    if (books.recurrentIncome && !beforeMonth(income.date, current)) {
+    if (books.recurrentIncome && !beforeMonth(income.date, month)) {
       continue;
     }
-    ledger.addIncome(user, income);
+    await addIncome(store, userId, income);
   }
   if (books.recurrentIncome) {
-    ledger.setRecurrentIncome(user, books.recurrentIncome);
-  }
-  if (books.opening !== undefined) {
-    ledger.setOpening(user, books.opening);
+    await setRecurrentIncome(store, userId, books.recurrentIncome, month);
   }
 }
 
-function beforeMonth(date: string, month: { year: number; month: number }): boolean {
+export function beforeMonth(date: string, month: { year: number; month: number }): boolean {
   const [year, monthNumber] = date.split("-").map(Number);
   return year < month.year || (year === month.year && monthNumber < month.month);
 }

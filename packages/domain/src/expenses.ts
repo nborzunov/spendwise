@@ -37,6 +37,19 @@ export function requireAmount(amount: number): number {
   return amount;
 }
 
+export function expenseFrom(id: string, input: ExpenseInput, categoryKnown: boolean): Expense {
+  if (!categoryKnown) {
+    throw new UnknownCategoryError();
+  }
+  return {
+    id,
+    categoryId: input.categoryId,
+    amount: requireAmount(input.amount),
+    date: input.date,
+    description: input.description,
+  };
+}
+
 export function addExpense(
   books: Books,
   id: string,
@@ -75,14 +88,9 @@ export function deleteExpense(books: Books, id: string): Books {
 }
 
 function makeExpense(books: Books, id: string, input: ExpenseInput): Expense {
-  if (!books.categories.some((category) => category.id === input.categoryId)) {
-    throw new UnknownCategoryError();
-  }
-  return {
+  return expenseFrom(
     id,
-    categoryId: input.categoryId,
-    amount: requireAmount(input.amount),
-    date: input.date,
-    description: input.description,
-  };
+    input,
+    books.categories.some((category) => category.id === input.categoryId),
+  );
 }
