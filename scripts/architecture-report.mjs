@@ -250,6 +250,166 @@ function isRecord(value) {
 /**
  * @param {Array<Record<string, unknown>>} modules
  */
+function buildPackageMermaid(modules) {
+  /** @type {Set<string>} */
+  const nodes = new Set();
+  /** @type {Set<string>} */
+  const edges = new Set();
+
+  for (const mod of modules) {
+    if (typeof mod.source !== "string" || isMapNoise(mod.source)) continue;
+    const fromPkg = packageOf(mod.source);
+    if (!fromPkg) continue;
+    nodes.add(fromPkg);
+    if (!Array.isArray(mod.dependencies)) continue;
+    for (const dep of mod.dependencies) {
+      if (!isRecord(dep) || typeof dep.resolved !== "string" || isMapNoise(dep.resolved)) continue;
+      const toPkg = packageOf(dep.resolved);
+      if (!toPkg || toPkg === fromPkg) continue;
+      nodes.add(toPkg);
+      edges.add(`${fromPkg}-->${toPkg}`);
+    }
+  }
+
+  return [
+    "flowchart LR",
+    ...[...nodes].sort().map((name) => `  ${mermaidId(name)}["${name}"]`),
+    ...[...edges]
+      .sort()
+      .map((edge) => {
+        const [from, to] = edge.split("-->");
+        return `  ${mermaidId(from)} --> ${mermaidId(to)}`;
+      }),
+  ].join("\n");
+}
+
+const PR_COMMENT_CHAR_LIMIT = 60_000;
+
+/**
+ * @param {unknown} duplicates
+ */
+function formatCloneFindings(duplicates) {
+  if (!Array.isArray(duplicates) || duplicates.length === 0) {
+    return "_No clone groups._\n";
+  }
+
+  const rows = duplicates.map((dup, index) => {
+    if (!isRecord(dup)) return `${index + 1}. (unparsed clone)`;
+    const first = isRecord(dup.firstFile) ? dup.firstFile : {};
+    const second = isRecord(dup.secondFile) ? dup.secondFile : {};
+    const firstName = typeof first.name === "string" ? first.name : "?";
+    const secondName = typeof second.name === "string" ? second.name : "?";
+    const firstStart = isRecord(first.startLoc) ? first.startLoc.line : first.start;
+    const firstEnd = isRecord(first.endLoc) ? first.endLoc.line : first.end;
+    const secondStart = isRecord(second.startLoc) ? second.startLoc.line : second.start;
+    const secondEnd = isRecord(second.endLoc) ? second.endLoc.line : second.end;
+    const lines = typeof dup.lines === "number" ? dup.lines : "?";
+    const fragment =
+      typeof dup.fragment === "string"
+        ? dup.fragment.split("\n").slice(0, 4).join("\n")
+        : "";
+    return `${index + 1}. **${lines} lines** — \`${firstName}:${firstStart}-${firstEnd}\` ↔ \`${secondName}:${secondStart}-${secondEnd}\`
+\`\`\`ts
+${fragment}
+\`\`\``;
+  });
+
+  return `${rows.join("\n\n")}\n`;
+}
+
+/** @param {string} depsText */
+function cleanDepsText(depsText) {
+  return depsText
+    .split("\n")
+    .filter((line) => !line.includes("npm warn "))
+    .join("\n")
+    .trim();
+}
+
+/**
+ * @param {ToolResult[]} results
+ * @param {{
+ *   cycles: number,
+ *   orphans: number,
+ *   knipIssues: number,
+ *   clones: number,
+ *   packageMermaid: string,
+ *   runUrl: string,
+ *   knipMarkdown: string,
+ *   depsText: string,
+ *   cloneFindings: string,
+ * }} metrics
+ */
+function renderPrComment(results, metrics) {
+  const toolRows = results
+    .map((r) => `| ${r.name} | ${r.ok ? "ok" : "findings"} | ${r.detail} |`)
+    .join("\n");
+  const runLine = metrics.runUrl
+    ? `Optional HTML dashboard (nested views): download the **architecture-report** artifact from [this CI run](${metrics.runUrl}) and open \`index.html\`.`
+    : "Optional HTML dashboard: run `npm run architecture-report` and open `architecture-report/index.html`.";
+  const knipBody = metrics.knipMarkdown.trim() || "_No knip findings._";
+  const depsBody = cleanDepsText(metrics.depsText) || "_No dependency-cruiser findings._";
+
+  let body = `<!-- architecture-report-sticky -->
+## Architecture report (actionable)
+
+This comment is the full machine-readable finding list for an AI agent or human fixer.
+Work top to bottom. Prefer the smallest safe change. Do not change product behavior unless a finding requires it.
+Re-run \`npm run architecture-report\` after fixes and clear each section that goes to zero.
+
+### Fix order
+
+1. **dependency-cruiser** — break circular imports; delete or wire orphans
+2. **knip** — remove unused exports/types, or use them; do not leave dead public surface
+3. **jscpd** — extract shared helpers, or leave a short comment only if the clone is intentional and tiny
+
+| Metric | Count |
+| --- | ---: |
+| Circular edges | ${metrics.cycles} |
+| Orphan modules | ${metrics.orphans} |
+| Knip issues | ${metrics.knipIssues} |
+| Clone groups | ${metrics.clones} |
+
+| Tool | Status | Detail |
+| --- | --- | --- |
+${toolRows}
+
+### Package map
+
+\`\`\`mermaid
+${metrics.packageMermaid}
+\`\`\`
+
+### dependency-cruiser findings
+
+\`\`\`text
+${depsBody}
+\`\`\`
+
+### knip findings
+
+${knipBody}
+
+### jscpd findings
+
+${metrics.cloneFindings}
+
+${runLine}
+`;
+
+  if (body.length > PR_COMMENT_CHAR_LIMIT) {
+    body = `${body.slice(0, PR_COMMENT_CHAR_LIMIT)}
+
+…truncated for GitHub comment size. Open the CI artifact \`architecture-report/\` for the remainder.
+`;
+  }
+
+  return body;
+}
+
+/**
+ * @param {Array<Record<string, unknown>>} modules
+ */
 function buildModuleMermaid(modules) {
   /** @type {Map<string, Set<string>>} */
   const byPackage = new Map();
@@ -347,6 +507,8 @@ async function main() {
   let orphans = 0;
   /** @type {string} */
   let moduleMermaid = "";
+  /** @type {string} */
+  let packageMermaid = "";
   try {
     const graph = JSON.parse(cruiseJson.stdout || "{}");
     const modules = Array.isArray(graph.modules)
@@ -359,8 +521,11 @@ async function main() {
         if (isRecord(dep) && dep.circular === true) cycles += 1;
       }
     }
-    moduleMermaid = buildModuleMermaid(/** @type {Array<Record<string, unknown>>} */ (modules));
+    const typedModules = /** @type {Array<Record<string, unknown>>} */ (modules);
+    moduleMermaid = buildModuleMermaid(typedModules);
+    packageMermaid = buildPackageMermaid(typedModules);
     await writeFile(join(outDir, "modules.mmd"), `${moduleMermaid}\n`);
+    await writeFile(join(outDir, "packages.mmd"), `${packageMermaid}\n`);
   } catch {
     // keep zeros / empty map
   }
@@ -435,10 +600,13 @@ async function main() {
     join(outDir, "jscpd"),
   ]);
   let clones = 0;
+  /** @type {string} */
+  let cloneFindings = "_No clone groups._\n";
   try {
     const jscpdReport = JSON.parse(await readFile(join(outDir, "jscpd", "jscpd-report.json"), "utf8"));
     const duplicates = jscpdReport?.duplicates;
     clones = Array.isArray(duplicates) ? duplicates.length : 0;
+    cloneFindings = formatCloneFindings(duplicates);
   } catch {
     // keep zero
   }
@@ -463,7 +631,22 @@ async function main() {
       href,
     })),
   };
+  const runUrl = process.env.ARCHITECTURE_RUN_URL ?? "";
+  const depsText = `${cruiseText.stdout}${cruiseText.stderr}`;
+  const prComment = renderPrComment(results, {
+    cycles,
+    orphans,
+    knipIssues,
+    clones,
+    packageMermaid,
+    runUrl,
+    knipMarkdown: knipMd.stdout || "",
+    depsText,
+    cloneFindings,
+  });
+
   await writeFile(join(outDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
+  await writeFile(join(outDir, "pr-comment.md"), prComment);
   await writeFile(
     join(outDir, "index.html"),
     renderIndex(results, {

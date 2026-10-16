@@ -40,7 +40,7 @@ Rebuild a static dashboard of the package import map, unused-code hints, and cop
 npm run architecture-report
 ```
 
-Open `architecture-report/index.html`. CI regenerates the same folder on every pull request and every push to `main`, then uploads it as the `architecture-report` workflow artifact.
+Open `architecture-report/index.html`. CI regenerates the same folder on every pull request and every push to `main`, uploads it as the `architecture-report` workflow artifact, and posts (or updates) a sticky pull-request comment with the full finding lists (dependency-cruiser, knip, jscpd) so an agent or reviewer can fix them from the Conversation tab.
 
 ## Environment variables
 
