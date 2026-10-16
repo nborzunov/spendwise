@@ -4,6 +4,7 @@ import type { FeatureId } from "@finance-tracker/domain";
 // @ts-types="npm:@types/pg"
 import { Pool } from "npm:pg";
 import { postgresStore } from "./books-store.ts";
+import { seedBooks } from "./seed-books.ts";
 
 const url = Deno.env.get("TEST_DATABASE_URL");
 
@@ -60,7 +61,7 @@ Deno.test({
       opening: 1200,
       disabledFeatures: ["cash"] as FeatureId[],
     };
-    await store.saveBooks(user.id, books);
+    await seedBooks(store, user.id, books);
     expect(await store.loadBooks(user.id)).toEqual(books);
   },
 });
@@ -168,7 +169,7 @@ Deno.test({
       targets: [],
       disabledFeatures: [],
     };
-    await store.saveBooks(user.id, books);
+    await seedBooks(store, user.id, books);
 
     const reloaded = await store.loadBooks(user.id);
     expect(reloaded?.categories.map((category) => category.name)).toEqual([
@@ -194,7 +195,7 @@ Deno.test({
       timezone: "UTC",
     };
     await store.saveUser(user);
-    await store.saveBooks(user.id, {
+    await seedBooks(store, user.id, {
       categories: [
         { id: "1", name: "Gym", defaultLimit: 50, archived: true },
         { id: "2", name: "Groceries", defaultLimit: 400, archived: false },
@@ -266,7 +267,7 @@ Deno.test({
       timezone: "UTC",
     };
     await store.saveUser(user);
-    await store.saveBooks(user.id, {
+    await seedBooks(store, user.id, {
       categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
       investmentCategories: [],
       expenses: [
@@ -298,5 +299,131 @@ Deno.test({
     } finally {
       await pool.end();
     }
+  },
+});
+
+Deno.test({
+  name: "inserting an Expense through a transaction shows in loadBooks without rewriting other tables",
+  ignore: !url,
+  fn: async () => {
+    const store = postgresStore(url as string);
+    const user = {
+      id: randomBytes(16).toString("hex"),
+      email: `ada-${randomBytes(8).toString("hex")}@example.com`,
+      timezone: "UTC",
+    };
+    await store.saveUser(user);
+    await seedBooks(store, user.id, {
+      categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
+      investmentCategories: [],
+      expenses: [],
+      investments: [],
+      incomes: [],
+      recurrent: [
+        {
+          amount: 3000,
+          description: "salary",
+          start: { year: 2026, month: 1 },
+        },
+      ],
+      limits: [{ month: { year: 2026, month: 9 }, categoryId: "1", amount: 350 }],
+      targets: [],
+      opening: 1200,
+      disabledFeatures: ["cash"] as FeatureId[],
+    });
+
+    const expense = await store.transaction(async (tx) => {
+      const id = await tx.ids.next(user.id);
+      const row = {
+        id,
+        categoryId: "1",
+        amount: 12,
+        date: "2026-09-04",
+        description: "lidl",
+      };
+      await tx.expenses.insert(user.id, row);
+      return row;
+    });
+
+    const loaded = await store.loadBooks(user.id);
+    expect(loaded?.expenses).toEqual([expense]);
+    expect(loaded?.recurrent).toEqual([
+      {
+        amount: 3000,
+        description: "salary",
+        start: { year: 2026, month: 1 },
+      },
+    ]);
+    expect(loaded?.limits).toEqual([
+      { month: { year: 2026, month: 9 }, categoryId: "1", amount: 350 },
+    ]);
+    expect(loaded?.opening).toBe(1200);
+    expect(loaded?.disabledFeatures).toEqual(["cash"]);
+  },
+});
+
+Deno.test({
+  name: "upserting a Category then inserting an Expense shows both in loadBooks",
+  ignore: !url,
+  fn: async () => {
+    const store = postgresStore(url as string);
+    const user = {
+      id: randomBytes(16).toString("hex"),
+      email: `ada-${randomBytes(8).toString("hex")}@example.com`,
+      timezone: "UTC",
+    };
+    await store.saveUser(user);
+
+    await store.transaction(async (tx) => {
+      await tx.categories.upsertExpense(user.id, {
+        id: "1",
+        name: "Groceries",
+        defaultLimit: 400,
+        archived: false,
+      });
+      await tx.expenses.insert(user.id, {
+        id: "2",
+        categoryId: "1",
+        amount: 12,
+        date: "2026-09-04",
+        description: "lidl",
+      });
+    });
+
+    expect(await store.loadBooks(user.id)).toMatchObject({
+      categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
+      expenses: [
+        {
+          id: "2",
+          categoryId: "1",
+          amount: 12,
+          date: "2026-09-04",
+          description: "lidl",
+        },
+      ],
+    });
+  },
+});
+
+Deno.test({
+  name: "idempotency save with a row id is found again",
+  ignore: !url,
+  fn: async () => {
+    const store = postgresStore(url as string);
+    const user = {
+      id: randomBytes(16).toString("hex"),
+      email: `ada-${randomBytes(8).toString("hex")}@example.com`,
+      timezone: "UTC",
+    };
+    await store.saveUser(user);
+
+    await store.transaction(async (tx) => {
+      await tx.idempotency.save(user.id, "key-1", "expense", "42");
+    });
+
+    const found = await store.transaction(async (tx) =>
+      tx.idempotency.find(user.id, "key-1"),
+    );
+    expect(found).toEqual({ rowId: "42", kind: "expense" });
   },
 });

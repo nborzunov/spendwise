@@ -104,16 +104,73 @@ export function requireTarget(value: number): number {
   return value;
 }
 
+export function expenseCategoryFrom(
+  id: string,
+  input: CategoryInput,
+  siblings: readonly ExpenseCategory[],
+): ExpenseCategory {
+  return {
+    id,
+    ...requireCategoryFields(siblings, input),
+    archived: false,
+  };
+}
+
+export function investmentCategoryFrom(
+  id: string,
+  input: InvestmentCategoryInput,
+  siblings: readonly InvestmentCategory[],
+): InvestmentCategory {
+  return {
+    id,
+    ...requireInvestmentCategoryFields(siblings, input),
+    archived: false,
+  };
+}
+
+export function editedExpenseCategory(
+  current: ExpenseCategory,
+  input: CategoryInput,
+  siblingsWithoutCurrent: readonly ExpenseCategory[],
+): ExpenseCategory {
+  return {
+    id: current.id,
+    ...requireCategoryFields(siblingsWithoutCurrent, {
+      name: input.name,
+      defaultLimit: input.defaultLimit ?? current.defaultLimit,
+    }),
+    archived: current.archived,
+  };
+}
+
+export function editedInvestmentCategory(
+  current: InvestmentCategory,
+  input: InvestmentCategoryInput,
+  siblingsWithoutCurrent: readonly InvestmentCategory[],
+): InvestmentCategory {
+  return {
+    id: current.id,
+    ...requireInvestmentCategoryFields(siblingsWithoutCurrent, {
+      name: input.name,
+      defaultTarget: input.defaultTarget ?? current.defaultTarget,
+    }),
+    archived: current.archived,
+  };
+}
+
+export function archivedCategory<T extends { archived: boolean }>(
+  category: T,
+  archived: boolean,
+): T {
+  return { ...category, archived };
+}
+
 export function createExpenseCategory(
   books: Books,
   id: string,
   input: CategoryInput,
 ): { books: Books; category: ExpenseCategory } {
-  const category: ExpenseCategory = {
-    id,
-    ...requireCategoryFields(books.categories, input),
-    archived: false,
-  };
+  const category = expenseCategoryFrom(id, input, books.categories);
   return {
     books: { ...books, categories: [...books.categories, category] },
     category,
@@ -129,18 +186,11 @@ export function editExpenseCategory(
   if (index < 0) {
     throw new UnknownCategoryError();
   }
-  const current = books.categories[index];
-  const category: ExpenseCategory = {
-    id,
-    ...requireCategoryFields(
-      books.categories.filter((category) => category.id !== id),
-      {
-        name: input.name,
-        defaultLimit: input.defaultLimit ?? current.defaultLimit,
-      },
-    ),
-    archived: current.archived,
-  };
+  const category = editedExpenseCategory(
+    books.categories[index],
+    input,
+    books.categories.filter((sibling) => sibling.id !== id),
+  );
   const categories = books.categories.slice();
   categories[index] = category;
   return { books: { ...books, categories }, category };
@@ -151,11 +201,11 @@ export function createInvestmentCategory(
   id: string,
   input: InvestmentCategoryInput,
 ): { books: Books; category: InvestmentCategory } {
-  const category: InvestmentCategory = {
+  const category = investmentCategoryFrom(
     id,
-    ...requireInvestmentCategoryFields(books.investmentCategories, input),
-    archived: false,
-  };
+    input,
+    books.investmentCategories,
+  );
   return {
     books: {
       ...books,
@@ -176,18 +226,11 @@ export function editInvestmentCategory(
   if (index < 0) {
     throw new UnknownInvestmentCategoryError();
   }
-  const current = books.investmentCategories[index];
-  const category: InvestmentCategory = {
-    id,
-    ...requireInvestmentCategoryFields(
-      books.investmentCategories.filter((category) => category.id !== id),
-      {
-        name: input.name,
-        defaultTarget: input.defaultTarget ?? current.defaultTarget,
-      },
-    ),
-    archived: current.archived,
-  };
+  const category = editedInvestmentCategory(
+    books.investmentCategories[index],
+    input,
+    books.investmentCategories.filter((sibling) => sibling.id !== id),
+  );
   const investmentCategories = books.investmentCategories.slice();
   investmentCategories[index] = category;
   return { books: { ...books, investmentCategories }, category };
@@ -224,7 +267,10 @@ export function setCategoryArchived(
   );
   if (expenseIndex >= 0) {
     const categories = books.categories.slice();
-    categories[expenseIndex] = { ...books.categories[expenseIndex], archived };
+    categories[expenseIndex] = archivedCategory(
+      books.categories[expenseIndex],
+      archived,
+    );
     return { ...books, categories };
   }
   const investmentIndex = books.investmentCategories.findIndex(
@@ -234,10 +280,10 @@ export function setCategoryArchived(
     throw new UnknownCategoryError();
   }
   const investmentCategories = books.investmentCategories.slice();
-  investmentCategories[investmentIndex] = {
-    ...books.investmentCategories[investmentIndex],
+  investmentCategories[investmentIndex] = archivedCategory(
+    books.investmentCategories[investmentIndex],
     archived,
-  };
+  );
   return { ...books, investmentCategories };
 }
 

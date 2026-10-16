@@ -28,18 +28,52 @@ export type MonthAmount = {
   amount: number;
 };
 
+export function setMonthLimitAmounts(
+  amounts: readonly MonthAmount[],
+  categories: readonly ExpenseCategory[],
+  categoryId: string,
+  limit: number,
+  month: Month,
+): MonthAmount[] {
+  if (!categories.some((category) => category.id === categoryId)) {
+    throw new UnknownCategoryError();
+  }
+  const amount = requireLimit(limit);
+  const copied = rememberLimits(amounts, month, categories);
+  return putAmount(copied, month, categoryId, amount);
+}
+
+export function setMonthTargetAmounts(
+  amounts: readonly MonthAmount[],
+  categories: readonly InvestmentCategory[],
+  categoryId: string,
+  target: number,
+  month: Month,
+): MonthAmount[] {
+  if (!categories.some((category) => category.id === categoryId)) {
+    throw new UnknownInvestmentCategoryError();
+  }
+  const amount = requireTarget(target);
+  const copied = rememberTargets(amounts, month, categories);
+  return putAmount(copied, month, categoryId, amount);
+}
+
 export function setMonthLimit(
   books: Books,
   categoryId: string,
   limit: number,
   month: Month,
 ): Books {
-  if (!books.categories.some((category) => category.id === categoryId)) {
-    throw new UnknownCategoryError();
-  }
-  const amount = requireLimit(limit);
-  const copied = rememberLimits(books.limits, month, books.categories);
-  return { ...books, limits: putAmount(copied, month, categoryId, amount) };
+  return {
+    ...books,
+    limits: setMonthLimitAmounts(
+      books.limits,
+      books.categories,
+      categoryId,
+      limit,
+      month,
+    ),
+  };
 }
 
 export function setMonthTarget(
@@ -48,18 +82,16 @@ export function setMonthTarget(
   target: number,
   month: Month,
 ): Books {
-  if (
-    !books.investmentCategories.some((category) => category.id === categoryId)
-  ) {
-    throw new UnknownInvestmentCategoryError();
-  }
-  const amount = requireTarget(target);
-  const copied = rememberTargets(
-    books.targets,
-    month,
-    books.investmentCategories,
-  );
-  return { ...books, targets: putAmount(copied, month, categoryId, amount) };
+  return {
+    ...books,
+    targets: setMonthTargetAmounts(
+      books.targets,
+      books.investmentCategories,
+      categoryId,
+      target,
+      month,
+    ),
+  };
 }
 
 export function moveMonthAmounts(

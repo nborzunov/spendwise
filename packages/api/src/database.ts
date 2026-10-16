@@ -57,8 +57,12 @@ export type InvestmentStore = {
 export type CategoryStore = {
   listExpense(userId: string): Promise<ExpenseCategory[]>;
   listInvestment(userId: string): Promise<InvestmentCategory[]>;
-  saveExpense(userId: string, categories: ExpenseCategory[]): Promise<void>;
-  saveInvestment(userId: string, categories: InvestmentCategory[]): Promise<void>;
+  upsertExpense(userId: string, category: ExpenseCategory): Promise<void>;
+  upsertInvestment(userId: string, category: InvestmentCategory): Promise<void>;
+  replaceExpense(userId: string, categories: ExpenseCategory[]): Promise<void>;
+  replaceInvestment(userId: string, categories: InvestmentCategory[]): Promise<void>;
+  removeExpense(userId: string, id: string): Promise<void>;
+  removeInvestment(userId: string, id: string): Promise<void>;
 };
 
 export type BooksSnapshotStore = {
@@ -66,6 +70,8 @@ export type BooksSnapshotStore = {
 };
 
 export type LimitsStore = {
+  listLimits(userId: string): Promise<MonthAmount[]>;
+  listTargets(userId: string): Promise<MonthAmount[]>;
   upsertLimit(userId: string, entry: MonthAmount): Promise<void>;
   upsertTarget(userId: string, entry: MonthAmount): Promise<void>;
   removeLimitsForCategory(userId: string, categoryId: string): Promise<void>;
@@ -77,6 +83,7 @@ export type CashStore = {
 };
 
 export type FeatureStore = {
+  loadDisabled(userId: string): Promise<FeatureId[]>;
   saveDisabled(userId: string, disabled: FeatureId[]): Promise<void>;
 };
 

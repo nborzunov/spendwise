@@ -5,6 +5,7 @@ import {
   UnknownExpenseError,
 } from "@finance-tracker/domain";
 import type { Database, Tx } from "./database.ts";
+import { remember } from "./idempotency.ts";
 
 export type ExpenseWrite = { expense: Expense | null };
 
@@ -90,17 +91,4 @@ async function replayExpense(
     return { expense: null };
   }
   return { expense: (await tx.expenses.find(userId, prior.rowId)) ?? null };
-}
-
-async function remember(
-  tx: Tx,
-  userId: string,
-  key: string | undefined,
-  kind: string,
-  rowId: string | null,
-): Promise<void> {
-  if (!key) {
-    return;
-  }
-  await tx.idempotency.save(userId, key, kind, rowId);
 }

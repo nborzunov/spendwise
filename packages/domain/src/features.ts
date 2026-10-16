@@ -44,15 +44,26 @@ export function featureCatalog(
   }));
 }
 
-export function setFeature(books: Books, id: string, enabled: boolean): Books {
+export function toggleDisabledFeatures(
+  disabled: readonly FeatureId[],
+  id: string,
+  enabled: boolean,
+): FeatureId[] {
   if (!FEATURES.some((feature) => feature.id === id)) {
     throw new UnknownFeatureError();
   }
-  const disabled = new Set(books.disabledFeatures);
+  const next = new Set(disabled);
   if (enabled) {
-    disabled.delete(id as FeatureId);
+    next.delete(id as FeatureId);
   } else {
-    disabled.add(id as FeatureId);
+    next.add(id as FeatureId);
   }
-  return { ...books, disabledFeatures: [...disabled] };
+  return [...next];
+}
+
+export function setFeature(books: Books, id: string, enabled: boolean): Books {
+  return {
+    ...books,
+    disabledFeatures: toggleDisabledFeatures(books.disabledFeatures, id, enabled),
+  };
 }

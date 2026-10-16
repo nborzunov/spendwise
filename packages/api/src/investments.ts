@@ -5,6 +5,7 @@ import {
   UnknownInvestmentError,
 } from "@finance-tracker/domain";
 import type { Database, Tx } from "./database.ts";
+import { remember } from "./idempotency.ts";
 
 export type InvestmentWrite = { investment: Investment | null };
 
@@ -90,17 +91,4 @@ async function replayInvestment(
     return { investment: null };
   }
   return { investment: (await tx.investments.find(userId, prior.rowId)) ?? null };
-}
-
-async function remember(
-  tx: Tx,
-  userId: string,
-  key: string | undefined,
-  kind: string,
-  rowId: string | null,
-): Promise<void> {
-  if (!key) {
-    return;
-  }
-  await tx.idempotency.save(userId, key, kind, rowId);
 }

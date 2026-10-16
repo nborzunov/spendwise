@@ -1,6 +1,6 @@
 export type { Books, User } from "./books.ts";
 export { emptyBooks, nextIdAfter } from "./books.ts";
-export { InvalidOpeningError, setOpening } from "./cash.ts";
+export { InvalidOpeningError, openingFrom, setOpening } from "./cash.ts";
 export type {
   CategoryInput,
   CategoryKind,
@@ -9,17 +9,22 @@ export type {
   InvestmentCategoryInput,
 } from "./categories.ts";
 export {
+  archivedCategory,
   changeKind,
   createExpenseCategory,
   createInvestmentCategory,
   DuplicateCategoryError,
   DuplicateInvestmentCategoryError,
+  editedExpenseCategory,
+  editedInvestmentCategory,
   editExpenseCategory,
   editInvestmentCategory,
+  expenseCategoryFrom,
   InvalidCategoryKindError,
   InvalidLimitError,
   InvalidNameError,
   InvalidTargetError,
+  investmentCategoryFrom,
   reorderCategories,
   requireCategoryKind,
   setCategoryArchived,
@@ -29,7 +34,7 @@ export {
 export type { Expense, ExpenseInput } from "./expenses.ts";
 export { expenseFrom, InvalidAmountError, UnknownExpenseError } from "./expenses.ts";
 export type { Feature, FeatureId } from "./features.ts";
-export { setFeature, UnknownFeatureError } from "./features.ts";
+export { setFeature, toggleDisabledFeatures, UnknownFeatureError } from "./features.ts";
 export type { Income, IncomeInput, RecurrentIncome, RecurrentSegment } from "./income.ts";
 export {
   clearRecurrentSegments,
@@ -39,10 +44,14 @@ export {
 } from "./income.ts";
 export type { Investment, InvestmentInput } from "./investments.ts";
 export { investmentFrom, UnknownInvestmentError } from "./investments.ts";
-export type { Ledger } from "./ledger.ts";
-export { createLedger } from "./ledger.ts";
 export type { MonthAmount, MonthLimit, MonthTarget } from "./limits.ts";
-export { moveMonthAmounts, setMonthLimit, setMonthTarget } from "./limits.ts";
+export {
+  moveMonthAmounts,
+  setMonthLimit,
+  setMonthLimitAmounts,
+  setMonthTarget,
+  setMonthTargetAmounts,
+} from "./limits.ts";
 export type { Month } from "./month.ts";
 export { monthInTimezone } from "./month.ts";
 export type { LedgerSnapshot } from "./snapshot.ts";

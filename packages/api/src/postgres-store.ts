@@ -6,6 +6,7 @@ import type {
   Income,
   Investment,
   InvestmentCategory,
+  MonthAmount,
   RecurrentSegment,
   User,
 } from "@finance-tracker/domain";
@@ -72,34 +73,6 @@ export function postgresStore(url: string): BooksStore & Database {
     return readBooks(await db(), userId);
   }
 
-  async function saveBooks(userId: string, books: Books, idempotencyKey?: string): Promise<void> {
-    const client = await (await db()).connect();
-    try {
-      await client.query("BEGIN");
-      await writeBooks(client, userId, books);
-      if (idempotencyKey) {
-        await client.query(
-          `INSERT INTO idempotency_keys (user_id, key, kind, row_id) VALUES ($1, $2, NULL, NULL)
-           ON CONFLICT (user_id, key) DO NOTHING`,
-          [userId, idempotencyKey],
-        );
-      }
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
-  async function hasIdempotencyKey(userId: string, key: string): Promise<boolean> {
-    const result = await (
-      await db()
-    ).query("SELECT 1 FROM idempotency_keys WHERE user_id = $1 AND key = $2", [userId, key]);
-    return (result.rowCount ?? 0) > 0;
-  }
-
   async function linkTelegram(telegramUserId: string, userId: string): Promise<void> {
     await (
       await db()
@@ -125,8 +98,6 @@ export function postgresStore(url: string): BooksStore & Database {
     loadUserById,
     saveUser,
     loadBooks,
-    saveBooks,
-    hasIdempotencyKey,
     linkTelegram,
     userIdForTelegram,
   };
@@ -314,11 +285,53 @@ function makeTx(client: PoolClient): Tx {
       async listInvestment(userId) {
         return await readInvestmentCategories(client, userId);
       },
-      async saveExpense(userId, categories) {
+      async upsertExpense(userId, category) {
+        await client.query(
+          `INSERT INTO expense_categories (user_id, id, name, default_limit, ord, archived)
+           VALUES (
+             $1, $2, $3, $4,
+             (SELECT COUNT(*)::int FROM expense_categories WHERE user_id = $1),
+             $5
+           )
+           ON CONFLICT (user_id, id) DO UPDATE SET
+             name = EXCLUDED.name,
+             default_limit = EXCLUDED.default_limit,
+             archived = EXCLUDED.archived`,
+          [userId, category.id, category.name, category.defaultLimit, category.archived === true],
+        );
+      },
+      async upsertInvestment(userId, category) {
+        await client.query(
+          `INSERT INTO investment_categories (user_id, id, name, default_target, ord, archived)
+           VALUES (
+             $1, $2, $3, $4,
+             (SELECT COUNT(*)::int FROM investment_categories WHERE user_id = $1),
+             $5
+           )
+           ON CONFLICT (user_id, id) DO UPDATE SET
+             name = EXCLUDED.name,
+             default_target = EXCLUDED.default_target,
+             archived = EXCLUDED.archived`,
+          [userId, category.id, category.name, category.defaultTarget, category.archived === true],
+        );
+      },
+      async replaceExpense(userId, categories) {
         await writeExpenseCategories(client, userId, categories);
       },
-      async saveInvestment(userId, categories) {
+      async replaceInvestment(userId, categories) {
         await writeInvestmentCategories(client, userId, categories);
+      },
+      async removeExpense(userId, id) {
+        await client.query("DELETE FROM expense_categories WHERE user_id = $1 AND id = $2", [
+          userId,
+          id,
+        ]);
+      },
+      async removeInvestment(userId, id) {
+        await client.query("DELETE FROM investment_categories WHERE user_id = $1 AND id = $2", [
+          userId,
+          id,
+        ]);
       },
     },
     snapshot: {
@@ -327,6 +340,12 @@ function makeTx(client: PoolClient): Tx {
       },
     },
     limits: {
+      async listLimits(userId) {
+        return await readMonthAmounts(client, "month_limits", userId);
+      },
+      async listTargets(userId) {
+        return await readMonthAmounts(client, "month_targets", userId);
+      },
       async upsertLimit(userId, entry) {
         await client.query(
           `INSERT INTO month_limits (user_id, year, month, category_id, amount)
@@ -366,6 +385,13 @@ function makeTx(client: PoolClient): Tx {
       },
     },
     features: {
+      async loadDisabled(userId) {
+        const result = await client.query<{ feature_id: FeatureId }>(
+          "SELECT feature_id FROM disabled_features WHERE user_id = $1",
+          [userId],
+        );
+        return result.rows.map((row) => row.feature_id);
+      },
       async saveDisabled(userId, disabled) {
         await client.query("DELETE FROM disabled_features WHERE user_id = $1", [userId]);
         for (const featureId of disabled) {
@@ -774,6 +800,24 @@ async function writeInvestmentCategories(
       [userId, ids],
     );
   }
+}
+
+async function readMonthAmounts(
+  client: PoolClient,
+  table: "month_limits" | "month_targets",
+  userId: string,
+): Promise<MonthAmount[]> {
+  const result = await client.query<{
+    year: number;
+    month: number;
+    category_id: string;
+    amount: number;
+  }>(`SELECT year, month, category_id, amount FROM ${table} WHERE user_id = $1`, [userId]);
+  return result.rows.map((row) => ({
+    month: { year: row.year, month: row.month },
+    categoryId: row.category_id,
+    amount: row.amount,
+  }));
 }
 
 async function readExpenseCategories(client: PoolClient, userId: string): Promise<ExpenseCategory[]> {

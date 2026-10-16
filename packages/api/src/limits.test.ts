@@ -1,11 +1,12 @@
 import { InvalidLimitError, UnknownCategoryError } from "@finance-tracker/domain";
 import { expect } from "jsr:@std/expect";
 import { fakeDatabase } from "./fake-database.ts";
+import { seedBooks } from "./seed-books.ts";
 import { setMonthLimit, setMonthTarget } from "./limits.ts";
 
 Deno.test("setting a Month Limit stores that Category's amount for the Month", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", {
+  await seedBooks(db, "ada", {
     categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
     investmentCategories: [],
     expenses: [
@@ -44,7 +45,7 @@ Deno.test("setting a Month Limit stores that Category's amount for the Month", a
 
 Deno.test("a negative Month Limit is refused and Expenses stay", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", {
+  await seedBooks(db, "ada", {
     categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
     investmentCategories: [],
     expenses: [
@@ -73,7 +74,7 @@ Deno.test("a negative Month Limit is refused and Expenses stay", async () => {
 
 Deno.test("an unknown Category Limit is refused", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", {
+  await seedBooks(db, "ada", {
     categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
     investmentCategories: [],
     expenses: [],
@@ -92,7 +93,7 @@ Deno.test("an unknown Category Limit is refused", async () => {
 
 Deno.test("a repeated Month Limit write applies once", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", {
+  await seedBooks(db, "ada", {
     categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
     investmentCategories: [],
     expenses: [],
@@ -114,7 +115,7 @@ Deno.test("a repeated Month Limit write applies once", async () => {
 
 Deno.test("setting a Month Target leaves other Categories alone", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", {
+  await seedBooks(db, "ada", {
     categories: [],
     investmentCategories: [
       { id: "1", name: "ETFs", defaultTarget: 500, archived: false },

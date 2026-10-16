@@ -1,19 +1,23 @@
 import {
+  archivedCategory,
   type CategoryInput,
   type CategoryKind,
   changeKind,
-  createExpenseCategory as createExpenseOn,
-  createInvestmentCategory as createInvestmentOn,
-  editExpenseCategory as editExpenseOn,
-  editInvestmentCategory as editInvestmentOn,
+  editedExpenseCategory,
+  editedInvestmentCategory,
+  emptyBooks,
   type ExpenseCategory,
+  expenseCategoryFrom,
   type InvestmentCategory,
   type InvestmentCategoryInput,
+  investmentCategoryFrom,
   moveMonthAmounts,
   reorderCategories as reorderOn,
-  setCategoryArchived as setArchivedOn,
+  UnknownCategoryError,
+  UnknownInvestmentCategoryError,
 } from "@finance-tracker/domain";
 import type { Database, Tx } from "./database.ts";
+import { remember } from "./idempotency.ts";
 import { replaceCategoryMonthAmounts } from "./month-amounts.ts";
 
 export type CategoryWrite = {
@@ -31,11 +35,11 @@ export async function createExpenseCategory(
     if (replayed) {
       return replayed;
     }
-    const books = await tx.snapshot.load(userId);
-    const created = createExpenseOn(books, await tx.ids.next(userId), input);
-    await tx.categories.saveExpense(userId, created.books.categories);
-    await remember(tx, userId, key, "expense-category", created.category.id);
-    return { category: created.category };
+    const siblings = await tx.categories.listExpense(userId);
+    const category = expenseCategoryFrom(await tx.ids.next(userId), input, siblings);
+    await tx.categories.upsertExpense(userId, category);
+    await remember(tx, userId, key, "expense-category", category.id);
+    return { category };
   });
 }
 
@@ -51,11 +55,19 @@ export async function editExpenseCategory(
     if (replayed) {
       return replayed;
     }
-    const books = await tx.snapshot.load(userId);
-    const edited = editExpenseOn(books, id, input);
-    await tx.categories.saveExpense(userId, edited.books.categories);
-    await remember(tx, userId, key, "expense-category", edited.category.id);
-    return { category: edited.category };
+    const siblings = await tx.categories.listExpense(userId);
+    const current = siblings.find((category) => category.id === id);
+    if (!current) {
+      throw new UnknownCategoryError();
+    }
+    const category = editedExpenseCategory(
+      current,
+      input,
+      siblings.filter((sibling) => sibling.id !== id),
+    );
+    await tx.categories.upsertExpense(userId, category);
+    await remember(tx, userId, key, "expense-category", category.id);
+    return { category };
   });
 }
 
@@ -70,11 +82,11 @@ export async function createInvestmentCategory(
     if (replayed) {
       return replayed;
     }
-    const books = await tx.snapshot.load(userId);
-    const created = createInvestmentOn(books, await tx.ids.next(userId), input);
-    await tx.categories.saveInvestment(userId, created.books.investmentCategories);
-    await remember(tx, userId, key, "investment-category", created.category.id);
-    return { category: created.category };
+    const siblings = await tx.categories.listInvestment(userId);
+    const category = investmentCategoryFrom(await tx.ids.next(userId), input, siblings);
+    await tx.categories.upsertInvestment(userId, category);
+    await remember(tx, userId, key, "investment-category", category.id);
+    return { category };
   });
 }
 
@@ -90,11 +102,19 @@ export async function editInvestmentCategory(
     if (replayed) {
       return replayed;
     }
-    const books = await tx.snapshot.load(userId);
-    const edited = editInvestmentOn(books, id, input);
-    await tx.categories.saveInvestment(userId, edited.books.investmentCategories);
-    await remember(tx, userId, key, "investment-category", edited.category.id);
-    return { category: edited.category };
+    const siblings = await tx.categories.listInvestment(userId);
+    const current = siblings.find((category) => category.id === id);
+    if (!current) {
+      throw new UnknownInvestmentCategoryError();
+    }
+    const category = editedInvestmentCategory(
+      current,
+      input,
+      siblings.filter((sibling) => sibling.id !== id),
+    );
+    await tx.categories.upsertInvestment(userId, category);
+    await remember(tx, userId, key, "investment-category", category.id);
+    return { category };
   });
 }
 
@@ -109,12 +129,14 @@ export async function reorderCategories(
     if (key && (await tx.idempotency.find(userId, key))) {
       return;
     }
-    const books = await tx.snapshot.load(userId);
-    const next = reorderOn(books, kind, ids);
     if (kind === "investment") {
-      await tx.categories.saveInvestment(userId, next.investmentCategories);
+      const listed = await tx.categories.listInvestment(userId);
+      const next = reorderOn({ ...emptyBooks(), investmentCategories: listed }, kind, ids);
+      await tx.categories.replaceInvestment(userId, next.investmentCategories);
     } else {
-      await tx.categories.saveExpense(userId, next.categories);
+      const listed = await tx.categories.listExpense(userId);
+      const next = reorderOn({ ...emptyBooks(), categories: listed }, kind, ids);
+      await tx.categories.replaceExpense(userId, next.categories);
     }
     await remember(tx, userId, key, "category-order", null);
   });
@@ -131,10 +153,21 @@ export async function setCategoryArchived(
     if (key && (await tx.idempotency.find(userId, key))) {
       return;
     }
-    const books = await tx.snapshot.load(userId);
-    const next = setArchivedOn(books, id, archived);
-    await tx.categories.saveExpense(userId, next.categories);
-    await tx.categories.saveInvestment(userId, next.investmentCategories);
+    const expense = (await tx.categories.listExpense(userId)).find(
+      (category) => category.id === id,
+    );
+    if (expense) {
+      await tx.categories.upsertExpense(userId, archivedCategory(expense, archived));
+      await remember(tx, userId, key, "category-archived", null);
+      return;
+    }
+    const investment = (await tx.categories.listInvestment(userId)).find(
+      (category) => category.id === id,
+    );
+    if (!investment) {
+      throw new UnknownCategoryError();
+    }
+    await tx.categories.upsertInvestment(userId, archivedCategory(investment, archived));
     await remember(tx, userId, key, "category-archived", null);
   });
 }
@@ -159,21 +192,21 @@ export async function changeCategoryKind(
     const next = moveMonthAmounts(changed.books, id, kind);
     // Destination Category first, then that Category's Transactions and Month amounts, then drop the source.
     if (kind === "investment") {
-      await tx.categories.saveInvestment(userId, next.investmentCategories);
+      await tx.categories.replaceInvestment(userId, next.investmentCategories);
       for (const expense of books.expenses.filter((row) => row.categoryId === id)) {
         await tx.investments.insert(userId, expense);
         await tx.expenses.remove(userId, expense.id);
       }
       await replaceCategoryMonthAmounts(tx.limits, userId, id, kind, next.limits, next.targets);
-      await tx.categories.saveExpense(userId, next.categories);
+      await tx.categories.replaceExpense(userId, next.categories);
     } else {
-      await tx.categories.saveExpense(userId, next.categories);
+      await tx.categories.replaceExpense(userId, next.categories);
       for (const investment of books.investments.filter((row) => row.categoryId === id)) {
         await tx.expenses.insert(userId, investment);
         await tx.investments.remove(userId, investment.id);
       }
       await replaceCategoryMonthAmounts(tx.limits, userId, id, kind, next.limits, next.targets);
-      await tx.categories.saveInvestment(userId, next.investmentCategories);
+      await tx.categories.replaceInvestment(userId, next.investmentCategories);
     }
     await remember(tx, userId, key, "category-kind", null);
   });
@@ -200,17 +233,4 @@ async function replayCategory(
       ? await tx.categories.listExpense(userId)
       : await tx.categories.listInvestment(userId);
   return { category: list.find((category) => category.id === prior.rowId) ?? null };
-}
-
-async function remember(
-  tx: Tx,
-  userId: string,
-  key: string | undefined,
-  kind: string,
-  rowId: string | null,
-): Promise<void> {
-  if (!key) {
-    return;
-  }
-  await tx.idempotency.save(userId, key, kind, rowId);
 }

@@ -14,8 +14,8 @@ import {
   UnknownInvestmentCategoryError,
   UnknownInvestmentError,
   UnknownFeatureError,
-  createLedger,
 } from "./index.ts";
+import { createBooksDriver as createLedger } from "./test-books-driver.ts";
 
 const ada = { id: "ada", email: "ada@example.com", timezone: "UTC" };
 

@@ -5,8 +5,6 @@ export type BooksStore = {
   loadUserById(id: string): Promise<User | undefined>;
   saveUser(user: User): Promise<void>;
   loadBooks(userId: string): Promise<Books | undefined>;
-  saveBooks(userId: string, books: Books, idempotencyKey?: string): Promise<void>;
-  hasIdempotencyKey(userId: string, key: string): Promise<boolean>;
   linkTelegram(telegramUserId: string, userId: string): Promise<void>;
   userIdForTelegram(telegramUserId: string): Promise<string | undefined>;
 };

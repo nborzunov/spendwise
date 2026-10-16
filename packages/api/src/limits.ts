@@ -1,9 +1,10 @@
 import {
   type Month,
-  setMonthLimit as setLimitOn,
-  setMonthTarget as setTargetOn,
+  setMonthLimitAmounts,
+  setMonthTargetAmounts,
 } from "@finance-tracker/domain";
-import type { Database, Tx } from "./database.ts";
+import type { Database } from "./database.ts";
+import { remember } from "./idempotency.ts";
 import { persistLimitChanges, persistTargetChanges } from "./month-amounts.ts";
 
 export async function setMonthLimit(
@@ -18,9 +19,15 @@ export async function setMonthLimit(
     if (key && (await tx.idempotency.find(userId, key))) {
       return;
     }
-    const books = await tx.snapshot.load(userId);
-    const next = setLimitOn(books, categoryId, limit, month);
-    await persistLimitChanges(tx, userId, books.limits, next.limits);
+    const before = await tx.limits.listLimits(userId);
+    const after = setMonthLimitAmounts(
+      before,
+      await tx.categories.listExpense(userId),
+      categoryId,
+      limit,
+      month,
+    );
+    await persistLimitChanges(tx, userId, before, after);
     await remember(tx, userId, key, "month-limit", null);
   });
 }
@@ -37,22 +44,15 @@ export async function setMonthTarget(
     if (key && (await tx.idempotency.find(userId, key))) {
       return;
     }
-    const books = await tx.snapshot.load(userId);
-    const next = setTargetOn(books, categoryId, target, month);
-    await persistTargetChanges(tx, userId, books.targets, next.targets);
+    const before = await tx.limits.listTargets(userId);
+    const after = setMonthTargetAmounts(
+      before,
+      await tx.categories.listInvestment(userId),
+      categoryId,
+      target,
+      month,
+    );
+    await persistTargetChanges(tx, userId, before, after);
     await remember(tx, userId, key, "month-target", null);
   });
-}
-
-async function remember(
-  tx: Tx,
-  userId: string,
-  key: string | undefined,
-  kind: string,
-  rowId: string | null,
-): Promise<void> {
-  if (!key) {
-    return;
-  }
-  await tx.idempotency.save(userId, key, kind, rowId);
 }

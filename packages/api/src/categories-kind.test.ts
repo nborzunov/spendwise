@@ -1,10 +1,11 @@
 import { expect } from "jsr:@std/expect";
 import { changeCategoryKind } from "./categories.ts";
 import { fakeDatabase } from "./fake-database.ts";
+import { seedBooks } from "./seed-books.ts";
 
 Deno.test("changing a Category kind moves only that Category's Transactions", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", {
+  await seedBooks(db, "ada", {
     categories: [
       { id: "1", name: "Groceries", defaultLimit: 400, archived: false },
       { id: "2", name: "Rent", defaultLimit: 1000, archived: false },

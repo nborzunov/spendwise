@@ -129,13 +129,57 @@ export function fakeDatabase(): BooksStore & Database {
       async listInvestment(userId) {
         return structuredClone(booksFor(userId).investmentCategories);
       },
-      async saveExpense(userId, categories) {
+      async upsertExpense(userId, category) {
+        const books = booksFor(userId);
+        const index = books.categories.findIndex((item) => item.id === category.id);
+        if (index < 0) {
+          putBooks(userId, {
+            ...books,
+            categories: [...books.categories, structuredClone(category)],
+          });
+          return;
+        }
+        const categories = books.categories.slice();
+        categories[index] = structuredClone(category);
+        putBooks(userId, { ...books, categories });
+      },
+      async upsertInvestment(userId, category) {
+        const books = booksFor(userId);
+        const index = books.investmentCategories.findIndex((item) => item.id === category.id);
+        if (index < 0) {
+          putBooks(userId, {
+            ...books,
+            investmentCategories: [...books.investmentCategories, structuredClone(category)],
+          });
+          return;
+        }
+        const investmentCategories = books.investmentCategories.slice();
+        investmentCategories[index] = structuredClone(category);
+        putBooks(userId, { ...books, investmentCategories });
+      },
+      async replaceExpense(userId, categories) {
         putBooks(userId, { ...booksFor(userId), categories: structuredClone(categories) });
       },
-      async saveInvestment(userId, categories) {
+      async replaceInvestment(userId, categories) {
         putBooks(userId, {
           ...booksFor(userId),
           investmentCategories: structuredClone(categories),
+        });
+      },
+      async removeExpense(userId, id) {
+        const books = booksFor(userId);
+        putBooks(userId, {
+          ...books,
+          categories: books.categories.filter((category) => category.id !== id),
+        });
+      },
+      async removeInvestment(userId, id) {
+        const books = booksFor(userId);
+        putBooks(userId, {
+          ...books,
+          investmentCategories: books.investmentCategories.filter(
+            (category) => category.id !== id,
+          ),
         });
       },
     },
@@ -145,6 +189,12 @@ export function fakeDatabase(): BooksStore & Database {
       },
     },
     limits: {
+      async listLimits(userId) {
+        return structuredClone(booksFor(userId).limits);
+      },
+      async listTargets(userId) {
+        return structuredClone(booksFor(userId).targets);
+      },
       async upsertLimit(userId, entry) {
         putBooks(userId, {
           ...booksFor(userId),
@@ -178,6 +228,9 @@ export function fakeDatabase(): BooksStore & Database {
       },
     },
     features: {
+      async loadDisabled(userId) {
+        return [...booksFor(userId).disabledFeatures];
+      },
       async saveDisabled(userId, disabled) {
         putBooks(userId, { ...booksFor(userId), disabledFeatures: [...disabled] });
       },
@@ -242,22 +295,6 @@ export function fakeDatabase(): BooksStore & Database {
     return stored ? structuredClone(stored) : undefined;
   }
 
-  async function saveBooks(userId: string, books: Books, idempotencyKey?: string): Promise<void> {
-    putBooks(userId, structuredClone(books));
-    if (!idempotencyKey) {
-      return;
-    }
-    const keys = state.keys.get(userId) ?? new Map();
-    if (!keys.has(idempotencyKey)) {
-      keys.set(idempotencyKey, { rowId: null, kind: null });
-    }
-    state.keys.set(userId, keys);
-  }
-
-  async function hasIdempotencyKey(userId: string, key: string): Promise<boolean> {
-    return state.keys.get(userId)?.has(key) ?? false;
-  }
-
   async function linkTelegram(telegramUserId: string, userId: string): Promise<void> {
     state.telegram.set(telegramUserId, userId);
   }
@@ -272,8 +309,6 @@ export function fakeDatabase(): BooksStore & Database {
     loadUserById,
     saveUser,
     loadBooks,
-    saveBooks,
-    hasIdempotencyKey,
     linkTelegram,
     userIdForTelegram,
   };

@@ -14,8 +14,12 @@ export function requireOpening(value: number): number {
   return value;
 }
 
+export function openingFrom(opening: number): number {
+  return requireOpening(opening);
+}
+
 export function setOpening(books: Books, opening: number): Books {
-  return { ...books, opening: requireOpening(opening) };
+  return { ...books, opening: openingFrom(opening) };
 }
 
 export function monthRemainder(

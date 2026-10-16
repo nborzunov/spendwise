@@ -1,10 +1,11 @@
 import { expect } from "jsr:@std/expect";
 import { fakeDatabase } from "./fake-database.ts";
+import { seedBooks } from "./seed-books.ts";
 import { openMonth } from "./month.ts";
 
 Deno.test("opening a Month stores missing default Limits without rewriting Expenses", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", {
+  await seedBooks(db, "ada", {
     categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
     investmentCategories: [{ id: "2", name: "ETFs", defaultTarget: 500, archived: false }],
     expenses: [
@@ -56,7 +57,7 @@ Deno.test("opening a Month stores missing default Limits without rewriting Expen
 
 Deno.test("reopening a Month keeps an existing Limit and does not rewrite it", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", {
+  await seedBooks(db, "ada", {
     categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
     investmentCategories: [],
     expenses: [],

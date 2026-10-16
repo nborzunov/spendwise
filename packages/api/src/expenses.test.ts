@@ -3,6 +3,7 @@ import { InvalidAmountError, UnknownCategoryError, UnknownExpenseError } from "@
 import { expect } from "jsr:@std/expect";
 import { addExpense, deleteExpense, editExpense } from "./expenses.ts";
 import { fakeDatabase } from "./fake-database.ts";
+import { seedBooks } from "./seed-books.ts";
 
 const market = {
   categoryId: "1",
@@ -13,7 +14,7 @@ const market = {
 
 Deno.test("adding an Expense records it against the Category", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", booksWithGroceries());
+  await seedBooks(db, "ada", booksWithGroceries());
 
   const saved = await addExpense(db, "ada", market);
 
@@ -29,8 +30,8 @@ Deno.test("adding an Expense records it against the Category", async () => {
 
 Deno.test("an Expense in an unknown Category is refused and nothing is saved", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", booksWithGroceries());
-  await db.saveBooks("sam", {
+  await seedBooks(db, "ada", booksWithGroceries());
+  await seedBooks(db, "sam", {
     ...booksWithGroceries(),
     categories: [{ id: "9", name: "Rent", defaultLimit: 0, archived: false }],
   });
@@ -46,7 +47,7 @@ Deno.test("an Expense in an unknown Category is refused and nothing is saved", a
 
 Deno.test("a non-positive Expense is refused and nothing is saved", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", booksWithGroceries());
+  await seedBooks(db, "ada", booksWithGroceries());
 
   await expect(addExpense(db, "ada", { ...market, amount: 0 })).rejects.toThrow(InvalidAmountError);
   expect((await db.loadBooks("ada"))?.expenses).toEqual([]);
@@ -54,7 +55,7 @@ Deno.test("a non-positive Expense is refused and nothing is saved", async () => 
 
 Deno.test("editing an Expense replaces that row", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", booksWithGroceries());
+  await seedBooks(db, "ada", booksWithGroceries());
   const added = await addExpense(db, "ada", market);
 
   const saved = await editExpense(db, "ada", added.expense?.id ?? "", {
@@ -76,14 +77,14 @@ Deno.test("editing an Expense replaces that row", async () => {
 
 Deno.test("editing a missing Expense is refused", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", booksWithGroceries());
+  await seedBooks(db, "ada", booksWithGroceries());
 
   await expect(editExpense(db, "ada", "nope", market)).rejects.toThrow(UnknownExpenseError);
 });
 
 Deno.test("deleting an Expense removes it", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", booksWithGroceries());
+  await seedBooks(db, "ada", booksWithGroceries());
   const added = await addExpense(db, "ada", market);
 
   await deleteExpense(db, "ada", added.expense?.id ?? "");
@@ -93,14 +94,14 @@ Deno.test("deleting an Expense removes it", async () => {
 
 Deno.test("deleting a missing Expense is refused", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", booksWithGroceries());
+  await seedBooks(db, "ada", booksWithGroceries());
 
   await expect(deleteExpense(db, "ada", "nope")).rejects.toThrow(UnknownExpenseError);
 });
 
 Deno.test("repeating an add with the same key returns the first Expense", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", booksWithGroceries());
+  await seedBooks(db, "ada", booksWithGroceries());
 
   const first = await addExpense(db, "ada", market, "key-1");
   const second = await addExpense(db, "ada", { ...market, amount: 99 }, "key-1");
@@ -111,7 +112,7 @@ Deno.test("repeating an add with the same key returns the first Expense", async 
 
 Deno.test("repeating a delete with the same key succeeds without an error", async () => {
   const db = fakeDatabase();
-  await db.saveBooks("ada", booksWithGroceries());
+  await seedBooks(db, "ada", booksWithGroceries());
   const added = await addExpense(db, "ada", market);
   const id = added.expense?.id ?? "";
 

@@ -9,6 +9,7 @@ import {
   UnknownIncomeError,
 } from "@finance-tracker/domain";
 import type { Database, Tx } from "./database.ts";
+import { remember } from "./idempotency.ts";
 
 export type IncomeWrite = { income: Income | null };
 export type RecurrentWrite = { income: RecurrentIncome };
@@ -130,17 +131,4 @@ async function replayIncome(
     return { income: null };
   }
   return { income: (await tx.incomes.find(userId, prior.rowId)) ?? null };
-}
-
-async function remember(
-  tx: Tx,
-  userId: string,
-  key: string | undefined,
-  kind: string,
-  rowId: string | null,
-): Promise<void> {
-  if (!key) {
-    return;
-  }
-  await tx.idempotency.save(userId, key, kind, rowId);
 }
