@@ -65,7 +65,7 @@ export function investedIn(snapshot: LedgerSnapshot, categoryId: string): number
     .reduce((sum, investment) => sum + investment.amount, 0);
 }
 
-export function categoryName(categories: { id: string; name: string }[], id: string): string {
+function categoryName(categories: { id: string; name: string }[], id: string): string {
   return categories.find((category) => category.id === id)?.name ?? "Category";
 }
 

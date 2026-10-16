@@ -1,28 +1,12 @@
-import type { ExpenseCategory, InvestmentCategory } from "./categories.ts";
-import type { Expense } from "./expenses.ts";
-import type { FeatureId } from "./features.ts";
-import type { Income, RecurrentSegment } from "./income.ts";
-import type { Investment } from "./investments.ts";
-import type { MonthAmount } from "./limits.ts";
+import type {
+  Books,
+  ExpenseCategory,
+  InvestmentCategory,
+  MonthAmount,
+  RecurrentSegment,
+} from "./models.ts";
 
-export type User = {
-  id: string;
-  email: string;
-  timezone: string;
-};
-
-export type Books = {
-  categories: ExpenseCategory[];
-  investmentCategories: InvestmentCategory[];
-  expenses: Expense[];
-  investments: Investment[];
-  incomes: Income[];
-  recurrent: RecurrentSegment[];
-  limits: MonthAmount[];
-  targets: MonthAmount[];
-  opening?: number;
-  disabledFeatures: FeatureId[];
-};
+export type { Books, User } from "./models.ts";
 
 export function emptyBooks(): Books {
   return {

@@ -1,6 +1,6 @@
 import type { LedgerSnapshot, Month, User } from "@finance-tracker/domain";
 
-export type LedgerResult = { ok: true; snapshot: LedgerSnapshot } | { ok: false; error: string };
+type LedgerResult = { ok: true; snapshot: LedgerSnapshot } | { ok: false; error: string };
 
 export type LedgerClient = {
   me(telegramUserId: string): Promise<User | undefined>;
@@ -54,11 +54,16 @@ export function createLedgerClient(options: {
         body: body ? JSON.stringify(body) : undefined,
         headers: idempotencyKey ? { "idempotency-key": idempotencyKey } : undefined,
       });
-      const payload = (await response.json().catch(() => ({}))) as LedgerSnapshot & { error?: string };
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
         return { ok: false, error: payload.error ?? "Could not save." };
       }
-      return { ok: true, snapshot: payload };
+      // Commands return the changed row; the Month is reloaded so the bot shows saved books.
+      const snapshot = await this.ledger(telegramUserId);
+      if (!snapshot) {
+        return { ok: false, error: "Could not save." };
+      }
+      return { ok: true, snapshot };
     },
   };
 }

@@ -35,7 +35,7 @@ export function monthInTimezone(at: Date, timezone: string): Month {
   };
 }
 
-export function todayStamp(timezone: string): string {
+function todayStamp(timezone: string): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: timezone,
     year: "numeric",

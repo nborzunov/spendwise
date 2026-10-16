@@ -7,6 +7,7 @@ import {
   InvalidNameError,
   InvalidOpeningError,
   InvalidTargetError,
+  monthInTimezone,
   requireCategoryKind,
   UnknownCategoryError,
   UnknownExpenseError,
@@ -14,185 +15,349 @@ import {
   UnknownIncomeError,
   UnknownInvestmentCategoryError,
   UnknownInvestmentError,
-  type Ledger,
   type Month,
   type User,
 } from "@finance-tracker/domain";
 import type { Context, Hono } from "jsr:@hono/hono";
 import type { BooksStore } from "./books-store.ts";
+import type { Database } from "./database.ts";
+import { numberField, readBody, stringField, stringListField } from "./http.ts";
+import { openMonth } from "./month.ts";
+import {
+  changeCategoryKind as changeCategoryKindUseCase,
+  createExpenseCategory as createExpenseCategoryUseCase,
+  createInvestmentCategory as createInvestmentCategoryUseCase,
+  editExpenseCategory as editExpenseCategoryUseCase,
+  editInvestmentCategory as editInvestmentCategoryUseCase,
+  reorderCategories as reorderCategoriesUseCase,
+  setCategoryArchived as setCategoryArchivedUseCase,
+} from "./categories.ts";
+import {
+  addExpense as addExpenseUseCase,
+  deleteExpense as deleteExpenseUseCase,
+  editExpense as editExpenseUseCase,
+} from "./expenses.ts";
+import {
+  addIncome as addIncomeUseCase,
+  clearRecurrentIncome as clearRecurrentUseCase,
+  deleteIncome as deleteIncomeUseCase,
+  editIncome as editIncomeUseCase,
+  setRecurrentIncome as setRecurrentUseCase,
+} from "./income.ts";
+import { setOpening as setOpeningUseCase } from "./cash.ts";
+import { setFeature as setFeatureUseCase } from "./features.ts";
+import {
+  addInvestment as addInvestmentUseCase,
+  deleteInvestment as deleteInvestmentUseCase,
+  editInvestment as editInvestmentUseCase,
+} from "./investments.ts";
+import { setMonthLimit as setMonthLimitUseCase, setMonthTarget as setMonthTargetUseCase } from "./limits.ts";
 
 export function mountLedgerRoutes(
   app: Hono,
   options: {
-    ledger: Ledger;
-    store: BooksStore;
+    store: BooksStore & Database;
     sessionUser(context: Context): Promise<User | undefined>;
+    now?: () => Date;
   },
 ): void {
-  const { ledger, store, sessionUser } = options;
+  const { store, sessionUser } = options;
+  const now = options.now ?? (() => new Date());
   const writes = new Map<string, Promise<void>>();
 
   app.get("/ledger", readMonth);
-  app.post("/expense-categories", createExpenseCategory);
-  app.patch("/expense-categories/:id", function editExpenseCategory(context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.editExpenseCategory(user, context.req.param("id"), categoryFields(body));
-    });
-  });
-  app.post("/investment-categories", createInvestmentCategory);
-  app.patch("/investment-categories/:id", function editInvestmentCategory(context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.editInvestmentCategory(user, context.req.param("id"), investmentCategoryFields(body));
-    });
-  });
-  app.put("/category-order", reorderCategories);
-  app.patch("/categories/:id/kind", function changeCategoryKind(context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.changeCategoryKind(user, context.req.param("id"), requireCategoryKind(body.kind));
-    });
-  });
-  app.patch("/categories/:id/archived", function setCategoryArchived(context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.setCategoryArchived(user, context.req.param("id"), body.archived === true);
-    });
-  });
-  app.patch("/month-limits/:categoryId", function setMonthLimit(context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.setMonthLimit(user, context.req.param("categoryId"), numberField(body, "limit"), monthFromBody(body));
-    });
-  });
-  app.patch("/month-targets/:categoryId", function setMonthTarget(context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.setMonthTarget(user, context.req.param("categoryId"), numberField(body, "target"), monthFromBody(body));
-    });
-  });
-  app.put("/opening", setOpening);
-  app.patch("/features/:id", function setFeature(context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.setFeature(user, context.req.param("id"), body.enabled !== false);
-    });
-  });
-  app.post("/expenses", addExpense);
-  app.patch("/expenses/:id", function editExpense(context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.editExpense(user, context.req.param("id"), expenseFields(body));
-    });
-  });
-  app.delete("/expenses/:id", function deleteExpense(context) {
-    return mutateLedger(context, (user) => {
-      ledger.deleteExpense(user, context.req.param("id"));
-    });
-  });
-  app.post("/investments", addInvestment);
-  app.patch("/investments/:id", function editInvestment(context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.editInvestment(user, context.req.param("id"), investmentFields(body));
-    });
-  });
-  app.delete("/investments/:id", function deleteInvestment(context) {
-    return mutateLedger(context, (user) => {
-      ledger.deleteInvestment(user, context.req.param("id"));
-    });
-  });
-  app.post("/incomes", addIncome);
-  app.patch("/incomes/:id", function editIncome(context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.editIncome(user, context.req.param("id"), incomeFields(body));
-    });
-  });
-  app.delete("/incomes/:id", function deleteIncome(context) {
-    return mutateLedger(context, (user) => {
-      ledger.deleteIncome(user, context.req.param("id"));
-    });
-  });
-  app.put("/recurrent-income", setRecurrentIncome);
-  app.delete("/recurrent-income", clearRecurrentIncome);
+  app.post("/expense-categories", postExpenseCategory);
+  app.patch("/expense-categories/:id", patchExpenseCategory);
+  app.post("/investment-categories", postInvestmentCategory);
+  app.patch("/investment-categories/:id", patchInvestmentCategory);
+  app.put("/category-order", putCategoryOrder);
+  app.patch("/categories/:id/kind", patchCategoryKind);
+  app.patch("/categories/:id/archived", patchCategoryArchived);
+  app.patch("/month-limits/:categoryId", patchMonthLimit);
+  app.patch("/month-targets/:categoryId", patchMonthTarget);
+  app.put("/opening", putOpening);
+  app.patch("/features/:id", patchFeature);
+  app.post("/expenses", postExpense);
+  app.patch("/expenses/:id", patchExpense);
+  app.delete("/expenses/:id", removeExpense);
+  app.post("/investments", postInvestment);
+  app.patch("/investments/:id", patchInvestment);
+  app.delete("/investments/:id", removeInvestment);
+  app.post("/incomes", postIncome);
+  app.patch("/incomes/:id", patchIncome);
+  app.delete("/incomes/:id", removeIncome);
+  app.put("/recurrent-income", putRecurrentIncome);
+  app.delete("/recurrent-income", removeRecurrentIncome);
 
   async function readMonth(context: Context) {
     const user = await sessionUser(context);
     if (!user) {
       return context.json({ error: "signed out" }, 401);
     }
-    return context.json(ledger.snapshot(user, monthFromQuery(context)));
-  }
-
-  function createExpenseCategory(context: Context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.createExpenseCategory(user, categoryFields(body));
+    return writeInTurn(user.id, async () => {
+      const snapshot = await openMonth(
+        store,
+        user.id,
+        user.timezone,
+        now(),
+        monthFromQuery(context),
+      );
+      return context.json(snapshot);
     });
   }
 
-  function createInvestmentCategory(context: Context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.createInvestmentCategory(user, investmentCategoryFields(body));
+  async function postExpenseCategory(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      return await createExpenseCategoryUseCase(store, user.id, categoryFields(body), key);
     });
   }
 
-  function reorderCategories(context: Context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.reorderCategories(user, requireCategoryKind(body.kind), stringListField(body, "ids"));
+  async function patchExpenseCategory(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      return await editExpenseCategoryUseCase(
+        store,
+        user.id,
+        context.req.param("id") ?? "",
+        categoryFields(body),
+        key,
+      );
     });
   }
 
-  function setOpening(context: Context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.setOpening(user, numberField(body, "opening"));
+  async function postInvestmentCategory(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      return await createInvestmentCategoryUseCase(
+        store,
+        user.id,
+        investmentCategoryFields(body),
+        key,
+      );
     });
   }
 
-  function addExpense(context: Context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.addExpense(user, expenseFields(body));
+  async function patchInvestmentCategory(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      return await editInvestmentCategoryUseCase(
+        store,
+        user.id,
+        context.req.param("id") ?? "",
+        investmentCategoryFields(body),
+        key,
+      );
     });
   }
 
-  function addInvestment(context: Context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.addInvestment(user, investmentFields(body));
+  async function putCategoryOrder(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      await reorderCategoriesUseCase(
+        store,
+        user.id,
+        requireCategoryKind(body.kind),
+        stringListField(body, "ids"),
+        key,
+      );
+      return {};
     });
   }
 
-  function addIncome(context: Context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.addIncome(user, incomeFields(body));
+  async function patchCategoryKind(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      await changeCategoryKindUseCase(
+        store,
+        user.id,
+        context.req.param("id") ?? "",
+        requireCategoryKind(body.kind),
+        key,
+      );
+      return {};
     });
   }
 
-  function setRecurrentIncome(context: Context) {
-    return mutateLedger(context, (user, body) => {
-      ledger.setRecurrentIncome(user, {
-        amount: numberField(body, "amount"),
-        description: stringField(body, "description"),
-      });
+  async function patchCategoryArchived(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      await setCategoryArchivedUseCase(
+        store,
+        user.id,
+        context.req.param("id") ?? "",
+        body.archived === true,
+        key,
+      );
+      return {};
     });
   }
 
-  function clearRecurrentIncome(context: Context) {
-    return mutateLedger(context, (user) => {
-      ledger.clearRecurrentIncome(user);
+  async function patchMonthLimit(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      const month = monthFromBody(body) ?? monthInTimezone(now(), user.timezone);
+      await setMonthLimitUseCase(
+        store,
+        user.id,
+        context.req.param("categoryId") ?? "",
+        numberField(body, "limit"),
+        month,
+        key,
+      );
+      return {};
     });
   }
 
-  async function mutateLedger(context: Context, run: (user: User, body: Record<string, unknown>) => void) {
+  async function patchMonthTarget(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      const month = monthFromBody(body) ?? monthInTimezone(now(), user.timezone);
+      await setMonthTargetUseCase(
+        store,
+        user.id,
+        context.req.param("categoryId") ?? "",
+        numberField(body, "target"),
+        month,
+        key,
+      );
+      return {};
+    });
+  }
+
+  async function putOpening(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      await setOpeningUseCase(store, user.id, numberField(body, "opening"), key);
+      return {};
+    });
+  }
+
+  async function patchFeature(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      await setFeatureUseCase(
+        store,
+        user.id,
+        context.req.param("id") ?? "",
+        body.enabled !== false,
+        key,
+      );
+      return {};
+    });
+  }
+
+  async function postExpense(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      return await addExpenseUseCase(store, user.id, expenseFields(body), key);
+    });
+  }
+
+  async function patchExpense(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      return await editExpenseUseCase(
+        store,
+        user.id,
+        context.req.param("id") ?? "",
+        expenseFields(body),
+        key,
+      );
+    });
+  }
+
+  async function removeExpense(context: Context) {
+    return runCommand(context, async (user, _body, key) => {
+      await deleteExpenseUseCase(store, user.id, context.req.param("id") ?? "", key);
+      return {};
+    });
+  }
+
+  async function postInvestment(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      return await addInvestmentUseCase(store, user.id, investmentFields(body), key);
+    });
+  }
+
+  async function patchInvestment(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      return await editInvestmentUseCase(
+        store,
+        user.id,
+        context.req.param("id") ?? "",
+        investmentFields(body),
+        key,
+      );
+    });
+  }
+
+  async function removeInvestment(context: Context) {
+    return runCommand(context, async (user, _body, key) => {
+      await deleteInvestmentUseCase(store, user.id, context.req.param("id") ?? "", key);
+      return {};
+    });
+  }
+
+  async function postIncome(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      return await addIncomeUseCase(store, user.id, incomeFields(body), key);
+    });
+  }
+
+  async function patchIncome(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      return await editIncomeUseCase(
+        store,
+        user.id,
+        context.req.param("id") ?? "",
+        incomeFields(body),
+        key,
+      );
+    });
+  }
+
+  async function removeIncome(context: Context) {
+    return runCommand(context, async (user, _body, key) => {
+      await deleteIncomeUseCase(store, user.id, context.req.param("id") ?? "", key);
+      return {};
+    });
+  }
+
+  async function putRecurrentIncome(context: Context) {
+    return runCommand(context, async (user, body, key) => {
+      return await setRecurrentUseCase(
+        store,
+        user.id,
+        {
+          amount: numberField(body, "amount"),
+          description: stringField(body, "description"),
+        },
+        monthInTimezone(now(), user.timezone),
+        key,
+      );
+    });
+  }
+
+  async function removeRecurrentIncome(context: Context) {
+    return runCommand(context, async (user, _body, key) => {
+      await clearRecurrentUseCase(
+        store,
+        user.id,
+        monthInTimezone(now(), user.timezone),
+        key,
+      );
+      return {};
+    });
+  }
+
+  async function runCommand(
+    context: Context,
+    run: (
+      user: User,
+      body: Record<string, unknown>,
+      key: string | undefined,
+    ) => Promise<unknown>,
+  ) {
     const user = await sessionUser(context);
     if (!user) {
       return context.json({ error: "signed out" }, 401);
     }
     const body = await readBody(context);
     const idempotencyKey = context.req.header("idempotency-key") || undefined;
-    // A save writes the whole books snapshot. The next change waits until that
-    // write finishes, so an earlier snapshot cannot replace a later one.
     return writeInTurn(user.id, async () => {
-      if (idempotencyKey && (await store.hasIdempotencyKey(user.id, idempotencyKey))) {
-        return context.json(ledger.snapshot(user));
-      }
       try {
-        run(user, body);
+        return context.json(await run(user, body, idempotencyKey));
       } catch (error) {
-        return ledgerFailure(context, error);
+        return commandFailure(context, error);
       }
-      await store.saveBooks(user.id, ledger.exportBooks(user), idempotencyKey);
-      return context.json(ledger.snapshot(user));
     });
   }
 
@@ -233,15 +398,19 @@ function expenseFields(body: Record<string, unknown>): {
   date: string;
   description: string;
 } {
-  return {
-    categoryId: stringField(body, "categoryId"),
-    amount: numberField(body, "amount"),
-    date: stringField(body, "date"),
-    description: stringField(body, "description"),
-  };
+  return categorizedTransactionFields(body);
 }
 
 function investmentFields(body: Record<string, unknown>): {
+  categoryId: string;
+  amount: number;
+  date: string;
+  description: string;
+} {
+  return categorizedTransactionFields(body);
+}
+
+function categorizedTransactionFields(body: Record<string, unknown>): {
   categoryId: string;
   amount: number;
   date: string;
@@ -267,7 +436,7 @@ function incomeFields(body: Record<string, unknown>): {
   };
 }
 
-function ledgerFailure(
+function commandFailure(
   context: { json: (body: { error: string }, status: 400 | 404) => Response },
   error: unknown,
 ) {
@@ -294,29 +463,6 @@ function ledgerFailure(
     return context.json({ error: error.message }, 404);
   }
   throw error;
-}
-
-async function readBody(context: { req: { json: () => Promise<unknown> } }): Promise<Record<string, unknown>> {
-  const body = await context.req.json().catch(() => null);
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return {};
-  }
-  return body as Record<string, unknown>;
-}
-
-function stringField(body: Record<string, unknown>, key: string): string {
-  const value = body[key];
-  return typeof value === "string" ? value : "";
-}
-
-function numberField(body: Record<string, unknown>, key: string): number {
-  const value = body[key];
-  return typeof value === "number" ? value : Number.NaN;
-}
-
-function stringListField(body: Record<string, unknown>, key: string): string[] {
-  const value = body[key];
-  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 }
 
 function monthFromQuery(context: { req: { query: (key: string) => string | undefined } }): Month | undefined {

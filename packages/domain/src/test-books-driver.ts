@@ -51,7 +51,7 @@ import {
 import { type Month, monthInTimezone } from "./month.ts";
 import { type LedgerSnapshot, viewMonth } from "./snapshot.ts";
 
-export type Ledger = {
+type BooksDriver = {
   createExpenseCategory(user: User, input: CategoryInput): ExpenseCategory;
   editExpenseCategory(
     user: User,
@@ -148,7 +148,7 @@ export type Ledger = {
   importBooks(user: User, books: Books): void;
 };
 
-export function createLedger(options: { now?: () => Date } = {}): Ledger {
+function createBooksDriver(options: { now?: () => Date } = {}): BooksDriver {
   const now = options.now ?? (() => new Date());
   const booksByUser = new Map<string, Books>();
   let nextId = 1;
@@ -337,3 +337,5 @@ export function createLedger(options: { now?: () => Date } = {}): Ledger {
     },
   };
 }
+
+export { createBooksDriver };

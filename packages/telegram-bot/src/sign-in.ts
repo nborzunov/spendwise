@@ -1,4 +1,4 @@
-import type { ChatReply } from "./menus.ts";
+import type { ChatReply } from "./reply.ts";
 
 const SIGN_IN_TEXT = "Sign in to use your ledger.";
 

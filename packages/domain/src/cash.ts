@@ -7,15 +7,19 @@ export class InvalidOpeningError extends Error {
   }
 }
 
-export function requireOpening(value: number): number {
+function requireOpening(value: number): number {
   if (!(value >= 0) || !Number.isFinite(value)) {
     throw new InvalidOpeningError();
   }
   return value;
 }
 
+export function openingFrom(opening: number): number {
+  return requireOpening(opening);
+}
+
 export function setOpening(books: Books, opening: number): Books {
-  return { ...books, opening: requireOpening(opening) };
+  return { ...books, opening: openingFrom(opening) };
 }
 
 export function monthRemainder(

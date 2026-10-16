@@ -1,17 +1,7 @@
 import type { Books } from "./books.ts";
+import type { Feature, FeatureId } from "./models.ts";
 
-export type FeatureId =
-  | "limits"
-  | "income"
-  | "investments"
-  | "cash"
-  | "recurrentIncome";
-
-export type Feature = {
-  id: FeatureId;
-  name: string;
-  enabled: boolean;
-};
+export type { Feature, FeatureId } from "./models.ts";
 
 const FEATURES: { id: FeatureId; name: string }[] = [
   { id: "limits", name: "Limits" },
@@ -44,15 +34,26 @@ export function featureCatalog(
   }));
 }
 
-export function setFeature(books: Books, id: string, enabled: boolean): Books {
+export function toggleDisabledFeatures(
+  disabled: readonly FeatureId[],
+  id: string,
+  enabled: boolean,
+): FeatureId[] {
   if (!FEATURES.some((feature) => feature.id === id)) {
     throw new UnknownFeatureError();
   }
-  const disabled = new Set(books.disabledFeatures);
+  const next = new Set(disabled);
   if (enabled) {
-    disabled.delete(id as FeatureId);
+    next.delete(id as FeatureId);
   } else {
-    disabled.add(id as FeatureId);
+    next.add(id as FeatureId);
   }
-  return { ...books, disabledFeatures: [...disabled] };
+  return [...next];
+}
+
+export function setFeature(books: Books, id: string, enabled: boolean): Books {
+  return {
+    ...books,
+    disabledFeatures: toggleDisabledFeatures(books.disabledFeatures, id, enabled),
+  };
 }

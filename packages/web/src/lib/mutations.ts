@@ -3,7 +3,7 @@ import { sendMutation, type MutationRequest } from "./api";
 import { featureOn } from "./ledger";
 import type { Screen } from "./screen.svelte";
 
-export type TransactionInput = {
+type TransactionInput = {
   amount: number;
   date: string;
   description: string;

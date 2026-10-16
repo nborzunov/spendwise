@@ -3,6 +3,7 @@ import type { Context, Hono } from "jsr:@hono/hono";
 import { getCookie } from "jsr:@hono/hono/cookie";
 import type { Auth } from "./auth.ts";
 import type { BooksStore } from "./books-store.ts";
+import { readBody, stringField } from "./http.ts";
 import { InvalidTelegramError, telegramUserIdFromInitData } from "./telegram-auth.ts";
 
 const SESSION_COOKIE = "session";
@@ -54,15 +55,3 @@ function refuseUnverifiedPayload(
   throw error;
 }
 
-async function readBody(context: { req: { json: () => Promise<unknown> } }): Promise<Record<string, unknown>> {
-  const body = await context.req.json().catch(() => null);
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return {};
-  }
-  return body as Record<string, unknown>;
-}
-
-function stringField(body: Record<string, unknown>, key: string): string {
-  const value = body[key];
-  return typeof value === "string" ? value : "";
-}

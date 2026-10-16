@@ -1,20 +1,8 @@
 import type { Books } from "./books.ts";
 import { UnknownCategoryError } from "./categories.ts";
+import type { Expense, ExpenseInput } from "./models.ts";
 
-export type Expense = {
-  id: string;
-  categoryId: string;
-  amount: number;
-  date: string;
-  description: string;
-};
-
-export type ExpenseInput = {
-  categoryId: string;
-  amount: number;
-  date: string;
-  description: string;
-};
+export type { Expense, ExpenseInput } from "./models.ts";
 
 export class UnknownExpenseError extends Error {
   constructor() {
@@ -35,6 +23,19 @@ export function requireAmount(amount: number): number {
     throw new InvalidAmountError();
   }
   return amount;
+}
+
+export function expenseFrom(id: string, input: ExpenseInput, categoryKnown: boolean): Expense {
+  if (!categoryKnown) {
+    throw new UnknownCategoryError();
+  }
+  return {
+    id,
+    categoryId: input.categoryId,
+    amount: requireAmount(input.amount),
+    date: input.date,
+    description: input.description,
+  };
 }
 
 export function addExpense(
@@ -75,14 +76,9 @@ export function deleteExpense(books: Books, id: string): Books {
 }
 
 function makeExpense(books: Books, id: string, input: ExpenseInput): Expense {
-  if (!books.categories.some((category) => category.id === input.categoryId)) {
-    throw new UnknownCategoryError();
-  }
-  return {
+  return expenseFrom(
     id,
-    categoryId: input.categoryId,
-    amount: requireAmount(input.amount),
-    date: input.date,
-    description: input.description,
-  };
+    input,
+    books.categories.some((category) => category.id === input.categoryId),
+  );
 }

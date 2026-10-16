@@ -2,7 +2,7 @@ declare const __APP_VERSION__: string;
 
 export const appVersion = __APP_VERSION__;
 
-export type Release = {
+type Release = {
   version: string;
   date: string;
   changes: string[];

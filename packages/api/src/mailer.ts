@@ -18,7 +18,7 @@ export function memoryMailer(): MemoryMailer {
   };
 }
 
-export function resendMailer(config: { apiKey: string; from: string }): Mailer {
+function resendMailer(config: { apiKey: string; from: string }): Mailer {
   return {
     async sendSignInCode({ to, code }) {
       const response = await fetch("https://api.resend.com/emails", {
@@ -41,7 +41,7 @@ export function resendMailer(config: { apiKey: string; from: string }): Mailer {
   };
 }
 
-export function consoleMailer(): Mailer {
+function consoleMailer(): Mailer {
   return {
     async sendSignInCode({ to, code }) {
       console.log(`sign-in code for ${to}: ${code}`);

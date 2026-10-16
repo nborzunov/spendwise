@@ -1,29 +1,31 @@
-import type { Ledger, User } from "@finance-tracker/domain";
+import { monthInTimezone, type User } from "@finance-tracker/domain";
 import type { Context, Hono } from "jsr:@hono/hono";
 import { deleteCookie, getCookie, setCookie } from "jsr:@hono/hono/cookie";
 import { InvalidCodeError, InvalidEmailError, SESSION_MAX_AGE_SECONDS, type Auth } from "./auth.ts";
 import type { BooksStore } from "./books-store.ts";
+import type { Database } from "./database.ts";
+import { readBody, stringField } from "./http.ts";
 import { copyOperatorBooks, type OperatorBooks } from "./operator-books.ts";
 import { bearerMatches } from "./telegram-auth.ts";
 
 const SESSION_COOKIE = "session";
 
-export type SignIn = {
+type SignIn = {
   mount(app: Hono): void;
   sessionUser(context: Context): Promise<User | undefined>;
 };
 
 export function createSignIn(options: {
   auth: Auth;
-  store: BooksStore;
-  ledger: Ledger;
+  store: BooksStore & Database;
   secureCookie?: boolean;
   operator?: { email: string; books: OperatorBooks };
   botCredential?: string;
+  now?: () => Date;
 }): SignIn {
   const operatorEmail = options.operator?.email.trim().toLowerCase();
   const copied = new Set<string>();
-  const loaded = new Set<string>();
+  const now = options.now ?? (() => new Date());
 
   function mount(app: Hono): void {
     app.post("/auth/email/request", requestCode);
@@ -75,7 +77,6 @@ export function createSignIn(options: {
       return undefined;
     }
     await options.store.saveUser(user);
-    await loadStoredBooks(user);
     await copyOperatorBooksOnce(user);
     return user;
   }
@@ -104,23 +105,18 @@ export function createSignIn(options: {
     if (!operatorEmail || user.email !== operatorEmail || copied.has(user.id)) {
       return;
     }
-    const books = options.ledger.exportBooks(user);
-    if (books.categories.length === 0 && books.investmentCategories.length === 0) {
-      copyOperatorBooks(options.ledger, user, options.operator?.books ?? {});
+    const stored = await options.store.loadBooks(user.id);
+    const seeded =
+      (stored?.categories.length ?? 0) > 0 || (stored?.investmentCategories.length ?? 0) > 0;
+    if (!seeded) {
+      await copyOperatorBooks(
+        options.store,
+        user.id,
+        options.operator?.books ?? {},
+        monthInTimezone(now(), user.timezone),
+      );
     }
     copied.add(user.id);
-    await options.store.saveBooks(user.id, options.ledger.exportBooks(user));
-  }
-
-  async function loadStoredBooks(user: User): Promise<void> {
-    if (loaded.has(user.id)) {
-      return;
-    }
-    const stored = await options.store.loadBooks(user.id);
-    if (stored) {
-      options.ledger.importBooks(user, stored);
-    }
-    loaded.add(user.id);
   }
 
   function sessionCookieOptions() {
@@ -151,15 +147,3 @@ function authFailure(context: { json: (body: { error: string }, status: 400 | 40
   throw error;
 }
 
-async function readBody(context: { req: { json: () => Promise<unknown> } }): Promise<Record<string, unknown>> {
-  const body = await context.req.json().catch(() => null);
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return {};
-  }
-  return body as Record<string, unknown>;
-}
-
-function stringField(body: Record<string, unknown>, key: string): string {
-  const value = body[key];
-  return typeof value === "string" ? value : "";
-}

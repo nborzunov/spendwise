@@ -1,32 +1,50 @@
 import type { Books } from "./books.ts";
-import type { ExpenseCategory, InvestmentCategory } from "./categories.ts";
 import {
   requireLimit,
   requireTarget,
   UnknownCategoryError,
   UnknownInvestmentCategoryError,
 } from "./categories.ts";
+import type {
+  ExpenseCategory,
+  InvestmentCategory,
+  MonthAmount,
+  MonthLimit,
+  MonthTarget,
+} from "./models.ts";
 import type { Month } from "./month.ts";
 
-export type MonthLimit = {
-  categoryId: string;
-  limit: number;
-  spent: number;
-  overspend: boolean;
-};
+export type { MonthAmount, MonthLimit, MonthTarget } from "./models.ts";
 
-export type MonthTarget = {
-  categoryId: string;
-  target: number;
-  invested: number;
-  success: boolean;
-};
+export function setMonthLimitAmounts(
+  amounts: readonly MonthAmount[],
+  categories: readonly ExpenseCategory[],
+  categoryId: string,
+  limit: number,
+  month: Month,
+): MonthAmount[] {
+  if (!categories.some((category) => category.id === categoryId)) {
+    throw new UnknownCategoryError();
+  }
+  const amount = requireLimit(limit);
+  const copied = rememberLimits(amounts, month, categories);
+  return putAmount(copied, month, categoryId, amount);
+}
 
-export type MonthAmount = {
-  month: Month;
-  categoryId: string;
-  amount: number;
-};
+export function setMonthTargetAmounts(
+  amounts: readonly MonthAmount[],
+  categories: readonly InvestmentCategory[],
+  categoryId: string,
+  target: number,
+  month: Month,
+): MonthAmount[] {
+  if (!categories.some((category) => category.id === categoryId)) {
+    throw new UnknownInvestmentCategoryError();
+  }
+  const amount = requireTarget(target);
+  const copied = rememberTargets(amounts, month, categories);
+  return putAmount(copied, month, categoryId, amount);
+}
 
 export function setMonthLimit(
   books: Books,
@@ -34,12 +52,16 @@ export function setMonthLimit(
   limit: number,
   month: Month,
 ): Books {
-  if (!books.categories.some((category) => category.id === categoryId)) {
-    throw new UnknownCategoryError();
-  }
-  const amount = requireLimit(limit);
-  const copied = rememberLimits(books.limits, month, books.categories);
-  return { ...books, limits: putAmount(copied, month, categoryId, amount) };
+  return {
+    ...books,
+    limits: setMonthLimitAmounts(
+      books.limits,
+      books.categories,
+      categoryId,
+      limit,
+      month,
+    ),
+  };
 }
 
 export function setMonthTarget(
@@ -48,18 +70,16 @@ export function setMonthTarget(
   target: number,
   month: Month,
 ): Books {
-  if (
-    !books.investmentCategories.some((category) => category.id === categoryId)
-  ) {
-    throw new UnknownInvestmentCategoryError();
-  }
-  const amount = requireTarget(target);
-  const copied = rememberTargets(
-    books.targets,
-    month,
-    books.investmentCategories,
-  );
-  return { ...books, targets: putAmount(copied, month, categoryId, amount) };
+  return {
+    ...books,
+    targets: setMonthTargetAmounts(
+      books.targets,
+      books.investmentCategories,
+      categoryId,
+      target,
+      month,
+    ),
+  };
 }
 
 export function moveMonthAmounts(

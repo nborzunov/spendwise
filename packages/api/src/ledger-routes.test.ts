@@ -1,10 +1,9 @@
-import type { Books } from "@finance-tracker/domain";
 import { expect } from "jsr:@std/expect";
 import { createApp } from "./app.ts";
-import { memoryStore } from "./books-store.ts";
+import { fakeDatabase } from "./fake-database.ts";
 
 Deno.test("an Expense survives a process restart when the store is shared", async () => {
-  const store = memoryStore();
+  const store = fakeDatabase();
   const sessionSecret = "test-session-secret";
   const mailer = recordingMailer();
   const now = () => new Date("2026-09-04T10:00:00Z");
@@ -33,36 +32,7 @@ Deno.test("an Expense survives a process restart when the store is shared", asyn
 });
 
 Deno.test("two Expenses saved at the same time both remain after a restart", async () => {
-  const inner = memoryStore();
-  let releaseFirstSave: () => void = () => {};
-  let expenseSaves = 0;
-  let markFirstSaveEntered: () => void = () => {};
-  let markSecondSaveEntered: () => void = () => {};
-  const firstSaveEntered = new Promise<void>((resolve) => {
-    markFirstSaveEntered = resolve;
-  });
-  const secondSaveEntered = new Promise<void>((resolve) => {
-    markSecondSaveEntered = resolve;
-  });
-  const store = {
-    ...inner,
-    async saveBooks(userId: string, books: Books) {
-      if (books.expenses.length > 0) {
-        expenseSaves += 1;
-        if (expenseSaves === 1) {
-          markFirstSaveEntered();
-          await new Promise<void>((resolve) => {
-            releaseFirstSave = resolve;
-          });
-        }
-        if (expenseSaves === 2) {
-          markSecondSaveEntered();
-        }
-      }
-      await inner.saveBooks(userId, books);
-    },
-  };
-
+  const store = fakeDatabase();
   const sessionSecret = "test-session-secret";
   const mailer = recordingMailer();
   const now = () => new Date("2026-09-04T10:00:00Z");
@@ -76,19 +46,15 @@ Deno.test("two Expenses saved at the same time both remain after a restart", asy
       body: JSON.stringify({ categoryId, amount, date: "2026-09-04", description }),
     });
 
-  const first = expense(12, "lidl");
-  await firstSaveEntered;
-  const second = expense(4, "bread");
-  await Promise.race([secondSaveEntered, new Promise((resolve) => setTimeout(resolve, 200))]);
-  releaseFirstSave();
-  expect((await first).status).toBe(200);
-  expect((await second).status).toBe(200);
+  const [first, second] = await Promise.all([expense(12, "lidl"), expense(4, "bread")]);
+  expect(first.status).toBe(200);
+  expect(second.status).toBe(200);
 
-  const restarted = createApp({ mailer: recordingMailer(), sessionSecret, store: inner, now });
+  const restarted = createApp({ mailer: recordingMailer(), sessionSecret, store, now });
   const listed = await restarted.request("/ledger", { headers: { cookie } });
   expect(listed.status).toBe(200);
   const body = (await listed.json()) as { expenses: { amount: number; description: string }[] };
-  expect(body.expenses.map((expense) => [expense.amount, expense.description])).toEqual([
+  expect(body.expenses.map((row) => [row.amount, row.description])).toEqual([
     [12, "lidl"],
     [4, "bread"],
   ]);
@@ -104,8 +70,7 @@ Deno.test("a signed-in User can create an Expense Category, add an Expense, and 
     body: JSON.stringify({ name: "Groceries" }),
   });
   expect(created.status).toBe(200);
-  const category = ((await created.json()) as { categories: { id: string; name: string }[] })
-    .categories[0];
+  const category = ((await created.json()) as { category: { id: string; name: string } }).category;
   expect(category).toEqual({
     id: expect.any(String),
     name: "Groceries",
@@ -124,7 +89,19 @@ Deno.test("a signed-in User can create an Expense Category, add an Expense, and 
     }),
   });
   expect(added.status).toBe(200);
-  const ledger = (await added.json()) as {
+  expect(await added.json()).toEqual({
+    expense: {
+      id: expect.any(String),
+      categoryId: category.id,
+      amount: 12.5,
+      date: "2026-09-04",
+      description: "market",
+    },
+  });
+
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(listed.status).toBe(200);
+  const ledger = (await listed.json()) as {
     month: { year: number; month: number };
     expenses: { amount: number; description: string; categoryId: string }[];
   };
@@ -138,10 +115,6 @@ Deno.test("a signed-in User can create an Expense Category, add an Expense, and 
       description: "market",
     },
   ]);
-
-  const listed = await app.request("/ledger", { headers: { cookie } });
-  expect(listed.status).toBe(200);
-  expect(await listed.json()).toEqual(ledger);
 });
 
 Deno.test("a signed-in User can read a named Month", async () => {
@@ -191,8 +164,8 @@ Deno.test("a signed-in User can set a default Limit, override this Month's Limit
     body: JSON.stringify({ name: "Groceries", defaultLimit: 400 }),
   });
   expect(created.status).toBe(200);
-  const category = ((await created.json()) as { categories: { id: string; defaultLimit: number }[] })
-    .categories[0];
+  const category = ((await created.json()) as { category: { id: string; defaultLimit: number } })
+    .category;
   expect(category.defaultLimit).toBe(400);
 
   const spent = await app.request("/expenses", {
@@ -205,20 +178,24 @@ Deno.test("a signed-in User can set a default Limit, override this Month's Limit
       description: "market",
     }),
   });
-  expect(((await spent.json()) as { limits: { overspend: boolean; spent: number; limit: number }[] }).limits).toEqual(
-    [{ categoryId: category.id, limit: 400, spent: 450, overspend: true }],
-  );
+  expect(spent.status).toBe(200);
+  const afterSpend = await app.request("/ledger", { headers: { cookie } });
+  expect(
+    ((await afterSpend.json()) as { limits: { overspend: boolean; spent: number; limit: number }[] }).limits,
+  ).toEqual([{ categoryId: category.id, limit: 400, spent: 450, overspend: true }]);
 
   const overridden = await app.request(`/month-limits/${category.id}`, {
     method: "PATCH",
     headers: { "content-type": "application/json", cookie },
     body: JSON.stringify({ limit: 500 }),
   });
-  const body = (await overridden.json()) as {
+  expect(overridden.status).toBe(200);
+  expect(await overridden.json()).toEqual({});
+  const afterOverride = await app.request("/ledger", { headers: { cookie } });
+  const body = (await afterOverride.json()) as {
     categories: { defaultLimit: number }[];
     limits: { limit: number; overspend: boolean }[];
   };
-  expect(overridden.status).toBe(200);
   expect(body.categories[0]?.defaultLimit).toBe(400);
   expect(body.limits).toEqual([{ categoryId: category.id, limit: 500, spent: 450, overspend: false }]);
 });
@@ -230,8 +207,7 @@ Deno.test("a signed-in User can override this Month's Target for a named Month",
     headers: { "content-type": "application/json", cookie },
     body: JSON.stringify({ name: "ETFs", defaultTarget: 500 }),
   });
-  const category = ((await created.json()) as { investmentCategories: { id: string }[] })
-    .investmentCategories[0];
+  const category = ((await created.json()) as { category: { id: string } }).category;
 
   const overridden = await app.request(`/month-targets/${category.id}`, {
     method: "PATCH",
@@ -274,7 +250,7 @@ Deno.test("a signed-in User can edit Categories and Expenses and delete an Expen
       description: "market",
     }),
   });
-  const expenseId = ((await created.json()) as { expenses: { id: string }[] }).expenses[0].id;
+  const expenseId = ((await created.json()) as { expense: { id: string } }).expense.id;
 
   const renamed = await app.request(`/expense-categories/${groceries}`, {
     method: "PATCH",
@@ -282,9 +258,13 @@ Deno.test("a signed-in User can edit Categories and Expenses and delete an Expen
     body: JSON.stringify({ name: "Food" }),
   });
   expect(renamed.status).toBe(200);
-  expect(((await renamed.json()) as { categories: { name: string }[] }).categories.map((c) => c.name)).toEqual(
-    ["Food", "Transit"],
-  );
+  expect(await renamed.json()).toEqual({
+    category: expect.objectContaining({ id: groceries, name: "Food" }),
+  });
+  const afterRename = await app.request("/ledger", { headers: { cookie } });
+  expect(
+    ((await afterRename.json()) as { categories: { name: string }[] }).categories.map((c) => c.name),
+  ).toEqual(["Food", "Transit"]);
 
   const edited = await app.request(`/expenses/${expenseId}`, {
     method: "PATCH",
@@ -297,7 +277,11 @@ Deno.test("a signed-in User can edit Categories and Expenses and delete an Expen
     }),
   });
   expect(edited.status).toBe(200);
-  expect(((await edited.json()) as { expenses: { description: string; amount: number }[] }).expenses).toEqual([
+  expect(await edited.json()).toEqual({
+    expense: expect.objectContaining({ description: "tram", amount: 3.2, categoryId: transit }),
+  });
+  const afterEdit = await app.request("/ledger", { headers: { cookie } });
+  expect(((await afterEdit.json()) as { expenses: { description: string; amount: number }[] }).expenses).toEqual([
     expect.objectContaining({ description: "tram", amount: 3.2, categoryId: transit }),
   ]);
 
@@ -306,7 +290,9 @@ Deno.test("a signed-in User can edit Categories and Expenses and delete an Expen
     headers: { cookie },
   });
   expect(deleted.status).toBe(200);
-  expect(((await deleted.json()) as { expenses: unknown[] }).expenses).toEqual([]);
+  expect(await deleted.json()).toEqual({});
+  const afterDelete = await app.request("/ledger", { headers: { cookie } });
+  expect(((await afterDelete.json()) as { expenses: unknown[] }).expenses).toEqual([]);
 });
 
 Deno.test("a zero-amount Expense is refused and does not appear in this Month", async () => {
@@ -351,7 +337,18 @@ Deno.test("a signed-in User can add Income and see Remainder in this Month", asy
     }),
   });
   expect(added.status).toBe(200);
-  const ledger = (await added.json()) as {
+  expect(await added.json()).toEqual({
+    income: {
+      id: expect.any(String),
+      amount: 3000,
+      date: "2026-09-04",
+      description: "salary",
+    },
+  });
+
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(listed.status).toBe(200);
+  const ledger = (await listed.json()) as {
     remainder: number;
     incomes: { amount: number; description: string; categoryId?: string }[];
   };
@@ -365,10 +362,6 @@ Deno.test("a signed-in User can add Income and see Remainder in this Month", asy
   ]);
   expect(ledger.incomes[0]).not.toHaveProperty("categoryId");
   expect(ledger.remainder).toBe(1000);
-
-  const listed = await app.request("/ledger", { headers: { cookie } });
-  expect(listed.status).toBe(200);
-  expect(await listed.json()).toEqual(ledger);
 });
 
 Deno.test("a signed-in User can edit and delete Income", async () => {
@@ -382,7 +375,7 @@ Deno.test("a signed-in User can edit and delete Income", async () => {
       description: "salary",
     }),
   });
-  const incomeId = ((await created.json()) as { incomes: { id: string }[] }).incomes[0].id;
+  const incomeId = ((await created.json()) as { income: { id: string } }).income.id;
 
   const edited = await app.request(`/incomes/${incomeId}`, {
     method: "PATCH",
@@ -394,7 +387,11 @@ Deno.test("a signed-in User can edit and delete Income", async () => {
     }),
   });
   expect(edited.status).toBe(200);
-  const editedBody = (await edited.json()) as {
+  expect(await edited.json()).toEqual({
+    income: expect.objectContaining({ description: "bonus", amount: 2500 }),
+  });
+  const afterEdit = await app.request("/ledger", { headers: { cookie } });
+  const editedBody = (await afterEdit.json()) as {
     incomes: { description: string; amount: number }[];
     remainder: number;
   };
@@ -406,7 +403,9 @@ Deno.test("a signed-in User can edit and delete Income", async () => {
     headers: { cookie },
   });
   expect(deleted.status).toBe(200);
-  const afterDelete = (await deleted.json()) as { incomes: unknown[]; remainder: number };
+  expect(await deleted.json()).toEqual({});
+  const afterDeleteResponse = await app.request("/ledger", { headers: { cookie } });
+  const afterDelete = (await afterDeleteResponse.json()) as { incomes: unknown[]; remainder: number };
   expect(afterDelete.incomes).toEqual([]);
   expect(afterDelete.remainder).toBe(0);
 });
@@ -437,7 +436,11 @@ Deno.test("a signed-in User can set, change, and stop a recurrent Income", async
     body: JSON.stringify({ amount: 3000, description: "salary" }),
   });
   expect(saved.status).toBe(200);
-  const ledger = (await saved.json()) as {
+  expect(await saved.json()).toEqual({ income: { amount: 3000, description: "salary" } });
+
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(listed.status).toBe(200);
+  const ledger = (await listed.json()) as {
     remainder: number;
     recurrentIncome: { amount: number; description: string } | null;
     incomes: { amount: number; date: string; description: string }[];
@@ -448,17 +451,15 @@ Deno.test("a signed-in User can set, change, and stop a recurrent Income", async
   ]);
   expect(ledger.remainder).toBe(3000);
 
-  const listed = await app.request("/ledger", { headers: { cookie } });
-  expect(listed.status).toBe(200);
-  expect(await listed.json()).toEqual(ledger);
-
   const changed = await app.request("/recurrent-income", {
     method: "PUT",
     headers: { "content-type": "application/json", cookie },
     body: JSON.stringify({ amount: 3500, description: "pay" }),
   });
   expect(changed.status).toBe(200);
-  expect(await changed.json()).toMatchObject({
+  expect(await changed.json()).toEqual({ income: { amount: 3500, description: "pay" } });
+  const afterChange = await app.request("/ledger", { headers: { cookie } });
+  expect(await afterChange.json()).toMatchObject({
     recurrentIncome: { amount: 3500, description: "pay" },
     remainder: 3500,
   });
@@ -468,7 +469,9 @@ Deno.test("a signed-in User can set, change, and stop a recurrent Income", async
     headers: { cookie },
   });
   expect(stopped.status).toBe(200);
-  expect(await stopped.json()).toMatchObject({
+  expect(await stopped.json()).toEqual({});
+  const afterStop = await app.request("/ledger", { headers: { cookie } });
+  expect(await afterStop.json()).toMatchObject({
     recurrentIncome: null,
     remainder: 0,
     incomes: [],
@@ -529,7 +532,19 @@ Deno.test("a signed-in User can add an Investment and see Remainder subtract it"
     }),
   });
   expect(added.status).toBe(200);
-  const ledger = (await added.json()) as {
+  expect(await added.json()).toEqual({
+    investment: {
+      id: expect.any(String),
+      categoryId: etfs,
+      amount: 500,
+      date: "2026-09-04",
+      description: "index",
+    },
+  });
+
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(listed.status).toBe(200);
+  const ledger = (await listed.json()) as {
     remainder: number;
     investments: { amount: number; description: string; categoryId: string }[];
     targets: { success: boolean; invested: number; target: number; overspend?: boolean }[];
@@ -548,10 +563,6 @@ Deno.test("a signed-in User can add an Investment and see Remainder subtract it"
     { categoryId: etfs, target: 500, invested: 500, success: true },
   ]);
   expect(ledger.targets[0]).not.toHaveProperty("overspend");
-
-  const listed = await app.request("/ledger", { headers: { cookie } });
-  expect(listed.status).toBe(200);
-  expect(await listed.json()).toEqual(ledger);
 });
 
 Deno.test("a signed-in User can edit and delete an Investment", async () => {
@@ -568,8 +579,7 @@ Deno.test("a signed-in User can edit and delete an Investment", async () => {
       description: "index",
     }),
   });
-  const investmentId = ((await created.json()) as { investments: { id: string }[] }).investments[0]
-    .id;
+  const investmentId = ((await created.json()) as { investment: { id: string } }).investment.id;
 
   const edited = await app.request(`/investments/${investmentId}`, {
     method: "PATCH",
@@ -582,7 +592,11 @@ Deno.test("a signed-in User can edit and delete an Investment", async () => {
     }),
   });
   expect(edited.status).toBe(200);
-  const editedBody = (await edited.json()) as {
+  expect(await edited.json()).toEqual({
+    investment: expect.objectContaining({ description: "btc", amount: 200, categoryId: crypto }),
+  });
+  const afterEdit = await app.request("/ledger", { headers: { cookie } });
+  const editedBody = (await afterEdit.json()) as {
     investments: { description: string; amount: number; categoryId: string }[];
     remainder: number;
   };
@@ -596,7 +610,12 @@ Deno.test("a signed-in User can edit and delete an Investment", async () => {
     headers: { cookie },
   });
   expect(deleted.status).toBe(200);
-  const afterDelete = (await deleted.json()) as { investments: unknown[]; remainder: number };
+  expect(await deleted.json()).toEqual({});
+  const afterDeleteResponse = await app.request("/ledger", { headers: { cookie } });
+  const afterDelete = (await afterDeleteResponse.json()) as {
+    investments: unknown[];
+    remainder: number;
+  };
   expect(afterDelete.investments).toEqual([]);
   expect(afterDelete.remainder).toBe(0);
 });
@@ -647,7 +666,9 @@ Deno.test("a signed-in User can set the first Opening and see Closing", async ()
     body: JSON.stringify({ opening: 2000 }),
   });
   expect(opened.status).toBe(200);
-  expect(await opened.json()).toMatchObject({ opening: 2000, remainder: 0, closing: 2000 });
+  expect(await opened.json()).toEqual({});
+  const afterOpen = await app.request("/ledger", { headers: { cookie } });
+  expect(await afterOpen.json()).toMatchObject({ opening: 2000, remainder: 0, closing: 2000 });
 
   await app.request("/incomes", {
     method: "POST",
@@ -679,16 +700,10 @@ Deno.test("a signed-in User can set the first Opening and see Closing", async ()
     }),
   });
   expect(invested.status).toBe(200);
-  const ledger = (await invested.json()) as {
-    opening: number;
-    remainder: number;
-    closing: number;
-  };
-  expect(ledger).toMatchObject({ opening: 2000, remainder: 500, closing: 2500 });
 
   const listed = await app.request("/ledger", { headers: { cookie } });
   expect(listed.status).toBe(200);
-  expect(await listed.json()).toEqual(ledger);
+  expect(await listed.json()).toMatchObject({ opening: 2000, remainder: 500, closing: 2500 });
 });
 
 Deno.test("a negative Opening is refused and Cash stays 0", async () => {
@@ -711,10 +726,7 @@ Deno.test("a signed-in User can turn Limits off so overspend does not apply", as
     headers: { "content-type": "application/json", cookie },
     body: JSON.stringify({ name: "Groceries", defaultLimit: 400 }),
   });
-  const groceries =
-    (
-      (await created.json()) as { categories: { id: string; name: string }[] }
-    ).categories.find((category) => category.name === "Groceries")?.id ?? "";
+  const groceries = ((await created.json()) as { category: { id: string } }).category.id;
   await app.request("/expenses", {
     method: "POST",
     headers: { "content-type": "application/json", cookie },
@@ -743,7 +755,9 @@ Deno.test("a signed-in User can turn Limits off so overspend does not apply", as
     body: JSON.stringify({ enabled: false }),
   });
   expect(off.status).toBe(200);
-  expect(await off.json()).toMatchObject({
+  expect(await off.json()).toEqual({});
+  const afterOff = await app.request("/ledger", { headers: { cookie } });
+  expect(await afterOff.json()).toMatchObject({
     limits: [],
     features: [
       { id: "limits", name: "Limits", enabled: false },
@@ -788,9 +802,7 @@ Deno.test("a signed-in User can put their Categories in their own order", async 
     body: JSON.stringify({ kind: "expense", ids: [travel, groceries, rent] }),
   });
   expect(reordered.status).toBe(200);
-  expect(
-    ((await reordered.json()) as { categories: { name: string }[] }).categories.map((c) => c.name),
-  ).toEqual(["Travel", "Groceries", "Rent"]);
+  expect(await reordered.json()).toEqual({});
 
   const listed = await app.request("/ledger", { headers: { cookie } });
   expect(
@@ -839,7 +851,9 @@ Deno.test("a signed-in User can turn an Expense Category into an Investment Cate
     body: JSON.stringify({ kind: "investment" }),
   });
   expect(changed.status).toBe(200);
-  expect(await changed.json()).toMatchObject({
+  expect(await changed.json()).toEqual({});
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(await listed.json()).toMatchObject({
     categories: [],
     investmentCategories: [{ id: crypto, name: "Crypto", defaultTarget: 0 }],
     expenses: [],
@@ -869,7 +883,9 @@ Deno.test("a signed-in User can archive a Category so it leaves this Month's lis
     body: JSON.stringify({ archived: true }),
   });
   expect(archived.status).toBe(200);
-  expect(await archived.json()).toMatchObject({
+  expect(await archived.json()).toEqual({});
+  const listed = await app.request("/ledger", { headers: { cookie } });
+  expect(await listed.json()).toMatchObject({
     categories: [{ name: "Groceries", archived: false }],
     archivedCategories: [{ id: gym, name: "Gym", archived: true }],
   });
@@ -916,8 +932,8 @@ async function createCategory(
     headers: { "content-type": "application/json", cookie },
     body: JSON.stringify({ name }),
   });
-  const body = (await response.json()) as { categories: { id: string; name: string }[] };
-  return body.categories.find((category) => category.name === name)?.id ?? "";
+  const body = (await response.json()) as { category: { id: string; name: string } };
+  return body.category?.name === name ? body.category.id : "";
 }
 
 async function createInvestmentCategory(
@@ -931,8 +947,8 @@ async function createInvestmentCategory(
     headers: { "content-type": "application/json", cookie },
     body: JSON.stringify({ name, defaultTarget }),
   });
-  const body = (await response.json()) as { investmentCategories: { id: string; name: string }[] };
-  return body.investmentCategories.find((category) => category.name === name)?.id ?? "";
+  const body = (await response.json()) as { category: { id: string; name: string } };
+  return body.category?.name === name ? body.category.id : "";
 }
 
 async function requestCode(
