@@ -83,4 +83,36 @@ describe("mutation cache patches", () => {
     expect(view?.opening).toBe(100);
     expect(view?.categories[0]?.name).toBe("food");
   });
+
+  // PUT /recurrent-income returns { income: RecurrentIncome } (amount + description only).
+  // That must not be treated as a ledger Income (which has id + date).
+  it("stores Recurrent Income from a PUT body without touching the incomes list", () => {
+    const client = seedClient();
+    expect(() =>
+      patchMutationIntoCache(client, month, {
+        income: { amount: 3000, description: "salary" },
+      }),
+    ).not.toThrow();
+    expect(client.getQueryData(queryKeys.recurrentIncome())).toEqual({
+      amount: 3000,
+      description: "salary",
+    });
+    expect(client.getQueryData(queryKeys.incomes(month))).toEqual([]);
+  });
+
+  it("still upserts a one-off Income that has id and date", () => {
+    const client = seedClient();
+    patchMutationIntoCache(client, month, {
+      income: {
+        id: "i1",
+        amount: 200,
+        date: "2026-09-10",
+        description: "gift",
+      },
+    });
+    expect(client.getQueryData(queryKeys.incomes(month))).toEqual([
+      { id: "i1", amount: 200, date: "2026-09-10", description: "gift" },
+    ]);
+    expect(client.getQueryData(queryKeys.recurrentIncome())).toBeNull();
+  });
 });

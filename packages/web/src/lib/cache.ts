@@ -91,15 +91,24 @@ export function patchMutationIntoCache(
     }
   }
   if (body.income && typeof body.income === "object") {
-    const income = body.income as Income;
-    if (inMonth(income.date, month)) {
-      queryClient.setQueryData(queryKeys.incomes(month), (prev: Income[] | undefined) =>
-        upsertById(prev, income),
-      );
-    } else {
-      queryClient.setQueryData(queryKeys.incomes(month), (prev: Income[] | undefined) =>
-        removeById(prev, income.id),
-      );
+    const income = body.income as Partial<Income> & RecurrentIncome;
+    // PUT /recurrent-income returns { income: RecurrentIncome } (amount + description).
+    // One-off Income writes include id + date; only those update the incomes list.
+    if (typeof income.id === "string" && typeof income.date === "string") {
+      if (inMonth(income.date, month)) {
+        queryClient.setQueryData(queryKeys.incomes(month), (prev: Income[] | undefined) =>
+          upsertById(prev, income as Income),
+        );
+      } else {
+        queryClient.setQueryData(queryKeys.incomes(month), (prev: Income[] | undefined) =>
+          removeById(prev, income.id as string),
+        );
+      }
+    } else if (typeof income.amount === "number" && typeof income.description === "string") {
+      queryClient.setQueryData(queryKeys.recurrentIncome(), {
+        amount: income.amount,
+        description: income.description,
+      });
     }
   }
   if (body.category && typeof body.category === "object") {
