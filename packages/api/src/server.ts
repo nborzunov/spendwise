@@ -9,6 +9,10 @@ const nodeEnv = Deno.env.get("NODE_ENV");
 const e2eInbox = Deno.env.get("E2E_MAILER") === "1" && nodeEnv !== "production";
 const webRoot = Deno.env.get("WEB_ROOT") ?? "packages/web/dist";
 
+const databaseUrl = Deno.env.get("DATABASE_URL");
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL is required");
+}
 if (nodeEnv === "production") {
   if (!Deno.env.get("RESEND_API_KEY") || !Deno.env.get("MAIL_FROM")) {
     throw new Error("RESEND_API_KEY and MAIL_FROM are required in production");
@@ -16,16 +20,12 @@ if (nodeEnv === "production") {
   if (!Deno.env.get("SESSION_SECRET")) {
     throw new Error("SESSION_SECRET is required in production");
   }
-  if (!Deno.env.get("DATABASE_URL")) {
-    throw new Error("DATABASE_URL is required in production");
-  }
   if (!Deno.env.get("BOT_TOKEN") || !Deno.env.get("BOT_CREDENTIAL")) {
     throw new Error("BOT_TOKEN and BOT_CREDENTIAL are required in production");
   }
 }
 
 const testInbox = e2eInbox ? memoryMailer() : undefined;
-const databaseUrl = Deno.env.get("DATABASE_URL");
 const app = createApp({
   mailer: testInbox ?? mailerFromEnv(),
   testInbox,
@@ -35,7 +35,7 @@ const app = createApp({
   botToken: Deno.env.get("BOT_TOKEN"),
   botCredential: Deno.env.get("BOT_CREDENTIAL"),
   operator: await operatorFromEnv(),
-  store: databaseUrl ? postgresStore(databaseUrl) : undefined,
+  store: postgresStore(databaseUrl),
 });
 
 const indexPath = `${webRoot}/index.html`;
@@ -45,7 +45,7 @@ if (await exists(indexPath)) {
 }
 
 Deno.serve({ port }, app.fetch);
-console.log(`api listening on ${port}`);
+console.log(`api listening on ${port} (postgres)`);
 
 async function exists(path: string): Promise<boolean> {
   try {

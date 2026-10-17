@@ -4,15 +4,11 @@ import type { FeatureId } from "@finance-tracker/domain";
 // @ts-types="npm:@types/pg"
 import { Pool } from "npm:pg";
 import { postgresStore } from "./postgres-store.ts";
+import { createTestStore, resetTestDatabase, testDatabaseUrl } from "./test-store.ts";
 import { seedBooks } from "./seed-books.ts";
 
-const url = Deno.env.get("TEST_DATABASE_URL");
-
-Deno.test({
-  name: "a User's email and timezone come back as saved",
-  ignore: !url,
-  fn: async () => {
-    const store = postgresStore(url as string);
+Deno.test("a User's email and timezone come back as saved", async () => {
+    const store = await createTestStore();
     const user = {
       id: randomBytes(16).toString("hex"),
       email: `ada-${randomBytes(8).toString("hex")}@example.com`,
@@ -20,14 +16,10 @@ Deno.test({
     };
     await store.saveUser(user);
     expect(await store.loadUser(user.email)).toEqual(user);
-  },
 });
 
-Deno.test({
-  name: "Categories, Transactions, Limits, Targets, Opening, and disabled Features come back unchanged",
-  ignore: !url,
-  fn: async () => {
-    const store = postgresStore(url as string);
+Deno.test("Categories, Transactions, Limits, Targets, Opening, and disabled Features come back unchanged", async () => {
+    const store = await createTestStore();
     const user = {
       id: randomBytes(16).toString("hex"),
       email: `ada-${randomBytes(8).toString("hex")}@example.com`,
@@ -63,88 +55,75 @@ Deno.test({
     };
     await seedBooks(store, user.id, books);
     expect(await store.loadBooks(user.id)).toEqual(books);
-  },
 });
 
-Deno.test({
-  name: "an older JSON books blob migrates into rows",
-  ignore: !url,
-  fn: async () => {
-    const pool = new Pool({ connectionString: url });
-    const user = {
-      id: randomBytes(16).toString("hex"),
-      email: `ada-${randomBytes(8).toString("hex")}@example.com`,
-      timezone: "UTC",
-    };
-    const books = {
-      categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
-      investmentCategories: [],
-      expenses: [
-        {
-          id: "2",
-          categoryId: "1",
-          amount: 12,
-          date: "2026-09-04",
-          description: "lidl",
-        },
-      ],
-      investments: [],
-      incomes: [],
-      recurrent: [],
-      limits: [],
-      targets: [],
-      disabledFeatures: [],
-    };
-    try {
-      await pool.query(`
-      CREATE TABLE IF NOT EXISTS users (
-        id TEXT PRIMARY KEY,
-        email TEXT UNIQUE NOT NULL,
-        timezone TEXT NOT NULL
-      )
-    `);
-      await pool.query(`INSERT INTO users (id, email, timezone) VALUES ($1, $2, $3)`, [
-        user.id,
-        user.email,
-        user.timezone,
-      ]);
-      await pool.query(`
+Deno.test("an older JSON books blob migrates into rows", async () => {
+  await resetTestDatabase();
+  const pool = new Pool({ connectionString: testDatabaseUrl() });
+  const user = {
+    id: randomBytes(16).toString("hex"),
+    email: `ada-${randomBytes(8).toString("hex")}@example.com`,
+    timezone: "UTC",
+  };
+  const books = {
+    categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
+    investmentCategories: [],
+    expenses: [
+      {
+        id: "2",
+        categoryId: "1",
+        amount: 12,
+        date: "2026-09-04",
+        description: "lidl",
+      },
+    ],
+    investments: [],
+    incomes: [],
+    recurrent: [],
+    limits: [],
+    targets: [],
+    disabledFeatures: [],
+  };
+  try {
+    await pool.query(`INSERT INTO users (id, email, timezone) VALUES ($1, $2, $3)`, [
+      user.id,
+      user.email,
+      user.timezone,
+    ]);
+    await pool.query(`
       CREATE TABLE IF NOT EXISTS books (
         user_id TEXT PRIMARY KEY REFERENCES users (id),
         state JSONB NOT NULL
       )
     `);
-      await pool.query("INSERT INTO books (user_id, state) VALUES ($1, $2::jsonb)", [
-        user.id,
-        JSON.stringify(books),
-      ]);
-    } finally {
-      await pool.end();
-    }
+    await pool.query("INSERT INTO books (user_id, state) VALUES ($1, $2::jsonb)", [
+      user.id,
+      JSON.stringify(books),
+    ]);
+  } finally {
+    await pool.end();
+  }
 
-    const store = postgresStore(url as string);
-    expect(await store.loadBooks(user.id)).toEqual(books);
+  // Fresh store instance so migrateJsonBooks runs against the blob.
+  const store = postgresStore(testDatabaseUrl());
+  expect(await store.loadBooks(user.id)).toEqual(books);
 
-    const check = new Pool({ connectionString: url });
-    try {
-      const expenses = await check.query<{ amount: number; description: string }>(
-        "SELECT amount, description FROM expenses WHERE user_id = $1 AND id = $2",
-        [user.id, "2"],
-      );
-      expect(expenses.rows).toEqual([{ amount: 12, description: "lidl" }]);
-      const blobs = await check.query("SELECT to_regclass('public.books') AS name");
-      expect(blobs.rows[0]?.name).toBeNull();
-    } finally {
-      await check.end();
-    }
-  },
+  const check = new Pool({ connectionString: testDatabaseUrl() });
+  try {
+    const expenses = await check.query<{ amount: number; description: string }>(
+      "SELECT amount, description FROM expenses WHERE user_id = $1 AND id = $2",
+      [user.id, "2"],
+    );
+    expect(expenses.rows).toEqual([{ amount: 12, description: "lidl" }]);
+    const blobs = await check.query("SELECT to_regclass('public.books') AS name");
+    expect(blobs.rows[0]?.name).toBeNull();
+  } finally {
+    await check.end();
+  }
 });
 
-Deno.test({
-  name: "Category order survives a save",
-  ignore: !url,
-  fn: async () => {
-    const store = postgresStore(url as string);
+Deno.test("Category order survives a save", async () => {
+    const store = await createTestStore();
     const user = {
       id: randomBytes(16).toString("hex"),
       email: `ada-${randomBytes(8).toString("hex")}@example.com`,
@@ -181,14 +160,10 @@ Deno.test({
       "Crypto",
       "ETFs",
     ]);
-  },
 });
 
-Deno.test({
-  name: "an archived Category survives a save",
-  ignore: !url,
-  fn: async () => {
-    const store = postgresStore(url as string);
+Deno.test("an archived Category survives a save", async () => {
+    const store = await createTestStore();
     const user = {
       id: randomBytes(16).toString("hex"),
       email: `ada-${randomBytes(8).toString("hex")}@example.com`,
@@ -216,14 +191,10 @@ Deno.test({
         { id: "2", name: "Groceries", archived: false },
       ],
     });
-  },
 });
 
-Deno.test({
-  name: "Categories written before ordering come back in insertion order",
-  ignore: !url,
-  fn: async () => {
-    const store = postgresStore(url as string);
+Deno.test("Categories written before ordering come back in insertion order", async () => {
+    const store = await createTestStore();
     const user = {
       id: randomBytes(16).toString("hex"),
       email: `ada-${randomBytes(8).toString("hex")}@example.com`,
@@ -231,7 +202,7 @@ Deno.test({
     };
     await store.saveUser(user);
 
-    const pool = new Pool({ connectionString: url });
+    const pool = new Pool({ connectionString: testDatabaseUrl() });
     try {
       for (const [id, name] of [
         ["10", "Travel"],
@@ -253,14 +224,10 @@ Deno.test({
       "Rent",
       "Travel",
     ]);
-  },
 });
 
-Deno.test({
-  name: "an Expense stays its own stored row",
-  ignore: !url,
-  fn: async () => {
-    const store = postgresStore(url as string);
+Deno.test("an Expense stays its own stored row", async () => {
+    const store = await createTestStore();
     const user = {
       id: randomBytes(16).toString("hex"),
       email: `ada-${randomBytes(8).toString("hex")}@example.com`,
@@ -287,7 +254,7 @@ Deno.test({
       disabledFeatures: [],
     });
 
-    const pool = new Pool({ connectionString: url });
+    const pool = new Pool({ connectionString: testDatabaseUrl() });
     try {
       const expenses = await pool.query<{ amount: number; description: string }>(
         "SELECT amount, description FROM expenses WHERE user_id = $1 AND id = $2",
@@ -299,14 +266,10 @@ Deno.test({
     } finally {
       await pool.end();
     }
-  },
 });
 
-Deno.test({
-  name: "inserting an Expense through a transaction shows in loadBooks without rewriting other tables",
-  ignore: !url,
-  fn: async () => {
-    const store = postgresStore(url as string);
+Deno.test("inserting an Expense through a transaction shows in loadBooks without rewriting other tables", async () => {
+    const store = await createTestStore();
     const user = {
       id: randomBytes(16).toString("hex"),
       email: `ada-${randomBytes(8).toString("hex")}@example.com`,
@@ -359,14 +322,10 @@ Deno.test({
     ]);
     expect(loaded?.opening).toBe(1200);
     expect(loaded?.disabledFeatures).toEqual(["cash"]);
-  },
 });
 
-Deno.test({
-  name: "upserting a Category then inserting an Expense shows both in loadBooks",
-  ignore: !url,
-  fn: async () => {
-    const store = postgresStore(url as string);
+Deno.test("upserting a Category then inserting an Expense shows both in loadBooks", async () => {
+    const store = await createTestStore();
     const user = {
       id: randomBytes(16).toString("hex"),
       email: `ada-${randomBytes(8).toString("hex")}@example.com`,
@@ -402,14 +361,10 @@ Deno.test({
         },
       ],
     });
-  },
 });
 
-Deno.test({
-  name: "idempotency save with a row id is found again",
-  ignore: !url,
-  fn: async () => {
-    const store = postgresStore(url as string);
+Deno.test("idempotency save with a row id is found again", async () => {
+    const store = await createTestStore();
     const user = {
       id: randomBytes(16).toString("hex"),
       email: `ada-${randomBytes(8).toString("hex")}@example.com`,
@@ -425,5 +380,4 @@ Deno.test({
       tx.idempotency.find(user.id, "key-1"),
     );
     expect(found).toEqual({ rowId: "42", kind: "expense" });
-  },
 });

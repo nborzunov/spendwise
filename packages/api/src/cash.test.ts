@@ -1,11 +1,11 @@
 import { InvalidOpeningError } from "@finance-tracker/domain";
 import { expect } from "jsr:@std/expect";
 import { setOpening } from "./cash.ts";
-import { fakeDatabase } from "./fake-database.ts";
+import { createTestStore } from "./test-store.ts";
 import { seedBooks } from "./seed-books.ts";
 
 Deno.test("setting Opening stores the cash on hand", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", emptyBooksSeed());
 
   await setOpening(db, "ada", 2000);
@@ -14,7 +14,7 @@ Deno.test("setting Opening stores the cash on hand", async () => {
 });
 
 Deno.test("a negative Opening is refused and nothing is saved", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", emptyBooksSeed());
 
   await expect(setOpening(db, "ada", -1)).rejects.toThrow(InvalidOpeningError);
@@ -22,7 +22,7 @@ Deno.test("a negative Opening is refused and nothing is saved", async () => {
 });
 
 Deno.test("repeating Opening with the same key applies once", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", emptyBooksSeed());
 
   await setOpening(db, "ada", 2000, "key-open");

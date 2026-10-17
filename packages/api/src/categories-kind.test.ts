@@ -1,10 +1,10 @@
 import { expect } from "jsr:@std/expect";
 import { changeCategoryKind } from "./categories.ts";
-import { fakeDatabase } from "./fake-database.ts";
+import { createTestStore } from "./test-store.ts";
 import { seedBooks } from "./seed-books.ts";
 
 Deno.test("changing a Category kind moves only that Category's Transactions", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", {
     categories: [
       { id: "1", name: "Groceries", defaultLimit: 400, archived: false },

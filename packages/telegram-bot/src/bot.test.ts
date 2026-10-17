@@ -1,6 +1,6 @@
 import { expect } from "jsr:@std/expect";
 import { createApp } from "../../api/src/app.ts";
-import { fakeDatabase } from "../../api/src/fake-database.ts";
+import { createTestStore } from "../../api/src/test-store.ts";
 import { createBot, type ChatReply, type TelegramUpdate } from "./bot.ts";
 
 const BOT_TOKEN = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
@@ -177,13 +177,10 @@ Deno.test("a typed Expense delivered again records one Expense", async () => {
   const posted = await bot.handle(update);
   expect(posted[0]?.text).toContain("Saved.");
 
-  const restartedApp = createApp({
-    mailer: recordingMailer(),
+  const restartedApp = createApp({ mailer: recordingMailer(),
     now,
-    store,
-    botToken: BOT_TOKEN,
-    botCredential: BOT_CREDENTIAL,
-  });
+    store, botToken: BOT_TOKEN,
+    botCredential: BOT_CREDENTIAL });
   const restarted = createBot({
     apiBase: "http://ledger.test/",
     credential: BOT_CREDENTIAL,
@@ -443,7 +440,13 @@ Deno.test("the Expense date defaults to today in the User's timezone", async () 
 
 Deno.test("another chat keeps its own books", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer, now: NOW, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
+  const app = createApp({
+    mailer,
+    now: NOW,
+    botToken: BOT_TOKEN,
+    botCredential: BOT_CREDENTIAL,
+    store: await createTestStore(),
+  });
   await link(app, mailer, "ada@example.com", ADA_INIT);
   await link(app, mailer, "bob@example.com", OTHER_INIT);
   const bot = createBot({
@@ -515,7 +518,7 @@ type LedgerBody = {
 async function session(options: { link?: boolean; now?: () => Date } = {}) {
   const now = options.now ?? NOW;
   const mailer = recordingMailer();
-  const store = fakeDatabase();
+  const store = await createTestStore();
   const app = createApp({ mailer, now, store, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
   const cookie =
     options.link === false ? "" : await link(app, mailer, "ada@example.com", ADA_INIT);

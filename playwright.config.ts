@@ -27,6 +27,10 @@ export default defineConfig({
         E2E_MAILER: "1",
         SESSION_SECRET: "e2e-session-secret",
         NODE_ENV: "test",
+        DATABASE_URL:
+          process.env.DATABASE_URL ??
+          process.env.TEST_DATABASE_URL ??
+          "postgresql://finance:finance@localhost:5434/finance",
         OPERATOR_EMAIL: "nico@example.com",
         OPERATOR_BOOKS: operatorBooksJson(),
         BOT_TOKEN: "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw",

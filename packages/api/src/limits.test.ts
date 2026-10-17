@@ -1,11 +1,11 @@
 import { InvalidLimitError, UnknownCategoryError } from "@finance-tracker/domain";
 import { expect } from "jsr:@std/expect";
-import { fakeDatabase } from "./fake-database.ts";
+import { createTestStore } from "./test-store.ts";
 import { seedBooks } from "./seed-books.ts";
 import { setMonthLimit, setMonthTarget } from "./limits.ts";
 
 Deno.test("setting a Month Limit stores that Category's amount for the Month", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", {
     categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
     investmentCategories: [],
@@ -44,7 +44,7 @@ Deno.test("setting a Month Limit stores that Category's amount for the Month", a
 });
 
 Deno.test("a negative Month Limit is refused and Expenses stay", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", {
     categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
     investmentCategories: [],
@@ -69,11 +69,11 @@ Deno.test("a negative Month Limit is refused and Expenses stay", async () => {
     InvalidLimitError,
   );
   expect((await db.loadBooks("ada"))?.expenses).toHaveLength(1);
-  expect((await db.loadBooks("ada"))?.limits).toEqual([]);
+  expect((await db.loadBooks("ada"))?.limits ?? []).toEqual([]);
 });
 
 Deno.test("an unknown Category Limit is refused", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", {
     categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
     investmentCategories: [],
@@ -92,7 +92,7 @@ Deno.test("an unknown Category Limit is refused", async () => {
 });
 
 Deno.test("a repeated Month Limit write applies once", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", {
     categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
     investmentCategories: [],
@@ -114,7 +114,7 @@ Deno.test("a repeated Month Limit write applies once", async () => {
 });
 
 Deno.test("setting a Month Target leaves other Categories alone", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", {
     categories: [],
     investmentCategories: [

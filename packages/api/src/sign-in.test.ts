@@ -1,9 +1,10 @@
 import { expect } from "jsr:@std/expect";
 import { createApp } from "./app.ts";
+import { createTestStore } from "./test-store.ts";
 
 Deno.test("a User can request a one-time code to their email", async () => {
   const mailer = recordingMailer();
-  const { response } = await requestCode(createApp({ mailer }), mailer, "ada@example.com");
+  const { response } = await requestCode(createApp({ mailer, store: await createTestStore() }), mailer, "ada@example.com");
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ ok: true, sent: true });
   expect(mailer.sent).toEqual([{ to: "ada@example.com", code: expect.stringMatching(/^\d{6}$/) }]);
@@ -11,7 +12,7 @@ Deno.test("a User can request a one-time code to their email", async () => {
 
 Deno.test("a valid code signs them in and keeps a session", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer });
+  const app = createApp({ mailer, store: await createTestStore() });
   const { code } = await requestCode(app, mailer, "ada@example.com");
   const verify = await app.request("/auth/email/verify", {
     method: "POST",
@@ -32,7 +33,8 @@ Deno.test("a valid code signs them in and keeps a session", async () => {
 Deno.test("a session survives a process restart", async () => {
   const mailer = recordingMailer();
   const sessionSecret = "test-session-secret";
-  const first = createApp({ mailer, sessionSecret });
+  const store = await createTestStore();
+  const first = createApp({ mailer, sessionSecret, store });
   const { code } = await requestCode(first, mailer, "ada@example.com");
   const verify = await first.request("/auth/email/verify", {
     method: "POST",
@@ -42,7 +44,7 @@ Deno.test("a session survives a process restart", async () => {
   const cookie = sessionCookie(verify);
   const body = (await verify.json()) as { user: { id: string; email: string; timezone: string } };
 
-  const restarted = createApp({ mailer: recordingMailer(), sessionSecret });
+  const restarted = createApp({ mailer: recordingMailer(), sessionSecret, store });
   const me = await restarted.request("/me", { headers: { cookie } });
   expect(me.status).toBe(200);
   expect(await me.json()).toEqual({ user: body.user });
@@ -50,7 +52,7 @@ Deno.test("a session survives a process restart", async () => {
 
 Deno.test("signing out tells the browser to drop the session cookie", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer });
+  const app = createApp({ mailer, store: await createTestStore() });
   const cookie = await signInOn(app, mailer, "ada@example.com");
   const out = await app.request("/auth/sign-out", { method: "POST", headers: { cookie } });
   expect(out.status).toBe(200);
@@ -63,7 +65,7 @@ Deno.test("signing out tells the browser to drop the session cookie", async () =
 
 Deno.test("an invalid code leaves the User signed out", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer });
+  const app = createApp({ mailer, store: await createTestStore() });
   await requestCode(app, mailer, "ada@example.com");
   const invalid = await app.request("/auth/email/verify", {
     method: "POST",
@@ -77,7 +79,7 @@ Deno.test("an invalid code leaves the User signed out", async () => {
 
 Deno.test("a fifth wrong guess burns the code", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer });
+  const app = createApp({ mailer, store: await createTestStore() });
   const { code } = await requestCode(app, mailer, "ada@example.com");
   for (let i = 0; i < 5; i += 1) {
     const wrong = await app.request("/auth/email/verify", {
@@ -98,7 +100,7 @@ Deno.test("a fifth wrong guess burns the code", async () => {
 
 Deno.test("a second request within a minute sends no extra code", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer });
+  const app = createApp({ mailer, store: await createTestStore() });
   await requestCode(app, mailer, "ada@example.com");
   const second = await requestCode(app, mailer, "ada@example.com");
   expect(second.response.status).toBe(200);
@@ -109,7 +111,7 @@ Deno.test("a second request within a minute sends no extra code", async () => {
 Deno.test("a request a minute later sends a new code", async () => {
   const mailer = recordingMailer();
   let now = new Date("2026-09-04T10:00:00Z");
-  const app = createApp({ mailer, now: () => now });
+  const app = createApp({ mailer, now: () => now, store: await createTestStore() });
   const first = await requestCode(app, mailer, "ada@example.com");
   now = new Date("2026-09-04T10:01:00Z");
   const second = await requestCode(app, mailer, "ada@example.com");
@@ -122,7 +124,7 @@ Deno.test("a request a minute later sends a new code", async () => {
 Deno.test("an expired code leaves the User signed out", async () => {
   const mailer = recordingMailer();
   let now = new Date("2026-09-04T10:00:00Z");
-  const app = createApp({ mailer, now: () => now });
+  const app = createApp({ mailer, now: () => now, store: await createTestStore() });
   const { code } = await requestCode(app, mailer, "ada@example.com");
   now = new Date("2026-09-04T10:11:00Z");
   const expired = await app.request("/auth/email/verify", {
@@ -136,7 +138,7 @@ Deno.test("an expired code leaves the User signed out", async () => {
 
 Deno.test("timezone defaults on signup", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer });
+  const app = createApp({ mailer, store: await createTestStore() });
   const { code } = await requestCode(app, mailer, "ada@example.com");
   const verify = await app.request("/auth/email/verify", {
     method: "POST",
@@ -149,7 +151,7 @@ Deno.test("timezone defaults on signup", async () => {
 
 Deno.test("signup can take the User timezone from the client", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer });
+  const app = createApp({ mailer, store: await createTestStore() });
   const { code } = await requestCode(app, mailer, "ada@example.com");
   const verify = await app.request("/auth/email/verify", {
     method: "POST",
@@ -167,8 +169,7 @@ Deno.test("signup can take the User timezone from the client", async () => {
 
 Deno.test("the operator's old books appear on their signed-in User", async () => {
   const mailer = recordingMailer();
-  const app = createApp({
-    mailer,
+  const app = createApp({ mailer,
     now: () => new Date("2026-09-04T10:00:00Z"),
     operator: {
       email: "nico@example.com",
@@ -187,8 +188,7 @@ Deno.test("the operator's old books appear on their signed-in User", async () =>
         incomes: [{ amount: 5000, date: "2026-05-01", description: "income" }],
         recurrentIncome: { amount: 5000, description: "income" },
       },
-    },
-  });
+    }, store: await createTestStore() });
   const cookie = await signInOn(app, mailer, "nico@example.com");
   const listed = await app.request("/ledger", { headers: { cookie } });
   expect(listed.status).toBe(200);
@@ -219,16 +219,14 @@ Deno.test("the operator's old books appear on their signed-in User", async () =>
 
 Deno.test("another User starts with empty books", async () => {
   const mailer = recordingMailer();
-  const app = createApp({
-    mailer,
+  const app = createApp({ mailer,
     now: () => new Date("2026-09-04T10:00:00Z"),
     operator: {
       email: "nico@example.com",
       books: {
         expenseCategories: [{ name: "food", defaultLimit: 300 }],
       },
-    },
-  });
+    }, store: await createTestStore() });
   await signInOn(app, mailer, "nico@example.com");
   const other = await signInOn(app, mailer, "ada@example.com");
   const empty = await app.request("/ledger", { headers: { cookie: other } });
@@ -242,14 +240,12 @@ Deno.test("another User starts with empty books", async () => {
 
 Deno.test("a failed operator copy is retried instead of leaving the User empty", async () => {
   const mailer = recordingMailer();
-  const app = createApp({
-    mailer,
+  const app = createApp({ mailer,
     now: () => new Date("2026-09-04T10:00:00Z"),
     operator: {
       email: "nico@example.com",
       books: { expenseCategories: [{ name: "   " }] },
-    },
-  });
+    }, store: await createTestStore() });
   const cookie = await signInOn(app, mailer, "nico@example.com");
   const first = await app.request("/ledger", { headers: { cookie } });
   expect(first.status).toBe(500);
