@@ -3,11 +3,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "@finance-tracker/domain";
 import type { MonthView } from "./month-view";
 
+import { QueryClient } from "@tanstack/svelte-query";
+
 const loadMonthView = vi.fn();
 const sendMutation = vi.fn();
+const fetchSummary = vi.fn();
 vi.mock("./api", () => ({
   loadMonthView: (...args: unknown[]) => loadMonthView(...args),
   sendMutation: (...args: unknown[]) => sendMutation(...args),
+  fetchSummary: (...args: unknown[]) => fetchSummary(...args),
+  fetchExpenseCategories: vi.fn(),
+  fetchInvestmentCategories: vi.fn(),
+  fetchExpenses: vi.fn(),
+  fetchInvestments: vi.fn(),
+  fetchIncomes: vi.fn(),
+  fetchFeatures: vi.fn(),
+  fetchRecurrentIncome: vi.fn(),
 }));
 
 const { createTicketStore } = await import("./store.svelte");
@@ -46,11 +57,50 @@ function makeSnapshot(overrides: Partial<MonthView> = {}): MonthView {
 beforeEach(() => {
   loadMonthView.mockReset();
   sendMutation.mockReset();
+  fetchSummary.mockReset();
   loadMonthView.mockResolvedValue(makeSnapshot());
   sendMutation.mockResolvedValue({ ok: true });
+  fetchSummary.mockResolvedValue({
+    month: { year: 2026, month: 9 },
+    opening: 0,
+    remainder: -80,
+    closing: -80,
+    canSetOpening: true,
+    openingSet: false,
+    limits: [{ categoryId: "c1", limit: 300, spent: 80, overspend: false }],
+    targets: [],
+  });
 });
 
 describe("a mutation", () => {
+  it("patches the query cache from the response and skips loadMonthView when a client is present", async () => {
+    const client = new QueryClient();
+    const store = createTicketStore(user, makeSnapshot(), client);
+    store.pick = { kind: "expense", id: "c1" };
+    sendMutation.mockResolvedValue({
+      ok: true,
+      body: {
+        expense: {
+          id: "e9",
+          categoryId: "c1",
+          amount: 80,
+          date: "2026-09-05",
+          description: "lidl",
+        },
+      },
+    });
+    await store.addTransaction({
+      amount: 80,
+      date: "2026-09-05",
+      description: "lidl",
+      categoryId: "c1",
+    });
+    expect(loadMonthView).not.toHaveBeenCalled();
+    expect(fetchSummary).toHaveBeenCalled();
+    expect(store.snapshot.expenses.some((row) => row.id === "e9")).toBe(true);
+    expect(store.snapshot.remainder).toBe(-80);
+  });
+
   it("closes the overlay and reloads the Month when the change lands", async () => {
     const store = createTicketStore(user, makeSnapshot());
     store.openOverlay("recurrent");

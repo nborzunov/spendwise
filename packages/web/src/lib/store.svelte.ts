@@ -1,6 +1,12 @@
 import type { Month, User } from "@finance-tracker/domain";
 import type { QueryClient } from "@tanstack/svelte-query";
 import { loadMonthView } from "./api";
+import {
+  patchMutationIntoCache,
+  refetchAfterMutation,
+  removeTransactionFromCache,
+  viewFromQueryCache,
+} from "./cache";
 import { createMutations } from "./mutations";
 import type { MonthView } from "./month-view";
 import { queryKeys } from "./query-keys";
@@ -67,7 +73,30 @@ export function createTicketStore(
     clearStatus,
   });
 
+  function applyCacheToSnapshot(month: Month): boolean {
+    if (!queryClient) {
+      return false;
+    }
+    const next = viewFromQueryCache(queryClient, month);
+    if (!next) {
+      return false;
+    }
+    snapshot = next;
+    queryClient.setQueryData(queryKeys.monthView(month), next);
+    screen.followLoadedCategory();
+    return true;
+  }
+
   async function refresh(month: Month): Promise<void> {
+    if (queryClient) {
+      await refetchAfterMutation(queryClient, month, {
+        categories: true,
+        allTransactions: true,
+      });
+      if (applyCacheToSnapshot(month)) {
+        return;
+      }
+    }
     const next = await loadMonthView(month, user.timezone);
     if (!next) {
       status = "Could not load this Month.";
@@ -80,14 +109,34 @@ export function createTicketStore(
 
   const mutations = createMutations({
     snapshot: () => snapshot,
-    refresh: async (month) => {
-      // Reload entities + summary once, then seed the query cache. Avoid invalidate-then-refetch
-      // which doubles traffic and leaves the create-Category sheet open long enough for a second Save.
-      await refresh(month);
-    },
     clearStatus,
     setStatus,
     screen,
+    afterMutation: async (options) => {
+      const month = snapshot.month;
+      if (queryClient) {
+        if (options?.body !== undefined) {
+          patchMutationIntoCache(queryClient, month, options.body as Record<string, unknown>);
+        }
+        if (options?.deleted) {
+          removeTransactionFromCache(
+            queryClient,
+            month,
+            options.deleted.kind,
+            options.deleted.id,
+            options.deleted.categoryId,
+          );
+        }
+        await refetchAfterMutation(queryClient, month, {
+          categories: options?.reloadCategories,
+          allTransactions: options?.reloadAllTransactions,
+        });
+        if (applyCacheToSnapshot(month)) {
+          return;
+        }
+      }
+      await refresh(month);
+    },
   });
 
   return {

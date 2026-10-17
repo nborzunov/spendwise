@@ -31,20 +31,20 @@
   let s = $derived(store.snapshot);
   let limitsOn = $derived(featureOn(s, "limits"));
   let investmentsOn = $derived(featureOn(s, "investments"));
+  // Prefer entity/summary queries; store.snapshot is the mutation/offline fallback.
   let summary = $derived({
-    limits: s.limits.length > 0 || !summaryQuery.data ? s.limits : summaryQuery.data.limits,
-    targets: s.targets.length > 0 || !summaryQuery.data ? s.targets : summaryQuery.data.targets,
+    limits: summaryQuery.data?.limits ?? s.limits,
+    targets: summaryQuery.data?.targets ?? s.targets,
   });
-  // Prefer the store Month view after mutations; fall back to query cache for first paint / offline.
   let expenseCategories = $derived(
-    s.categories.length > 0 || !expenseCategoriesQuery.data
-      ? s.categories
-      : categoriesInMonth(expenseCategoriesQuery.data, s.expenses),
+    expenseCategoriesQuery.data
+      ? categoriesInMonth(expenseCategoriesQuery.data, s.expenses)
+      : s.categories,
   );
   let investmentCategories = $derived(
-    s.investmentCategories.length > 0 || !investmentCategoriesQuery.data
-      ? s.investmentCategories
-      : categoriesInMonth(investmentCategoriesQuery.data, s.investments),
+    investmentCategoriesQuery.data
+      ? categoriesInMonth(investmentCategoriesQuery.data, s.investments)
+      : s.investmentCategories,
   );
 
   function expenseAmount(categoryId: string): string {

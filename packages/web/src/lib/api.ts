@@ -56,7 +56,7 @@ export async function fetchInvestmentCategories(): Promise<InvestmentCategory[] 
   return body?.categories;
 }
 
-async function fetchExpenses(
+export async function fetchExpenses(
   month: Month,
   categoryId?: string,
 ): Promise<Expense[] | undefined> {
@@ -67,7 +67,7 @@ async function fetchExpenses(
   return body?.expenses;
 }
 
-async function fetchInvestments(
+export async function fetchInvestments(
   month: Month,
   categoryId?: string,
 ): Promise<Investment[] | undefined> {
@@ -78,17 +78,17 @@ async function fetchInvestments(
   return body?.investments;
 }
 
-async function fetchIncomes(month: Month): Promise<Income[] | undefined> {
+export async function fetchIncomes(month: Month): Promise<Income[] | undefined> {
   const body = await getJson<{ incomes: Income[] }>(`/incomes?${monthQuery(month)}`);
   return body?.incomes;
 }
 
-async function fetchFeatures(): Promise<Feature[] | undefined> {
+export async function fetchFeatures(): Promise<Feature[] | undefined> {
   const body = await getJson<{ features: Feature[] }>("/features");
   return body?.features;
 }
 
-async function fetchRecurrentIncome(): Promise<RecurrentIncome | null | undefined> {
+export async function fetchRecurrentIncome(): Promise<RecurrentIncome | null | undefined> {
   const body = await getJson<{ recurrentIncome: RecurrentIncome | null }>("/recurrent-income");
   return body?.recurrentIncome;
 }

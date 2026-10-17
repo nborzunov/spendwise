@@ -11,6 +11,9 @@ const { loadMonthView, sendMutation } = vi.hoisted(() => ({
   sendMutation: vi.fn(),
 }));
 vi.mock("../lib/api", () => ({ loadMonthView, sendMutation }));
+vi.mock("@tanstack/svelte-query", () => ({
+  createQuery: () => ({ data: undefined, isPending: false, isError: false }),
+}));
 
 const user: User = { id: "u1", email: "ada@example.com", timezone: "UTC" };
 
