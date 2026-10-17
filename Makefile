@@ -53,11 +53,27 @@ typecheck:
 build:
 	npm run build
 
+# Vitest/undici need Node >=22 (package.json engines). Prefer nvm 24 if present.
+define with-node-22
+	@bash -c ' \
+	  if [ -s "$$HOME/.nvm/nvm.sh" ]; then \
+	    . "$$HOME/.nvm/nvm.sh"; \
+	    nvm use 24 >/dev/null 2>&1 || nvm use 22 >/dev/null 2>&1 || true; \
+	  fi; \
+	  maj=$$(node -p "process.versions.node.split(\".\")[0]"); \
+	  if [ "$$maj" -lt 22 ]; then \
+	    echo "Node >=22 required (got $$(node -v)). Run: nvm use 24"; \
+	    exit 1; \
+	  fi; \
+	  echo "Using $$(node -v)"; \
+	  $(1)'
+endef
+
 test: test-db
-	TEST_DATABASE_URL=$(TEST_DATABASE_URL) npm test
+	$(call with-node-22,TEST_DATABASE_URL=$(TEST_DATABASE_URL) npm test)
 
 test-e2e: test-db
-	TEST_DATABASE_URL=$(TEST_DATABASE_URL) DATABASE_URL=$(TEST_DATABASE_URL) npm run test:e2e
+	$(call with-node-22,TEST_DATABASE_URL=$(TEST_DATABASE_URL) DATABASE_URL=$(TEST_DATABASE_URL) npm run test:e2e)
 
 architecture-report:
 	npm run architecture-report
