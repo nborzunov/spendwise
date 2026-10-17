@@ -1,19 +1,22 @@
-import type { Month, User } from "@finance-tracker/domain";
+import type { Feature, Month, User } from "@finance-tracker/domain";
 import type { QueryClient } from "@tanstack/svelte-query";
 import { loadMonthView } from "./api";
+import {
+  patchMutationIntoCache,
+  refetchAfterMutation,
+  removeTransactionFromCache,
+  viewFromQueryCache,
+} from "./cache";
 import { createMutations } from "./mutations";
 import type { MonthView } from "./month-view";
 import { queryKeys } from "./query-keys";
+import { seedEntityCaches } from "./queries";
 import { createScreen } from "./screen.svelte";
 
 export type TicketStore = ReturnType<typeof createTicketStore>;
 
-export function createTicketStore(
-  user: User,
-  initial: MonthView,
-  queryClient?: QueryClient,
-) {
-  let snapshot = $state(initial);
+export function createTicketStore(user: User, initial: MonthView, queryClient: QueryClient) {
+  let month = $state(initial.month);
   let status = $state("");
 
   function clearStatus(): void {
@@ -24,81 +27,74 @@ export function createTicketStore(
     status = message;
   }
 
-  function seedCache(view: MonthView): void {
-    if (!queryClient) {
-      return;
-    }
-    const month = view.month;
-    queryClient.setQueryData(queryKeys.monthView(month), view);
-    queryClient.setQueryData(queryKeys.summary(month), {
-      month: view.month,
-      opening: view.opening,
-      remainder: view.remainder,
-      closing: view.closing,
-      canSetOpening: view.canSetOpening,
-      openingSet: view.openingSet,
-      limits: view.limits,
-      targets: view.targets,
-    });
-    queryClient.setQueryData(queryKeys.expenseCategories(), [
-      ...view.categories,
-      ...view.archivedCategories.filter(
-        (category) => !view.categories.some((entry) => entry.id === category.id),
-      ),
-    ]);
-    queryClient.setQueryData(queryKeys.investmentCategories(), [
-      ...view.investmentCategories,
-      ...view.archivedInvestmentCategories.filter(
-        (category) => !view.investmentCategories.some((entry) => entry.id === category.id),
-      ),
-    ]);
-    queryClient.setQueryData(queryKeys.expenses(month), view.expenses);
-    queryClient.setQueryData(queryKeys.investments(month), view.investments);
-    queryClient.setQueryData(queryKeys.incomes(month), view.incomes);
-    queryClient.setQueryData(queryKeys.features(), view.features);
-    queryClient.setQueryData(queryKeys.recurrentIncome(), view.recurrentIncome);
-  }
-
-  seedCache(initial);
+  seedEntityCaches(queryClient, initial);
 
   const screen = createScreen({
-    snapshot: () => snapshot,
-    refresh: (month) => refresh(month),
+    month: () => month,
+    view: () => viewFromQueryCache(queryClient, month),
+    refresh: (next) => refresh(next),
     clearStatus,
   });
 
-  async function refresh(month: Month): Promise<void> {
-    const next = await loadMonthView(month, user.timezone);
-    if (!next) {
+  async function refresh(next: Month): Promise<void> {
+    // Load the next Month's keys before flipping store.month so query-bound screens
+    // do not flash empty lists for the new key.
+    await refetchAfterMutation(queryClient, next, {
+      categories: true,
+      allTransactions: true,
+    });
+    if (viewFromQueryCache(queryClient, next)) {
+      month = next;
+      screen.followLoadedCategory();
+      return;
+    }
+    const loaded = await loadMonthView(next, user.timezone);
+    if (!loaded) {
       status = "Could not load this Month.";
       return;
     }
-    snapshot = next;
-    seedCache(next);
+    seedEntityCaches(queryClient, loaded);
+    month = loaded.month;
     screen.followLoadedCategory();
   }
 
   const mutations = createMutations({
-    snapshot: () => snapshot,
-    refresh: async (month) => {
-      // Reload entities + summary once, then seed the query cache. Avoid invalidate-then-refetch
-      // which doubles traffic and leaves the create-Category sheet open long enough for a second Save.
-      await refresh(month);
-    },
+    month: () => month,
+    features: () => queryClient.getQueryData<Feature[]>(queryKeys.features()) ?? [],
     clearStatus,
     setStatus,
     screen,
+    afterMutation: async (options) => {
+      if (options?.body !== undefined) {
+        patchMutationIntoCache(queryClient, month, options.body as Record<string, unknown>);
+      }
+      if (options?.deleted) {
+        removeTransactionFromCache(
+          queryClient,
+          month,
+          options.deleted.kind,
+          options.deleted.id,
+          options.deleted.categoryId,
+        );
+      }
+      await refetchAfterMutation(queryClient, month, {
+        categories: options?.reloadCategories,
+        allTransactions: options?.reloadAllTransactions,
+      });
+      if (!viewFromQueryCache(queryClient, month)) {
+        await refresh(month);
+        return;
+      }
+      screen.followLoadedCategory();
+    },
   });
 
   return {
     get user() {
       return user;
     },
-    get snapshot() {
-      return snapshot;
-    },
     get month(): Month {
-      return snapshot.month;
+      return month;
     },
     get page() {
       return screen.page;
@@ -138,10 +134,16 @@ export function createTicketStore(
       return screen.editRow;
     },
 
-    /** Re-apply a just-fetched Month after persist restore so a stale IndexedDB cache cannot win. */
-    replaceView(view: MonthView): void {
-      snapshot = view;
-      seedCache(view);
+    /** Re-seed entity caches after persist restore so a stale IndexedDB cache cannot win. */
+    seedFromNetwork(view: MonthView): void {
+      seedEntityCaches(queryClient, view);
+      month = view.month;
+      screen.followLoadedCategory();
+    },
+
+    /** Point at a Month already present in the query cache (offline persist restore). */
+    adoptCachedMonth(next: Month): void {
+      month = next;
       screen.followLoadedCategory();
     },
 

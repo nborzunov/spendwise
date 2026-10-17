@@ -1,17 +1,30 @@
 // @vitest-environment jsdom
 
-import type { Feature, User } from "@finance-tracker/domain";
+import type { Expense, Feature, User } from "@finance-tracker/domain";
 import type { MonthView } from "../../lib/month-view";
-import { render, screen } from "@testing-library/svelte";
+import { screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createTicketStore } from "../../lib/store.svelte";
+import { queryKeys } from "../../lib/query-keys";
+import { renderWithQuery } from "../../lib/render-with-query";
 import AddOverlay from "./AddOverlay.svelte";
 
-const { loadMonthView, sendMutation } = vi.hoisted(() => ({
+const { loadMonthView, sendMutation, fetchSummary } = vi.hoisted(() => ({
   loadMonthView: vi.fn(),
   sendMutation: vi.fn(),
+  fetchSummary: vi.fn(),
 }));
-vi.mock("../../lib/api", () => ({ loadMonthView, sendMutation }));
+vi.mock("../../lib/api", () => ({
+  loadMonthView,
+  sendMutation,
+  fetchSummary,
+  fetchExpenseCategories: vi.fn(),
+  fetchInvestmentCategories: vi.fn(),
+  fetchExpenses: vi.fn(),
+  fetchInvestments: vi.fn(),
+  fetchIncomes: vi.fn(),
+  fetchFeatures: vi.fn(),
+  fetchRecurrentIncome: vi.fn(),
+}));
 
 const user: User = { id: "u1", email: "ada@example.com", timezone: "UTC" };
 
@@ -51,11 +64,22 @@ function makeSnapshot(overrides: Partial<MonthView> = {}): MonthView {
 beforeEach(() => {
   loadMonthView.mockReset();
   sendMutation.mockReset();
+  fetchSummary.mockReset();
+  fetchSummary.mockResolvedValue({
+    month: { year: 2026, month: 9 },
+    opening: 0,
+    remainder: 0,
+    closing: 0,
+    canSetOpening: true,
+    openingSet: false,
+    limits: [],
+    targets: [],
+  });
 });
 
 describe("AddOverlay", () => {
   it("records one Expense when Add is tapped again before the first save finishes", async () => {
-    const expenses: MonthView["expenses"] = [];
+    const expenses: Expense[] = [];
     let releaseSave: () => void = () => {};
     const saveHeld = new Promise<void>((resolve) => {
       releaseSave = resolve;
@@ -63,25 +87,24 @@ describe("AddOverlay", () => {
     sendMutation.mockImplementation(
       async (
         _url: string,
-        request: { body: MonthView["expenses"][number] },
+        request: { body: { amount: number; date: string; description: string } },
       ) => {
-        expenses.push({
+        const expense = {
           id: String(expenses.length + 1),
           categoryId: "c1",
           amount: request.body.amount,
           date: request.body.date,
           description: request.body.description,
-        });
+        };
+        expenses.push(expense);
         await saveHeld;
-        return { ok: true };
+        return { ok: true, body: { expense } };
       },
     );
-    loadMonthView.mockImplementation(async () =>
-      makeSnapshot({ expenses: expenses.map((expense) => ({ ...expense })) }),
-    );
 
-    const store = createTicketStore(user, makeSnapshot());
-    render(AddOverlay, { props: { store } });
+    const { store, client } = renderWithQuery(AddOverlay, user, makeSnapshot(), {}, (ticket) => {
+      ticket.pick = { kind: "expense", id: "c1" };
+    });
     (screen.getByLabelText("Amount") as HTMLInputElement).value = "12.5";
     (screen.getByLabelText("Date") as HTMLInputElement).value = "2026-09-04";
     (screen.getByLabelText("Description") as HTMLInputElement).value = "market";
@@ -91,7 +114,7 @@ describe("AddOverlay", () => {
     releaseSave();
 
     await vi.waitFor(() => {
-      expect(store.snapshot.expenses).toEqual([
+      expect(client.getQueryData<Expense[]>(queryKeys.expenses(store.month))).toEqual([
         {
           id: "1",
           categoryId: "c1",

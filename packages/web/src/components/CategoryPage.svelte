@@ -1,40 +1,93 @@
 <script lang="ts">
+  import type { Expense, Investment } from "@finance-tracker/domain";
+  import { createQuery } from "@tanstack/svelte-query";
   import Cmd from "./Cmd.svelte";
   import Dash from "./Dash.svelte";
   import Nav from "./Nav.svelte";
   import TxLine from "./TxLine.svelte";
   import { formatMonth, money } from "../lib/format";
-  import { categoryPick, featureOn, investedIn, spentIn, visibleTx } from "../lib/ledger";
+  import { categoryPick, featureOn, type TxRow } from "../lib/ledger";
+  import {
+    expenseCategoriesQueryOptions,
+    expensesQueryOptions,
+    featuresQueryOptions,
+    investmentCategoriesQueryOptions,
+    investmentsQueryOptions,
+    summaryQueryOptions,
+  } from "../lib/queries";
   import type { TicketStore } from "../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
 
-  let s = $derived(store.snapshot);
-  let investment = $derived(store.categoryKind === "investment");
+  const summaryQuery = createQuery(() => summaryQueryOptions(store.month));
+  const expenseCategoriesQuery = createQuery(() => expenseCategoriesQueryOptions());
+  const investmentCategoriesQuery = createQuery(() => investmentCategoriesQueryOptions());
+  const featuresQuery = createQuery(() => featuresQueryOptions());
+  // Month-wide keys match bootstrap seed + mutation patches; filter to this Category.
+  const expensesQuery = createQuery(() => expensesQueryOptions(store.month));
+  const investmentsQuery = createQuery(() => investmentsQueryOptions(store.month));
+
+  // Resolve from either list so a kind change does not bounce to Month before
+  // followLoadedCategory updates store.categoryKind.
+  let categoriesReady = $derived(
+    expenseCategoriesQuery.data !== undefined && investmentCategoriesQuery.data !== undefined,
+  );
   let category = $derived(
-    investment
-      ? (s.investmentCategories.find((entry) => entry.id === store.categoryId) ??
-        s.archivedInvestmentCategories.find((entry) => entry.id === store.categoryId))
-      : (s.categories.find((entry) => entry.id === store.categoryId) ??
-        s.archivedCategories.find((entry) => entry.id === store.categoryId)),
+    expenseCategoriesQuery.data?.find((entry) => entry.id === store.categoryId) ??
+      investmentCategoriesQuery.data?.find((entry) => entry.id === store.categoryId),
+  );
+  let investment = $derived(
+    Boolean(investmentCategoriesQuery.data?.some((entry) => entry.id === store.categoryId)) &&
+      !Boolean(expenseCategoriesQuery.data?.some((entry) => entry.id === store.categoryId)),
   );
 
   $effect(() => {
-    if (!category) {
+    if (categoriesReady && !category) {
       store.go("month");
     }
   });
 
+  let summary = $derived(summaryQuery.data ?? { limits: [], targets: [] });
   let capValue = $derived(
     investment
-      ? (s.targets.find((entry) => entry.categoryId === store.categoryId)?.target ?? 0)
-      : (s.limits.find((entry) => entry.categoryId === store.categoryId)?.limit ?? 0),
+      ? (summary.targets.find((entry) => entry.categoryId === store.categoryId)?.target ?? 0)
+      : (summary.limits.find((entry) => entry.categoryId === store.categoryId)?.limit ?? 0),
+  );
+  let categoryExpenses = $derived(
+    (expensesQuery.data ?? []).filter((row) => row.categoryId === store.categoryId),
+  );
+  let categoryInvestments = $derived(
+    (investmentsQuery.data ?? []).filter((row) => row.categoryId === store.categoryId),
   );
   let used = $derived(
-    investment ? investedIn(s, store.categoryId) : spentIn(s, store.categoryId),
+    investment
+      ? (summary.targets.find((entry) => entry.categoryId === store.categoryId)?.invested ??
+        categoryInvestments.reduce((sum, row) => sum + row.amount, 0))
+      : (summary.limits.find((entry) => entry.categoryId === store.categoryId)?.spent ??
+        categoryExpenses.reduce((sum, row) => sum + row.amount, 0)),
   );
-  let showCap = $derived(investment || featureOn(s, "limits"));
-  let rows = $derived(visibleTx(s).filter((row) => row.categoryId === store.categoryId));
+  let showCap = $derived(investment || featureOn(featuresQuery.data ?? [], "limits"));
+
+  function toRows(kind: "expense" | "investment", items: Expense[] | Investment[], mark: string): TxRow[] {
+    return items.map((item) => ({
+      id: item.id,
+      kind,
+      categoryId: item.categoryId,
+      date: item.date,
+      description: item.description,
+      amount: item.amount,
+      mark,
+    }));
+  }
+
+  let rows = $derived(
+    (investment
+      ? toRows("investment", categoryInvestments, category?.name ?? "Category")
+      : toRows("expense", categoryExpenses, category?.name ?? "Category")
+    )
+      .slice()
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
+  );
 </script>
 
 {#if category}
@@ -43,7 +96,7 @@
   <h1>{category.name}</h1>
   <p class="line">
     <span class="muted">
-      {formatMonth(s.month)}{showCap ? ` · ${money(used)} / ${money(capValue)}` : ` · ${money(used)}`}
+      {formatMonth(store.month)}{showCap ? ` · ${money(used)} / ${money(capValue)}` : ` · ${money(used)}`}
     </span>
     <span class="moves">
       <Cmd label="Edit" ariaLabel="Edit Category" onclick={() => store.openOverlay("edit-category")} />

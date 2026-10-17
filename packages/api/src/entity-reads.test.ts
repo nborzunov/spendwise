@@ -87,6 +87,82 @@ Deno.test("GET /ledger is gone after cutover", async () => {
   expect((await app.request("/ledger", { headers: { cookie } })).status).toBe(404);
 });
 
+Deno.test("GET /expenses?categoryId filters to one Category", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const groceries = await createExpenseCategory(app, cookie, "Groceries");
+  const transit = await createExpenseCategory(app, cookie, "Transit");
+  await postExpense(app, cookie, groceries, "market", 12);
+  await postExpense(app, cookie, transit, "tram", 3);
+
+  const listed = await app.request(
+    `/expenses?year=2026&month=9&categoryId=${groceries}`,
+    { headers: { cookie } },
+  );
+  expect(listed.status).toBe(200);
+  expect(await listed.json()).toEqual({
+    expenses: [
+      {
+        id: expect.any(String),
+        categoryId: groceries,
+        amount: 12,
+        date: "2026-09-04",
+        description: "market",
+      },
+    ],
+  });
+});
+
+Deno.test("GET /expenses/:id returns one Expense", async () => {
+  const { app, cookie } = await signedInApp("ada@example.com", "2026-09-04T10:00:00Z");
+  const groceries = await createExpenseCategory(app, cookie, "Groceries");
+  const created = await postExpense(app, cookie, groceries, "market", 12);
+  const id = ((await created.json()) as { expense: { id: string } }).expense.id;
+
+  const got = await app.request(`/expenses/${id}`, { headers: { cookie } });
+  expect(got.status).toBe(200);
+  expect(await got.json()).toEqual({
+    expense: {
+      id,
+      categoryId: groceries,
+      amount: 12,
+      date: "2026-09-04",
+      description: "market",
+    },
+  });
+});
+
+async function createExpenseCategory(
+  app: ReturnType<typeof createApp>,
+  cookie: string,
+  name: string,
+): Promise<string> {
+  const created = await app.request("/expense-categories", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ name, defaultLimit: 400 }),
+  });
+  return ((await created.json()) as { category: { id: string } }).category.id;
+}
+
+async function postExpense(
+  app: ReturnType<typeof createApp>,
+  cookie: string,
+  categoryId: string,
+  description: string,
+  amount: number,
+) {
+  return await app.request("/expenses", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({
+      categoryId,
+      amount,
+      date: "2026-09-04",
+      description,
+    }),
+  });
+}
+
 async function signedInApp(email: string, now: string) {
   const mailer = recordingMailer();
   const app = createApp({ mailer, now: () => new Date(now), store: await createTestStore() });

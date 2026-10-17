@@ -1,15 +1,19 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
   import Cmd from "../Cmd.svelte";
   import Dash from "../Dash.svelte";
   import OverlayTitle from "./OverlayTitle.svelte";
   import { featureOn } from "../../lib/ledger";
+  import { featuresQueryOptions } from "../../lib/queries";
   import type { TicketStore } from "../../lib/store.svelte";
 
   let { store, kind }: { store: TicketStore; kind: "expense" | "investment" } = $props();
 
+  const featuresQuery = createQuery(() => featuresQueryOptions());
+
   let title = $derived(kind === "expense" ? "NEW EXPENSE CATEGORY" : "NEW INVESTMENT CATEGORY");
   let capLabel = $derived(kind === "expense" ? "Default Limit" : "Default Target");
-  let showCap = $derived(kind === "investment" || featureOn(store.snapshot, "limits"));
+  let showCap = $derived(kind === "investment" || featureOn(featuresQuery.data ?? [], "limits"));
   let formLabel = $derived(kind === "expense" ? "New Expense Category" : "New Investment Category");
   let form: HTMLFormElement;
   let saving = $state(false);

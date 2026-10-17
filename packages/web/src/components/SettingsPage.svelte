@@ -1,16 +1,35 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
   import Cmd from "./Cmd.svelte";
   import Dash from "./Dash.svelte";
   import Nav from "./Nav.svelte";
   import { requestSignOut } from "../lib/api";
   import { money } from "../lib/format";
   import { appVersion } from "../lib/release";
+  import {
+    expenseCategoriesQueryOptions,
+    featuresQueryOptions,
+    investmentCategoriesQueryOptions,
+    recurrentIncomeQueryOptions,
+    summaryQueryOptions,
+  } from "../lib/queries";
   import type { TicketStore } from "../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
 
-  let s = $derived(store.snapshot);
-  let archivedCount = $derived(s.archivedCategories.length + s.archivedInvestmentCategories.length);
+  const featuresQuery = createQuery(() => featuresQueryOptions());
+  const summaryQuery = createQuery(() => summaryQueryOptions(store.month));
+  const recurrentQuery = createQuery(() => recurrentIncomeQueryOptions());
+  const expenseCategoriesQuery = createQuery(() => expenseCategoriesQueryOptions());
+  const investmentCategoriesQuery = createQuery(() => investmentCategoriesQueryOptions());
+
+  let features = $derived(featuresQuery.data ?? []);
+  let summary = $derived(summaryQuery.data);
+  let recurrentIncome = $derived(recurrentQuery.data ?? null);
+  let archivedCount = $derived(
+    (expenseCategoriesQuery.data ?? []).filter((category) => category.archived).length +
+      (investmentCategoriesQuery.data ?? []).filter((category) => category.archived).length,
+  );
   let signOutError = $state("");
 
   function toggle(id: string, enabled: boolean): void {
@@ -38,17 +57,17 @@
 <p class="brand">FEATURES</p>
 <Dash />
 
-{#each s.features as feature (feature.id)}
+{#each features as feature (feature.id)}
   <button type="button" class="line choice" onclick={() => toggle(feature.id, feature.enabled)}>
     <span>{feature.name}</span><span>{feature.enabled ? "ON" : "OFF"}</span>
   </button>
 
   {#if feature.id === "cash" && feature.enabled}
     <div class="under">
-      {#if s.canSetOpening}
-        {#if s.openingSet}
+      {#if summary?.canSetOpening}
+        {#if summary.openingSet}
           <button type="button" class="line row" onclick={() => store.openOverlay("opening")}>
-            <span>Opening</span><span>{money(s.opening)}</span>
+            <span>Opening</span><span>{money(summary.opening)}</span>
           </button>
         {:else}
           <p class="muted">Opening is optional.</p>
@@ -60,9 +79,9 @@
 
   {#if feature.id === "recurrentIncome" && feature.enabled}
     <div class="under">
-      {#if s.recurrentIncome}
+      {#if recurrentIncome}
         <button type="button" class="line row" onclick={() => store.openOverlay("recurrent")}>
-          <span>{s.recurrentIncome.description}</span><span>{money(s.recurrentIncome.amount)}</span>
+          <span>{recurrentIncome.description}</span><span>{money(recurrentIncome.amount)}</span>
         </button>
       {:else}
         <p>

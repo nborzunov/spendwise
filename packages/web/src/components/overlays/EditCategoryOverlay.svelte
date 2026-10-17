@@ -1,24 +1,34 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
   import Cmd from "../Cmd.svelte";
   import Dash from "../Dash.svelte";
   import OverlayTitle from "./OverlayTitle.svelte";
   import { featureOn } from "../../lib/ledger";
+  import {
+    expenseCategoriesQueryOptions,
+    featuresQueryOptions,
+    investmentCategoriesQueryOptions,
+    summaryQueryOptions,
+  } from "../../lib/queries";
   import type { TicketStore } from "../../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
 
-  let s = $derived(store.snapshot);
+  const expenseCategoriesQuery = createQuery(() => expenseCategoriesQueryOptions());
+  const investmentCategoriesQuery = createQuery(() => investmentCategoriesQueryOptions());
+  const featuresQuery = createQuery(() => featuresQueryOptions());
+  const summaryQuery = createQuery(() => summaryQueryOptions(store.month));
+
   let category = $derived(
     store.categoryKind === "investment"
-      ? (s.investmentCategories.find((entry) => entry.id === store.categoryId) ??
-        s.archivedInvestmentCategories.find((entry) => entry.id === store.categoryId))
-      : (s.categories.find((entry) => entry.id === store.categoryId) ??
-        s.archivedCategories.find((entry) => entry.id === store.categoryId)),
+      ? (investmentCategoriesQuery.data ?? []).find((entry) => entry.id === store.categoryId)
+      : (expenseCategoriesQuery.data ?? []).find((entry) => entry.id === store.categoryId),
   );
+  let summary = $derived(summaryQuery.data ?? { limits: [], targets: [] });
   let capValue = $derived(
     store.categoryKind === "investment"
-      ? (s.targets.find((entry) => entry.categoryId === store.categoryId)?.target ?? 0)
-      : (s.limits.find((entry) => entry.categoryId === store.categoryId)?.limit ?? 0),
+      ? (summary.targets.find((entry) => entry.categoryId === store.categoryId)?.target ?? 0)
+      : (summary.limits.find((entry) => entry.categoryId === store.categoryId)?.limit ?? 0),
   );
   let defaultCapValue = $derived(
     category && "defaultTarget" in category ? category.defaultTarget : (category?.defaultLimit ?? 0),
@@ -28,8 +38,9 @@
   // so a Limit they are about to turn into a Target reads as a Target before they Save.
   let kind = $state(store.categoryKind);
   let investment = $derived(kind === "investment");
-  let canChangeKind = $derived(featureOn(s, "investments"));
-  let showCap = $derived(investment || featureOn(s, "limits"));
+  let features = $derived(featuresQuery.data ?? []);
+  let canChangeKind = $derived(featureOn(features, "investments"));
+  let showCap = $derived(investment || featureOn(features, "limits"));
   let capLabel = $derived(investment ? "This Month's Target" : "This Month's Limit");
   let defaultLabel = $derived(investment ? "Default Target" : "Default Limit");
 

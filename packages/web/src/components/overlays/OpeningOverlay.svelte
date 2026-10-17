@@ -1,12 +1,16 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
   import Cmd from "../Cmd.svelte";
   import Dash from "../Dash.svelte";
   import OverlayTitle from "./OverlayTitle.svelte";
+  import { summaryQueryOptions } from "../../lib/queries";
   import type { TicketStore } from "../../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
 
-  let set = $derived(store.snapshot.openingSet);
+  const summaryQuery = createQuery(() => summaryQueryOptions(store.month));
+  let set = $derived(summaryQuery.data?.openingSet ?? false);
+  let opening = $derived(summaryQuery.data?.opening ?? 0);
   let form: HTMLFormElement;
 
   function onSubmit(event: SubmitEvent): void {
@@ -25,7 +29,7 @@
 </p>
 <form bind:this={form} aria-label="Set Opening" onsubmit={onSubmit}>
   <label
-    >Opening<input type="number" name="opening" step="0.01" value={set ? store.snapshot.opening : ""} /></label
+    >Opening<input type="number" name="opening" step="0.01" value={set ? opening : ""} /></label
   >
   <div class="actions">
     <Cmd label="Save" onclick={() => form.requestSubmit()} />

@@ -15,5 +15,4 @@ export const queryKeys = {
   incomes: (month: Month) => ["incomes", month.year, month.month] as const,
   features: () => ["features"] as const,
   recurrentIncome: () => ["recurrent-income"] as const,
-  monthView: (month: Month) => ["month-view", month.year, month.month] as const,
 };

@@ -1,5 +1,6 @@
 import type {
   Expense,
+  Feature,
   FeatureId,
   Income,
   Investment,
@@ -49,18 +50,18 @@ export function pickerWithCurrent<T extends { id: string; archived?: boolean }>(
   return current ? [...liveCategories(categories), current] : liveCategories(categories);
 }
 
-export function featureOn(snapshot: MonthView, id: FeatureId): boolean {
-  return snapshot.features.find((feature) => feature.id === id)?.enabled !== false;
+export function featureOn(features: readonly Feature[], id: FeatureId): boolean {
+  return features.find((feature) => feature.id === id)?.enabled !== false;
 }
 
-export function spentIn(snapshot: MonthView, categoryId: string): number {
-  return snapshot.expenses
+export function spentIn(expenses: readonly Expense[], categoryId: string): number {
+  return expenses
     .filter((expense) => expense.categoryId === categoryId)
     .reduce((sum, expense) => sum + expense.amount, 0);
 }
 
-export function investedIn(snapshot: MonthView, categoryId: string): number {
-  return snapshot.investments
+export function investedIn(investments: readonly Investment[], categoryId: string): number {
+  return investments
     .filter((investment) => investment.categoryId === categoryId)
     .reduce((sum, investment) => sum + investment.amount, 0);
 }

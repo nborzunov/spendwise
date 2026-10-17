@@ -1,19 +1,27 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
   import Cmd from "../Cmd.svelte";
   import Dash from "../Dash.svelte";
   import OverlayTitle from "./OverlayTitle.svelte";
   import { kindLabel } from "../../lib/format";
   import { pickerWithCurrent } from "../../lib/ledger";
+  import {
+    expenseCategoriesQueryOptions,
+    investmentCategoriesQueryOptions,
+  } from "../../lib/queries";
   import type { TicketStore } from "../../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
 
+  const expenseCategoriesQuery = createQuery(() => expenseCategoriesQueryOptions());
+  const investmentCategoriesQuery = createQuery(() => investmentCategoriesQueryOptions());
+
   let row = $derived(store.editRow);
   let listed = $derived(
     row?.kind === "investment"
-      ? pickerWithCurrent(store.snapshot.investmentCategories, row.categoryId)
+      ? pickerWithCurrent(investmentCategoriesQuery.data ?? [], row.categoryId)
       : row?.kind === "expense"
-        ? pickerWithCurrent(store.snapshot.categories, row.categoryId)
+        ? pickerWithCurrent(expenseCategoriesQuery.data ?? [], row.categoryId)
         : [],
   );
   let choiceLabel = $derived(row?.kind === "investment" ? "Investment" : "Expense");
