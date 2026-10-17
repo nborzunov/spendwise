@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, expect, test, vi } from "vitest";
-import type { LedgerSnapshot, User } from "@finance-tracker/domain";
+import type { User } from "@finance-tracker/domain";
+import type { MonthView } from "../lib/month-view";
 import { appVersion, releases } from "../lib/release";
 import { createTicketStore } from "../lib/store.svelte";
 import SettingsPage from "./SettingsPage.svelte";
@@ -14,7 +15,7 @@ afterEach(() => {
 
 const user: User = { id: "u1", email: "ada@example.com", timezone: "UTC" };
 
-function snapshot(): LedgerSnapshot {
+function snapshot(): MonthView {
   return {
     month: { year: 2026, month: 9 },
     categories: [],

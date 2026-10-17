@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 
-import type { Feature, LedgerSnapshot, User } from "@finance-tracker/domain";
+import type { Feature, User } from "@finance-tracker/domain";
+import type { MonthView } from "../lib/month-view";
 import { render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTicketStore } from "../../lib/store.svelte";
 import AddOverlay from "./AddOverlay.svelte";
 
-const { loadLedger, sendMutation } = vi.hoisted(() => ({
-  loadLedger: vi.fn(),
+const { loadMonthView, sendMutation } = vi.hoisted(() => ({
+  loadMonthView: vi.fn(),
   sendMutation: vi.fn(),
 }));
-vi.mock("../../lib/api", () => ({ loadLedger, sendMutation }));
+vi.mock("../../lib/api", () => ({ loadMonthView, sendMutation }));
 
 const user: User = { id: "u1", email: "ada@example.com", timezone: "UTC" };
 
@@ -22,7 +23,7 @@ const allFeatures: Feature[] = [
   { id: "recurrentIncome", name: "Recurrent Income", enabled: true },
 ];
 
-function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
+function makeSnapshot(overrides: Partial<MonthView> = {}): MonthView {
   return {
     month: { year: 2026, month: 9 },
     categories: [
@@ -48,13 +49,13 @@ function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
 }
 
 beforeEach(() => {
-  loadLedger.mockReset();
+  loadMonthView.mockReset();
   sendMutation.mockReset();
 });
 
 describe("AddOverlay", () => {
   it("records one Expense when Add is tapped again before the first save finishes", async () => {
-    const expenses: LedgerSnapshot["expenses"] = [];
+    const expenses: MonthView["expenses"] = [];
     let releaseSave: () => void = () => {};
     const saveHeld = new Promise<void>((resolve) => {
       releaseSave = resolve;
@@ -62,7 +63,7 @@ describe("AddOverlay", () => {
     sendMutation.mockImplementation(
       async (
         _url: string,
-        request: { body: LedgerSnapshot["expenses"][number] },
+        request: { body: MonthView["expenses"][number] },
       ) => {
         expenses.push({
           id: String(expenses.length + 1),
@@ -75,7 +76,7 @@ describe("AddOverlay", () => {
         return { ok: true };
       },
     );
-    loadLedger.mockImplementation(async () =>
+    loadMonthView.mockImplementation(async () =>
       makeSnapshot({ expenses: expenses.map((expense) => ({ ...expense })) }),
     );
 

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { LedgerSnapshot, User } from "@finance-tracker/domain";
+import type { User } from "@finance-tracker/domain";
+import type { MonthView } from "./month-view";
 
-const loadLedger = vi.fn();
+const loadMonthView = vi.fn();
 const sendMutation = vi.fn();
 vi.mock("./api", () => ({
-  loadLedger: (...args: unknown[]) => loadLedger(...args),
+  loadMonthView: (...args: unknown[]) => loadMonthView(...args),
   sendMutation: (...args: unknown[]) => sendMutation(...args),
 }));
 
@@ -13,7 +14,7 @@ const { createTicketStore } = await import("./store.svelte");
 
 const user: User = { id: "u1", email: "ada@example.com", timezone: "UTC" };
 
-function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
+function makeSnapshot(overrides: Partial<MonthView> = {}): MonthView {
   return {
     month: { year: 2026, month: 9 },
     categories: [{ id: "c1", name: "food", defaultLimit: 300, archived: false }],
@@ -43,9 +44,9 @@ function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
 }
 
 beforeEach(() => {
-  loadLedger.mockReset();
+  loadMonthView.mockReset();
   sendMutation.mockReset();
-  loadLedger.mockResolvedValue(makeSnapshot());
+  loadMonthView.mockResolvedValue(makeSnapshot());
   sendMutation.mockResolvedValue({ ok: true });
 });
 
@@ -56,7 +57,7 @@ describe("a mutation", () => {
     const ok = await store.mutate("/recurrent-income", { method: "DELETE" });
     expect(ok).toBe(true);
     expect(store.overlay).toBeNull();
-    expect(loadLedger).toHaveBeenCalledTimes(1);
+    expect(loadMonthView).toHaveBeenCalledTimes(1);
     expect(store.status).toBe("");
   });
 
@@ -68,7 +69,7 @@ describe("a mutation", () => {
     expect(ok).toBe(false);
     expect(store.status).toBe("Nope.");
     expect(store.overlay).toBe("recurrent");
-    expect(loadLedger).not.toHaveBeenCalled();
+    expect(loadMonthView).not.toHaveBeenCalled();
   });
 });
 
@@ -89,14 +90,14 @@ describe("saving a Category", () => {
       { method: "PATCH", body: { limit: 250, year: 2026, month: 9 } },
     );
     expect(sendMutation).toHaveBeenCalledTimes(2);
-    expect(loadLedger).toHaveBeenCalledTimes(1);
+    expect(loadMonthView).toHaveBeenCalledTimes(1);
   });
 
   it("records only an Expense Category's name when Limits are off", async () => {
     const snapshot = makeSnapshot({
       features: [{ id: "limits", name: "Limits", enabled: false }],
     });
-    loadLedger.mockResolvedValue(snapshot);
+    loadMonthView.mockResolvedValue(snapshot);
     const store = createTicketStore(user, snapshot);
     store.openCategory("c1", "expense");
     await store.saveCategory({ name: "groceries", cap: 250, defaultCap: 400 });
@@ -106,7 +107,7 @@ describe("saving a Category", () => {
       method: "PATCH",
       body: { name: "groceries" },
     });
-    expect(loadLedger).toHaveBeenCalledTimes(1);
+    expect(loadMonthView).toHaveBeenCalledTimes(1);
   });
 
   it("records an Investment Category's name and this Month's Target", async () => {
@@ -124,7 +125,7 @@ describe("saving a Category", () => {
       "/month-targets/i1",
       { method: "PATCH", body: { target: 150, year: 2026, month: 9 } },
     );
-    expect(loadLedger).toHaveBeenCalledTimes(1);
+    expect(loadMonthView).toHaveBeenCalledTimes(1);
   });
 
   it("records a kind change before saving the Category on its new side", async () => {
@@ -147,7 +148,7 @@ describe("saving a Category", () => {
   });
 
   it("leaves the Category page on the new side after a kind change", async () => {
-    loadLedger.mockResolvedValue(
+    loadMonthView.mockResolvedValue(
       makeSnapshot({
         categories: [],
         investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200, archived: false }],
@@ -158,7 +159,7 @@ describe("saving a Category", () => {
     await store.saveCategory({ name: "food", cap: 150, defaultCap: 200, kind: "investment" });
 
     expect(store.categoryKind).toBe("investment");
-    expect(loadLedger).toHaveBeenCalledTimes(1);
+    expect(loadMonthView).toHaveBeenCalledTimes(1);
   });
 
   it("leaves the Category on its current side when the kind change fails", async () => {
@@ -169,7 +170,7 @@ describe("saving a Category", () => {
 
     expect(sendMutation).toHaveBeenCalledTimes(1);
     expect(store.categoryKind).toBe("expense");
-    expect(loadLedger).not.toHaveBeenCalled();
+    expect(loadMonthView).not.toHaveBeenCalled();
   });
 
   it("does not record a kind change when the kind stays the same", async () => {
@@ -196,7 +197,7 @@ describe("saving a Category", () => {
   it("reloads the Month and keeps the reason on the open overlay when a later step fails", async () => {
     sendMutation.mockResolvedValueOnce({ ok: true });
     sendMutation.mockResolvedValueOnce({ ok: false, error: "an investment category with that name already exists" });
-    loadLedger.mockResolvedValue(
+    loadMonthView.mockResolvedValue(
       makeSnapshot({
         categories: [],
         investmentCategories: [{ id: "c1", name: "food", defaultTarget: 300, archived: false }],
@@ -207,7 +208,7 @@ describe("saving a Category", () => {
     store.openOverlay("edit-category");
     await store.saveCategory({ name: "coins", cap: 150, defaultCap: 200, kind: "investment" });
 
-    expect(loadLedger).toHaveBeenCalledTimes(1);
+    expect(loadMonthView).toHaveBeenCalledTimes(1);
     expect(store.categoryKind).toBe("investment");
     expect(store.overlay).toBe("edit-category");
     expect(store.status).toBe("an investment category with that name already exists");
@@ -227,7 +228,7 @@ describe("saving a Category", () => {
 
 describe("a loaded Month", () => {
   it("stays on a Category that changed kind", async () => {
-    loadLedger.mockResolvedValue(
+    loadMonthView.mockResolvedValue(
       makeSnapshot({
         categories: [],
         investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200, archived: false }],
@@ -242,7 +243,7 @@ describe("a loaded Month", () => {
   });
 
   it("returns to the Month when the Category is gone", async () => {
-    loadLedger.mockResolvedValue(makeSnapshot({ categories: [], investmentCategories: [] }));
+    loadMonthView.mockResolvedValue(makeSnapshot({ categories: [], investmentCategories: [] }));
     const store = createTicketStore(user, makeSnapshot());
     store.openCategory("c1", "expense");
     await store.refresh({ year: 2026, month: 9 });
@@ -251,7 +252,7 @@ describe("a loaded Month", () => {
   });
 
   it("stays on an archived Category", async () => {
-    loadLedger.mockResolvedValue(
+    loadMonthView.mockResolvedValue(
       makeSnapshot({
         categories: [],
         archivedCategories: [{ id: "c1", name: "food", defaultLimit: 300, archived: true }],
@@ -304,7 +305,7 @@ describe("reordering Categories", () => {
       method: "PUT",
       body: { kind: "expense", ids: ["c2", "c1"] },
     });
-    expect(loadLedger).toHaveBeenCalledTimes(1);
+    expect(loadMonthView).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -316,7 +317,7 @@ describe("a failed Category name", () => {
     await store.saveCategory({ name: "groceries", cap: 250, defaultCap: 400 });
 
     expect(sendMutation).toHaveBeenCalledTimes(1);
-    expect(loadLedger).not.toHaveBeenCalled();
+    expect(loadMonthView).not.toHaveBeenCalled();
     expect(store.status).toBe("Duplicate name.");
   });
 });

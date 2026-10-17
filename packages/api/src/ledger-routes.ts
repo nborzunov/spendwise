@@ -7,6 +7,8 @@ import {
   InvalidNameError,
   InvalidOpeningError,
   InvalidTargetError,
+  emptyBooks,
+  featureCatalog,
   monthInTimezone,
   requireCategoryKind,
   UnknownCategoryError,
@@ -15,6 +17,7 @@ import {
   UnknownIncomeError,
   UnknownInvestmentCategoryError,
   UnknownInvestmentError,
+  type FeatureId,
   type Month,
   type User,
 } from "@finance-tracker/domain";
@@ -22,7 +25,13 @@ import type { Context, Hono } from "jsr:@hono/hono";
 import type { BooksStore } from "./books-store.ts";
 import type { Database } from "./database.ts";
 import { numberField, readBody, stringField, stringListField } from "./http.ts";
-import { openMonth } from "./month.ts";
+import {
+  listMonthExpenses,
+  listMonthIncomes,
+  listMonthInvestments,
+  loadRecurrentIncome,
+  openMonthSummary,
+} from "./month.ts";
 import {
   changeCategoryKind as changeCategoryKindUseCase,
   createExpenseCategory as createExpenseCategoryUseCase,
@@ -65,7 +74,21 @@ export function mountLedgerRoutes(
   const now = options.now ?? (() => new Date());
   const writes = new Map<string, Promise<void>>();
 
-  app.get("/ledger", readMonth);
+  app.get("/months/:year/:month/summary", readMonthSummary);
+  app.get("/expense-categories", listExpenseCategories);
+  app.get("/expense-categories/:id", getExpenseCategory);
+  app.get("/investment-categories", listInvestmentCategories);
+  app.get("/investment-categories/:id", getInvestmentCategory);
+  app.get("/expenses", listExpenses);
+  app.get("/expenses/:id", getExpense);
+  app.get("/investments", listInvestments);
+  app.get("/investments/:id", getInvestment);
+  app.get("/incomes", listIncomes);
+  app.get("/incomes/:id", getIncome);
+  app.get("/month-limits", listMonthLimits);
+  app.get("/month-targets", listMonthTargets);
+  app.get("/features", listFeatures);
+  app.get("/recurrent-income", getRecurrentIncome);
   app.post("/expense-categories", postExpenseCategory);
   app.patch("/expense-categories/:id", patchExpenseCategory);
   app.post("/investment-categories", postInvestmentCategory);
@@ -89,21 +112,189 @@ export function mountLedgerRoutes(
   app.put("/recurrent-income", putRecurrentIncome);
   app.delete("/recurrent-income", removeRecurrentIncome);
 
-  async function readMonth(context: Context) {
+  async function readMonthSummary(context: Context) {
     const user = await sessionUser(context);
     if (!user) {
       return context.json({ error: "signed out" }, 401);
     }
+    const month = monthFromPath(context);
+    if (!month) {
+      return context.json({ error: "invalid month" }, 400);
+    }
     return writeInTurn(user.id, async () => {
-      const snapshot = await openMonth(
+      const summary = await openMonthSummary(store, user.id, user.timezone, now(), month);
+      return context.json(summary);
+    });
+  }
+
+  async function listExpenseCategories(context: Context) {
+    return readBooks(context, async (user) => {
+      const books = (await store.loadBooks(user.id)) ?? emptyBooks();
+      return { categories: books.categories };
+    });
+  }
+
+  async function getExpenseCategory(context: Context) {
+    return readBooks(context, async (user) => {
+      const books = (await store.loadBooks(user.id)) ?? emptyBooks();
+      const category = books.categories.find((entry) => entry.id === context.req.param("id"));
+      if (!category) {
+        return { error: "unknown expense category", status: 404 as const };
+      }
+      return { category };
+    });
+  }
+
+  async function listInvestmentCategories(context: Context) {
+    return readBooks(context, async (user) => {
+      const books = (await store.loadBooks(user.id)) ?? emptyBooks();
+      return { categories: books.investmentCategories };
+    });
+  }
+
+  async function getInvestmentCategory(context: Context) {
+    return readBooks(context, async (user) => {
+      const books = (await store.loadBooks(user.id)) ?? emptyBooks();
+      const category = books.investmentCategories.find(
+        (entry) => entry.id === context.req.param("id"),
+      );
+      if (!category) {
+        return { error: "unknown investment category", status: 404 as const };
+      }
+      return { category };
+    });
+  }
+
+  async function listExpenses(context: Context) {
+    return readBooks(context, async (user) => {
+      const expenses = await listMonthExpenses(
+        store,
+        user.id,
+        user.timezone,
+        now(),
+        monthFromQuery(context),
+        context.req.query("categoryId") || undefined,
+      );
+      return { expenses };
+    });
+  }
+
+  async function getExpense(context: Context) {
+    return readBooks(context, async (user) => {
+      const expense = await store.transaction((tx) =>
+        tx.expenses.find(user.id, context.req.param("id") ?? ""),
+      );
+      if (!expense) {
+        return { error: "unknown expense", status: 404 as const };
+      }
+      return { expense };
+    });
+  }
+
+  async function listInvestments(context: Context) {
+    return readBooks(context, async (user) => {
+      const investments = await listMonthInvestments(
+        store,
+        user.id,
+        user.timezone,
+        now(),
+        monthFromQuery(context),
+        context.req.query("categoryId") || undefined,
+      );
+      return { investments };
+    });
+  }
+
+  async function getInvestment(context: Context) {
+    return readBooks(context, async (user) => {
+      const investment = await store.transaction((tx) =>
+        tx.investments.find(user.id, context.req.param("id") ?? ""),
+      );
+      if (!investment) {
+        return { error: "unknown investment", status: 404 as const };
+      }
+      return { investment };
+    });
+  }
+
+  async function listIncomes(context: Context) {
+    return readBooks(context, async (user) => {
+      const incomes = await listMonthIncomes(
         store,
         user.id,
         user.timezone,
         now(),
         monthFromQuery(context),
       );
-      return context.json(snapshot);
+      return { incomes };
     });
+  }
+
+  async function getIncome(context: Context) {
+    return readBooks(context, async (user) => {
+      const income = await store.transaction((tx) =>
+        tx.incomes.find(user.id, context.req.param("id") ?? ""),
+      );
+      if (!income) {
+        return { error: "unknown income", status: 404 as const };
+      }
+      return { income };
+    });
+  }
+
+  async function listMonthLimits(context: Context) {
+    return readBooks(context, async (user) => {
+      // Caps with spent/overspend live on summary; this returns stored Month amounts only.
+      const month = monthFromQuery(context) ?? monthInTimezone(now(), user.timezone);
+      const amounts = await store.transaction((tx) => tx.limits.listLimits(user.id));
+      return {
+        limits: amounts.filter(
+          (entry) => entry.month.year === month.year && entry.month.month === month.month,
+        ),
+      };
+    });
+  }
+
+  async function listMonthTargets(context: Context) {
+    return readBooks(context, async (user) => {
+      const month = monthFromQuery(context) ?? monthInTimezone(now(), user.timezone);
+      const amounts = await store.transaction((tx) => tx.limits.listTargets(user.id));
+      return {
+        targets: amounts.filter(
+          (entry) => entry.month.year === month.year && entry.month.month === month.month,
+        ),
+      };
+    });
+  }
+
+  async function listFeatures(context: Context) {
+    return readBooks(context, async (user) => {
+      const books = (await store.loadBooks(user.id)) ?? emptyBooks();
+      return { features: featureCatalog(new Set<FeatureId>(books.disabledFeatures)) };
+    });
+  }
+
+  async function getRecurrentIncome(context: Context) {
+    return readBooks(context, async (user) => {
+      return { recurrentIncome: await loadRecurrentIncome(store, user.id) };
+    });
+  }
+
+  async function readBooks(
+    context: Context,
+    run: (
+      user: User,
+    ) => Promise<Record<string, unknown> | { error: string; status: 404 }>,
+  ) {
+    const user = await sessionUser(context);
+    if (!user) {
+      return context.json({ error: "signed out" }, 401);
+    }
+    const result = await run(user);
+    if ("error" in result && "status" in result && result.status === 404) {
+      return context.json({ error: result.error }, 404);
+    }
+    return context.json(result);
   }
 
   async function postExpenseCategory(context: Context) {
@@ -467,6 +658,12 @@ function commandFailure(
 
 function monthFromQuery(context: { req: { query: (key: string) => string | undefined } }): Month | undefined {
   return parseMonth(context.req.query("year"), context.req.query("month"));
+}
+
+function monthFromPath(context: {
+  req: { param: (key: string) => string | undefined };
+}): Month | undefined {
+  return parseMonth(context.req.param("year"), context.req.param("month"));
 }
 
 function monthFromBody(body: Record<string, unknown>): Month | undefined {

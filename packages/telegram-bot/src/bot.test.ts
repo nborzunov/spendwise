@@ -150,7 +150,7 @@ Deno.test("an Expense is added by choosing a Category, then the amount, descript
   expect(fromChat.expenses).toEqual([
     expect.objectContaining({ amount: 12, description: "lidl", date: "2025-06-10" }),
   ]);
-  const fromWeb = await app.request("/ledger", { headers: { cookie } });
+  const fromWeb = await app.request("/expenses?year=2025&month=6", { headers: { cookie } });
   expect(await fromWeb.json()).toMatchObject({
     expenses: [expect.objectContaining({ amount: 12, description: "lidl" })],
   });
@@ -577,10 +577,47 @@ async function addInvestmentCategory(bot: ReturnType<typeof createBot>, name: st
 }
 
 async function ledger(app: ReturnType<typeof createApp>, telegramUserId: string, year?: string, month?: string) {
-  const query = year && month ? `?year=${year}&month=${month}` : "";
-  const response = await app.request(`/ledger${query}`, { headers: botHeaders(telegramUserId) });
-  expect(response.status).toBe(200);
-  return (await response.json()) as LedgerBody;
+  const y = year ?? "2025";
+  const m = month ?? "6";
+  const headers = botHeaders(telegramUserId);
+  const responses = await Promise.all([
+    app.request("/expense-categories", { headers }),
+    app.request("/investment-categories", { headers }),
+    app.request(`/expenses?year=${y}&month=${m}`, { headers }),
+    app.request(`/investments?year=${y}&month=${m}`, { headers }),
+    app.request(`/incomes?year=${y}&month=${m}`, { headers }),
+    app.request(`/months/${y}/${m}/summary`, { headers }),
+    app.request("/recurrent-income", { headers }),
+  ]);
+  for (const response of responses) {
+    expect(response.status).toBe(200);
+  }
+  const [
+    categoriesBody,
+    investmentCategoriesBody,
+    expensesBody,
+    investmentsBody,
+    incomesBody,
+    summaryBody,
+    recurrentBody,
+  ] = await Promise.all(responses.map((response) => response.json())) as [
+    { categories: LedgerBody["categories"] },
+    { categories: LedgerBody["investmentCategories"] },
+    { expenses: LedgerBody["expenses"] },
+    { investments: LedgerBody["investments"] },
+    { incomes: LedgerBody["incomes"] },
+    { limits: LedgerBody["limits"] },
+    { recurrentIncome: LedgerBody["recurrentIncome"] },
+  ];
+  return {
+    categories: categoriesBody.categories,
+    investmentCategories: investmentCategoriesBody.categories,
+    expenses: expensesBody.expenses,
+    investments: investmentsBody.investments,
+    incomes: incomesBody.incomes,
+    limits: summaryBody.limits,
+    recurrentIncome: recurrentBody.recurrentIncome,
+  } satisfies LedgerBody;
 }
 
 async function postExpense(

@@ -3,8 +3,8 @@ import type {
   FeatureId,
   Income,
   Investment,
-  LedgerSnapshot,
 } from "@finance-tracker/domain";
+import type { MonthView } from "./month-view";
 import type { Kind } from "./format";
 
 export type Page = "month" | "transactions" | "settings" | "category" | "version";
@@ -49,17 +49,17 @@ export function pickerWithCurrent<T extends { id: string; archived?: boolean }>(
   return current ? [...liveCategories(categories), current] : liveCategories(categories);
 }
 
-export function featureOn(snapshot: LedgerSnapshot, id: FeatureId): boolean {
+export function featureOn(snapshot: MonthView, id: FeatureId): boolean {
   return snapshot.features.find((feature) => feature.id === id)?.enabled !== false;
 }
 
-export function spentIn(snapshot: LedgerSnapshot, categoryId: string): number {
+export function spentIn(snapshot: MonthView, categoryId: string): number {
   return snapshot.expenses
     .filter((expense) => expense.categoryId === categoryId)
     .reduce((sum, expense) => sum + expense.amount, 0);
 }
 
-export function investedIn(snapshot: LedgerSnapshot, categoryId: string): number {
+export function investedIn(snapshot: MonthView, categoryId: string): number {
   return snapshot.investments
     .filter((investment) => investment.categoryId === categoryId)
     .reduce((sum, investment) => sum + investment.amount, 0);
@@ -95,7 +95,7 @@ function toRow(kind: Kind, item: Expense | Investment | Income, mark: string): T
   };
 }
 
-export function visibleTx(snapshot: LedgerSnapshot): TxRow[] {
+export function visibleTx(snapshot: MonthView): TxRow[] {
   return [
     ...snapshot.expenses.map((expense) =>
       toRow("expense", expense, categoryName(snapshot.categories, expense.categoryId)),
@@ -111,7 +111,7 @@ export function visibleTx(snapshot: LedgerSnapshot): TxRow[] {
   ];
 }
 
-export function monthLedgerRows(snapshot: LedgerSnapshot): TxRow[] {
+export function monthLedgerRows(snapshot: MonthView): TxRow[] {
   return visibleTx(snapshot).sort(
     (left, right) => right.date.localeCompare(left.date) || right.id.localeCompare(left.id),
   );

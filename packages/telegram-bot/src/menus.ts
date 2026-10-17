@@ -1,4 +1,5 @@
-import type { LedgerSnapshot, User } from "@finance-tracker/domain";
+import type { User } from "@finance-tracker/domain";
+import type { MonthView } from "./month-view.ts";
 import type { LedgerClient } from "./ledger.ts";
 import {
   categoryList,
@@ -21,7 +22,7 @@ export function isListOrReport(data: string): boolean {
   return data === "cat:list" || data === "tx:list" || data.startsWith("report:");
 }
 
-export function menuReply(chatId: number, data: string, snapshot: LedgerSnapshot): ChatReply {
+export function menuReply(chatId: number, data: string, snapshot: MonthView): ChatReply {
   if (data === "menu:categories") {
     return reply(chatId, "Categories", categoryMenu());
   }
@@ -37,7 +38,7 @@ export function menuReply(chatId: number, data: string, snapshot: LedgerSnapshot
   return reply(chatId, "Ledger", mainMenu());
 }
 
-export function helpReply(chatId: number, snapshot: LedgerSnapshot): ChatReply {
+export function helpReply(chatId: number, snapshot: MonthView): ChatReply {
   return reply(chatId, helpText(snapshot), [[button("Back", "menu:main")]]);
 }
 
@@ -46,7 +47,7 @@ export async function listOrReport(
   userId: string,
   data: string,
   user: User,
-  snapshot: LedgerSnapshot,
+  snapshot: MonthView,
   client: LedgerClient,
   now: () => Date,
   signInUrl: string,
@@ -60,11 +61,11 @@ export async function listOrReport(
   return await reportReply(chatId, userId, data, user, snapshot, client, now, signInUrl);
 }
 
-function categoryListReply(chatId: number, snapshot: LedgerSnapshot): ChatReply {
+function categoryListReply(chatId: number, snapshot: MonthView): ChatReply {
   return reply(chatId, categoryList(snapshot), [[button("Back", "menu:categories")]]);
 }
 
-function transactionListReply(chatId: number, snapshot: LedgerSnapshot): ChatReply {
+function transactionListReply(chatId: number, snapshot: MonthView): ChatReply {
   return reply(chatId, transactionList(snapshot), [[button("Back", "menu:transactions")]]);
 }
 
@@ -73,7 +74,7 @@ async function reportReply(
   userId: string,
   data: string,
   user: User,
-  snapshot: LedgerSnapshot,
+  snapshot: MonthView,
   client: LedgerClient,
   now: () => Date,
   signInUrl: string,
@@ -117,7 +118,7 @@ export function categoryMenu(): ChatButton[][] {
   ];
 }
 
-export function transactionMenu(snapshot: LedgerSnapshot): ChatButton[][] {
+export function transactionMenu(snapshot: MonthView): ChatButton[][] {
   const rows: ChatButton[][] = [[button("Add expense", "tx:add:expense")]];
   if (featureOn(snapshot, "investments")) {
     rows.push([button("Add investment", "tx:add:investment")]);

@@ -49,7 +49,7 @@ import {
   setMonthTarget as setMonthTargetOn,
 } from "./limits.ts";
 import { type Month, monthInTimezone } from "./month.ts";
-import { type LedgerSnapshot, viewMonth } from "./snapshot.ts";
+import { type ComposedMonth, viewMonth } from "./snapshot.ts";
 
 type BooksDriver = {
   createExpenseCategory(user: User, input: CategoryInput): ExpenseCategory;
@@ -143,7 +143,7 @@ type BooksDriver = {
   ): void;
   setOpening(user: User, opening: number): void;
   setFeature(user: User, id: string, enabled: boolean): void;
-  snapshot(user: User, month?: Month): LedgerSnapshot;
+  snapshot(user: User, month?: Month): ComposedMonth;
   exportBooks(user: User): Books;
   importBooks(user: User, books: Books): void;
 };

@@ -25,7 +25,20 @@ import {
 } from "./limits.ts";
 import { beforeMonth, inMonth, type Month, monthInTimezone } from "./month.ts";
 
-export type LedgerSnapshot = {
+/** Cash and Limit/Target rows for a Month. Materialised only when opening via summary. */
+export type MonthSummary = {
+  month: Month;
+  opening: number;
+  remainder: number;
+  closing: number;
+  canSetOpening: boolean;
+  openingSet: boolean;
+  limits: MonthLimit[];
+  targets: MonthTarget[];
+};
+
+/** Full Month composition for viewMonth and domain tests. Not a transport contract. */
+export type ComposedMonth = {
   month: Month;
   categories: ExpenseCategory[];
   investmentCategories: InvestmentCategory[];
@@ -45,12 +58,25 @@ export type LedgerSnapshot = {
   features: Feature[];
 };
 
+export function monthSummaryOf(composed: ComposedMonth): MonthSummary {
+  return {
+    month: composed.month,
+    opening: composed.opening,
+    remainder: composed.remainder,
+    closing: composed.closing,
+    canSetOpening: composed.canSetOpening,
+    openingSet: composed.openingSet,
+    limits: composed.limits,
+    targets: composed.targets,
+  };
+}
+
 export function viewMonth(
   books: Books,
   timezone: string,
   at: Date,
   month?: Month,
-): { books: Books; snapshot: LedgerSnapshot } {
+): { books: Books; snapshot: ComposedMonth } {
   const current = monthInTimezone(at, timezone);
   const viewed = month ?? current;
   const disabled = new Set(books.disabledFeatures);

@@ -25,7 +25,7 @@ Deno.test("opening a Month stores missing default Limits without rewriting Expen
     disabledFeatures: [],
   });
 
-  const snapshot = await openMonth(
+  const summary = await openMonth(
     db,
     "ada",
     "UTC",
@@ -33,16 +33,7 @@ Deno.test("opening a Month stores missing default Limits without rewriting Expen
     { year: 2026, month: 9 },
   );
 
-  expect(snapshot.expenses).toEqual([
-    {
-      id: "3",
-      categoryId: "1",
-      amount: 12,
-      date: "2026-09-04",
-      description: "market",
-    },
-  ]);
-  expect(snapshot.limits).toEqual([
+  expect(summary.limits).toEqual([
     { categoryId: "1", limit: 400, spent: 12, overspend: false },
   ]);
   const books = await db.loadBooks("ada");

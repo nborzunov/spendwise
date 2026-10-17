@@ -3,12 +3,12 @@ import type {
   FeatureId,
   Income,
   Investment,
-  LedgerSnapshot,
   Month,
 } from "@finance-tracker/domain";
+import type { MonthView } from "./month-view.ts";
 
 export function pickerCategories(
-  snapshot: LedgerSnapshot,
+  snapshot: MonthView,
   kind: "expense" | "investment",
 ): { id: string; name: string; archived: boolean }[] {
   const list = kind === "expense" ? snapshot.categories : snapshot.investmentCategories;
@@ -16,7 +16,7 @@ export function pickerCategories(
 }
 
 export function editorCategories(
-  snapshot: LedgerSnapshot,
+  snapshot: MonthView,
   kind: "expense" | "investment",
 ): { id: string; name: string; archived: boolean }[] {
   const live = kind === "expense" ? snapshot.categories : snapshot.investmentCategories;
@@ -26,7 +26,7 @@ export function editorCategories(
   return [...live, ...extra];
 }
 
-export function featureOn(snapshot: LedgerSnapshot, id: FeatureId): boolean {
+export function featureOn(snapshot: MonthView, id: FeatureId): boolean {
   return snapshot.features.find((feature) => feature.id === id)?.enabled !== false;
 }
 
@@ -69,7 +69,7 @@ export function previousMonths(month: Month, count: number): Month[] {
   return months;
 }
 
-export function categoryList(snapshot: LedgerSnapshot): string {
+export function categoryList(snapshot: MonthView): string {
   const lines = ["Expense Categories"];
   const expenses = editorCategories(snapshot, "expense");
   if (expenses.length === 0) {
@@ -99,7 +99,7 @@ export function categoryList(snapshot: LedgerSnapshot): string {
   return lines.join("\n");
 }
 
-export function transactionList(snapshot: LedgerSnapshot): string {
+export function transactionList(snapshot: MonthView): string {
   return transactionSections(snapshot, {
     title: monthTitle(snapshot.month),
     empty: "Nothing is recorded yet.",
@@ -109,7 +109,7 @@ export function transactionList(snapshot: LedgerSnapshot): string {
   });
 }
 
-export function monthReport(snapshot: LedgerSnapshot, today: string): string {
+export function monthReport(snapshot: MonthView, today: string): string {
   const lines = [
     `📊 <b>${escapeHtml(reportTitle(snapshot, today))}</b>`,
     `🗓️ <b>Period:</b> ${monthStart(snapshot.month)} - ${nextMonthStart(snapshot.month)}`,
@@ -141,7 +141,7 @@ export function monthReport(snapshot: LedgerSnapshot, today: string): string {
   return lines.join("\n");
 }
 
-export function todayReport(snapshot: LedgerSnapshot, today: string): string {
+export function todayReport(snapshot: MonthView, today: string): string {
   return transactionSections(snapshot, {
     title: "Today",
     empty: "Nothing is recorded yet today.",
@@ -156,13 +156,13 @@ export function todayReport(snapshot: LedgerSnapshot, today: string): string {
 }
 
 function transactionSections(
-  snapshot: LedgerSnapshot,
+  snapshot: MonthView,
   options: {
     title: string;
     empty: string;
-    expenses: LedgerSnapshot["expenses"];
-    investments: LedgerSnapshot["investments"];
-    incomes: LedgerSnapshot["incomes"];
+    expenses: MonthView["expenses"];
+    investments: MonthView["investments"];
+    incomes: MonthView["incomes"];
   },
 ): string {
   const { title, empty, expenses, investments, incomes } = options;
@@ -190,7 +190,7 @@ function transactionSections(
   return lines.join("\n");
 }
 
-export function helpText(snapshot: LedgerSnapshot): string {
+export function helpText(snapshot: MonthView): string {
   const categoryParts = ["Expense Categories"];
   if (featureOn(snapshot, "limits")) {
     categoryParts.push("Limits");
@@ -214,7 +214,7 @@ export function helpText(snapshot: LedgerSnapshot): string {
 }
 
 export function transactionLine(
-  snapshot: LedgerSnapshot,
+  snapshot: MonthView,
   item: Expense | Investment,
   kind: "expense" | "investment",
 ): string {
@@ -226,11 +226,11 @@ export function incomeLine(income: Income): string {
   return `Income ${formatAmount(income.amount)} ${income.description}`.trim();
 }
 
-export function categoryName(snapshot: LedgerSnapshot, kind: "expense" | "investment", id: string): string {
+export function categoryName(snapshot: MonthView, kind: "expense" | "investment", id: string): string {
   return editorCategories(snapshot, kind).find((category) => category.id === id)?.name ?? "Category";
 }
 
-function reportTitle(snapshot: LedgerSnapshot, today: string): string {
+function reportTitle(snapshot: MonthView, today: string): string {
   const [year, month] = today.split("-").map(Number);
   if (year === snapshot.month.year && month === snapshot.month.month) {
     return "Monthly Report";
@@ -261,7 +261,7 @@ function totalAmount(items: { amount: number }[]): number {
 }
 
 function expenseCategoryLine(
-  snapshot: LedgerSnapshot,
+  snapshot: MonthView,
   name: string,
   categoryId: string,
   limitsOn: boolean,
@@ -281,7 +281,7 @@ function expenseCategoryLine(
   return `• ${shown}: ${formatAmount(spent)}/${formatAmount(planned)}${suffix}`;
 }
 
-function investmentCategoryLine(snapshot: LedgerSnapshot, name: string, categoryId: string): string {
+function investmentCategoryLine(snapshot: MonthView, name: string, categoryId: string): string {
   const invested = snapshot.investments
     .filter((investment) => investment.categoryId === categoryId)
     .reduce((sum, investment) => sum + investment.amount, 0);

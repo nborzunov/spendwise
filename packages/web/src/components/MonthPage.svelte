@@ -1,35 +1,68 @@
 <script lang="ts">
+  import { categoriesInMonth } from "@finance-tracker/domain";
+  import { createQuery } from "@tanstack/svelte-query";
   import Cmd from "./Cmd.svelte";
   import Dash from "./Dash.svelte";
   import Nav from "./Nav.svelte";
   import MonthHead from "./MonthHead.svelte";
   import Footer from "./Footer.svelte";
+  import { fetchExpenseCategories, fetchInvestmentCategories, fetchSummary } from "../lib/api";
   import { money } from "../lib/format";
   import { featureOn, investedIn, spentIn } from "../lib/ledger";
+  import { queryKeys } from "../lib/query-keys";
   import type { TicketStore } from "../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
 
+  // Month screen owns its entity + summary queries; store.snapshot stays a mutation fallback.
+  const summaryQuery = createQuery(() => ({
+    queryKey: queryKeys.summary(store.month),
+    queryFn: () => fetchSummary(store.month),
+  }));
+  const expenseCategoriesQuery = createQuery(() => ({
+    queryKey: queryKeys.expenseCategories(),
+    queryFn: () => fetchExpenseCategories(),
+  }));
+  const investmentCategoriesQuery = createQuery(() => ({
+    queryKey: queryKeys.investmentCategories(),
+    queryFn: () => fetchInvestmentCategories(),
+  }));
+
   let s = $derived(store.snapshot);
   let limitsOn = $derived(featureOn(s, "limits"));
   let investmentsOn = $derived(featureOn(s, "investments"));
+  let summary = $derived({
+    limits: s.limits.length > 0 || !summaryQuery.data ? s.limits : summaryQuery.data.limits,
+    targets: s.targets.length > 0 || !summaryQuery.data ? s.targets : summaryQuery.data.targets,
+  });
+  // Prefer the store Month view after mutations; fall back to query cache for first paint / offline.
+  let expenseCategories = $derived(
+    s.categories.length > 0 || !expenseCategoriesQuery.data
+      ? s.categories
+      : categoriesInMonth(expenseCategoriesQuery.data, s.expenses),
+  );
+  let investmentCategories = $derived(
+    s.investmentCategories.length > 0 || !investmentCategoriesQuery.data
+      ? s.investmentCategories
+      : categoriesInMonth(investmentCategoriesQuery.data, s.investments),
+  );
 
   function expenseAmount(categoryId: string): string {
-    const cap = s.limits.find((entry) => entry.categoryId === categoryId);
+    const cap = summary.limits.find((entry) => entry.categoryId === categoryId);
     return limitsOn && cap
       ? `${money(cap.spent)} / ${money(cap.limit)}`
       : money(spentIn(s, categoryId));
   }
 
   function investmentAmount(categoryId: string): string {
-    const cap = s.targets.find((entry) => entry.categoryId === categoryId);
+    const cap = summary.targets.find((entry) => entry.categoryId === categoryId);
     return cap
       ? `${money(cap.invested)} / ${money(cap.target)}`
       : money(investedIn(s, categoryId));
   }
 
   function expenseTone(categoryId: string): string {
-    if (limitsOn && s.limits.find((entry) => entry.categoryId === categoryId)?.overspend) {
+    if (limitsOn && summary.limits.find((entry) => entry.categoryId === categoryId)?.overspend) {
       return "over";
     }
     return spentIn(s, categoryId) === 0 ? "idle" : "";
@@ -41,10 +74,6 @@
 
   let reordering = $state<"expense" | "investment" | null>(null);
 
-  function categoriesOf(kind: "expense" | "investment") {
-    return kind === "investment" ? s.investmentCategories : s.categories;
-  }
-
   // Each move is computed from the list on screen, so a second click before the
   // first lands would build its order from a list the server has already changed.
   let moving = $state(false);
@@ -55,7 +84,9 @@
     }
     moving = true;
     try {
-      const ids = categoriesOf(kind).map((category) => category.id);
+      // Same list the reorder rows render, so the clicked index matches what is on screen.
+      const list = kind === "investment" ? investmentCategories : expenseCategories;
+      const ids = list.map((category) => category.id);
       const swap = index + delta;
       [ids[index], ids[swap]] = [ids[swap], ids[index]];
       await store.reorderCategories(kind, ids);
@@ -89,7 +120,7 @@
     {#if reordering === "expense"}
       <Cmd label="Done" onclick={() => (reordering = null)} />
     {:else}
-      {#if s.categories.length > 1}
+      {#if expenseCategories.length > 1}
         <Cmd
           label="↑↓"
           ariaLabel="Reorder Expense Categories"
@@ -104,14 +135,14 @@
     {/if}
   </span>
 </p>
-{#if s.categories.length === 0}
+{#if expenseCategories.length === 0}
   <p class="empty">No Expense Categories yet.</p>
 {:else if reordering === "expense"}
-  {#each s.categories as category, index (category.id)}
-    {@render reorderRow("expense", category.name, index, s.categories.length - 1)}
+  {#each expenseCategories as category, index (category.id)}
+    {@render reorderRow("expense", category.name, index, expenseCategories.length - 1)}
   {/each}
 {:else}
-  {#each s.categories as category (category.id)}
+  {#each expenseCategories as category (category.id)}
     <button
       type="button"
       class="line row {expenseTone(category.id)}"
@@ -130,7 +161,7 @@
       {#if reordering === "investment"}
         <Cmd label="Done" onclick={() => (reordering = null)} />
       {:else}
-        {#if s.investmentCategories.length > 1}
+        {#if investmentCategories.length > 1}
           <Cmd
             label="↑↓"
             ariaLabel="Reorder Investment Categories"
@@ -145,14 +176,14 @@
       {/if}
     </span>
   </p>
-  {#if s.investmentCategories.length === 0}
+  {#if investmentCategories.length === 0}
     <p class="empty">No Investment Categories yet.</p>
   {:else if reordering === "investment"}
-    {#each s.investmentCategories as category, index (category.id)}
-      {@render reorderRow("investment", category.name, index, s.investmentCategories.length - 1)}
+    {#each investmentCategories as category, index (category.id)}
+      {@render reorderRow("investment", category.name, index, investmentCategories.length - 1)}
     {/each}
   {:else}
-    {#each s.investmentCategories as category (category.id)}
+    {#each investmentCategories as category (category.id)}
       <button
         type="button"
         class="line row {investmentTone(category.id)}"

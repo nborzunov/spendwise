@@ -1,4 +1,5 @@
-import type { Expense, Income, Investment, LedgerSnapshot, User } from "@finance-tracker/domain";
+import type { Expense, Income, Investment, User } from "@finance-tracker/domain";
+import type { MonthView } from "./month-view.ts";
 import type { LedgerClient } from "./ledger.ts";
 import { button, categoryMenu, mainMenu, reply, transactionMenu, type ChatReply } from "./menus.ts";
 import {
@@ -23,7 +24,7 @@ export function createPosting(options: {
 
   return { onButton, onPrompt, onTyped };
 
-  async function onButton(event: ChatEvent, user: User, snapshot: LedgerSnapshot): Promise<ChatReply> {
+  async function onButton(event: ChatEvent, user: User, snapshot: MonthView): Promise<ChatReply> {
     const data = event.data ?? "";
     if (data.startsWith("cat")) {
       return await categoryButton(event, snapshot);
@@ -49,7 +50,7 @@ export function createPosting(options: {
     return reply(event.chatId, "Ledger", mainMenu());
   }
 
-  async function categoryButton(event: ChatEvent, snapshot: LedgerSnapshot): Promise<ChatReply> {
+  async function categoryButton(event: ChatEvent, snapshot: MonthView): Promise<ChatReply> {
     const data = event.data ?? "";
     if (data === "cat:add") {
       if (!featureOn(snapshot, "investments")) {
@@ -109,7 +110,7 @@ export function createPosting(options: {
     return reply(event.chatId, "Ledger", mainMenu());
   }
 
-  function transactionButton(event: ChatEvent, snapshot: LedgerSnapshot): ChatReply {
+  function transactionButton(event: ChatEvent, snapshot: MonthView): ChatReply {
     const data = event.data ?? "";
     if (data === "tx:add:expense" || data === "tx:add:investment") {
       const kind: Kind = data.endsWith("investment") ? "investment" : "expense";
@@ -137,7 +138,7 @@ export function createPosting(options: {
     return reply(event.chatId, "Amount?", cancelOnly());
   }
 
-  async function editButton(event: ChatEvent, snapshot: LedgerSnapshot): Promise<ChatReply> {
+  async function editButton(event: ChatEvent, snapshot: MonthView): Promise<ChatReply> {
     const data = event.data ?? "";
     if (data === "tx:edit") {
       const rows = editRows(snapshot);
@@ -177,7 +178,7 @@ export function createPosting(options: {
     return reply(event.chatId, "Ledger", mainMenu());
   }
 
-  async function summaryButton(event: ChatEvent, user: User, snapshot: LedgerSnapshot): Promise<ChatReply> {
+  async function summaryButton(event: ChatEvent, user: User, snapshot: MonthView): Promise<ChatReply> {
     const data = event.data ?? "";
     const prompt = prompts.current(event.chatId);
     if (prompt?.type !== "tx-summary" && prompt?.type !== "income-summary") {
@@ -200,7 +201,7 @@ export function createPosting(options: {
     });
   }
 
-  async function chooseTypedCategory(event: ChatEvent, snapshot: LedgerSnapshot): Promise<ChatReply> {
+  async function chooseTypedCategory(event: ChatEvent, snapshot: MonthView): Promise<ChatReply> {
     const data = event.data ?? "";
     if (data.startsWith("typed:")) {
       const categoryId = data.slice("typed:".length);
@@ -219,7 +220,7 @@ export function createPosting(options: {
     return reply(event.chatId, "Ledger", mainMenu());
   }
 
-  async function repeatingButton(event: ChatEvent, snapshot: LedgerSnapshot): Promise<ChatReply> {
+  async function repeatingButton(event: ChatEvent, snapshot: MonthView): Promise<ChatReply> {
     const data = event.data ?? "";
     if (data === "income:recurrent") {
       prompts.ask(event.chatId, { type: "recurrent-amount" });
@@ -253,7 +254,7 @@ export function createPosting(options: {
 
   async function saveIncome(
     event: ChatEvent,
-    snapshot: LedgerSnapshot,
+    snapshot: MonthView,
     prompt: Extract<Prompt, { type: "income-summary" }>,
     today: string,
   ): Promise<ChatReply> {
@@ -271,7 +272,7 @@ export function createPosting(options: {
   async function onPrompt(
     event: ChatEvent,
     user: User,
-    snapshot: LedgerSnapshot,
+    snapshot: MonthView,
     prompt: Prompt,
   ): Promise<ChatReply> {
     const text = event.text ?? "";
@@ -301,7 +302,7 @@ export function createPosting(options: {
 
   async function categoryAnswer(
     event: ChatEvent,
-    snapshot: LedgerSnapshot,
+    snapshot: MonthView,
     prompt: Extract<
       Prompt,
       {
@@ -387,7 +388,7 @@ export function createPosting(options: {
 
   function transactionAnswer(
     event: ChatEvent,
-    snapshot: LedgerSnapshot,
+    snapshot: MonthView,
     prompt: Extract<Prompt, { type: "tx-amount" | "tx-summary" }>,
     text: string,
     today: string,
@@ -466,7 +467,7 @@ export function createPosting(options: {
 
   async function repeatingAnswer(
     event: ChatEvent,
-    snapshot: LedgerSnapshot,
+    snapshot: MonthView,
     prompt: Extract<Prompt, { type: "recurrent-amount" | "recurrent-description" }>,
     text: string,
   ): Promise<ChatReply> {
@@ -498,7 +499,7 @@ export function createPosting(options: {
 
   async function onEditText(
     event: ChatEvent,
-    snapshot: LedgerSnapshot,
+    snapshot: MonthView,
     prompt: Extract<Prompt, { type: "edit-amount" | "edit-description" | "edit-date" }>,
     text: string,
   ): Promise<ChatReply> {
@@ -534,7 +535,7 @@ export function createPosting(options: {
   async function onTyped(
     event: ChatEvent,
     user: User,
-    snapshot: LedgerSnapshot,
+    snapshot: MonthView,
     typed: { amount: number; description: string },
   ): Promise<ChatReply> {
     const today = todayFor(user);
@@ -551,7 +552,7 @@ export function createPosting(options: {
 
   function postMatchedExpense(
     event: ChatEvent,
-    snapshot: LedgerSnapshot,
+    snapshot: MonthView,
     match: { id: string; name: string },
     typed: { amount: number; description: string },
     today: string,
@@ -606,7 +607,7 @@ export function createPosting(options: {
 
   async function saveExpense(
     event: ChatEvent,
-    before: LedgerSnapshot,
+    before: MonthView,
     input: { categoryId: string; amount: number; description: string; date: string; kind?: Kind },
   ): Promise<ChatReply> {
     const kind = input.kind ?? "expense";
@@ -626,7 +627,7 @@ export function createPosting(options: {
 
   async function replaceEntry(
     telegramUserId: string,
-    snapshot: LedgerSnapshot,
+    snapshot: MonthView,
     kind: EntryKind,
     id: string,
     patch: { categoryId?: string; amount?: number; description?: string; date?: string },
@@ -657,7 +658,7 @@ export function createPosting(options: {
 
   function summaryReply(
     chatId: number,
-    snapshot: LedgerSnapshot,
+    snapshot: MonthView,
     prompt: Extract<Prompt, { type: "tx-summary" }>,
   ): ChatReply {
     const name = categoryName(snapshot, prompt.kind, prompt.categoryId);
@@ -686,7 +687,7 @@ export function parseTypedExpense(text: string): { amount: number; description: 
   return { amount, description };
 }
 
-function categoryButtons(snapshot: LedgerSnapshot, prefix: string): ChatReply["buttons"] {
+function categoryButtons(snapshot: MonthView, prefix: string): ChatReply["buttons"] {
   const rows = editorCategories(snapshot, "expense").map((category) => [
     button(category.archived ? `${category.name} (archived)` : category.name, `${prefix}:expense:${category.id}`),
   ]);
@@ -703,7 +704,7 @@ function categoryButtons(snapshot: LedgerSnapshot, prefix: string): ChatReply["b
   return rows;
 }
 
-function categoryEditor(chatId: number, snapshot: LedgerSnapshot, kind: Kind, id: string): ChatReply {
+function categoryEditor(chatId: number, snapshot: MonthView, kind: Kind, id: string): ChatReply {
   const category = editorCategories(snapshot, kind).find((entry) => entry.id === id);
   const name = category?.name ?? "Category";
   const rows = [[button("Rename", `catfield:name:${kind}:${id}`)]];
@@ -717,7 +718,7 @@ function categoryEditor(chatId: number, snapshot: LedgerSnapshot, kind: Kind, id
   return reply(chatId, name, rows);
 }
 
-function editRows(snapshot: LedgerSnapshot): ChatReply["buttons"] {
+function editRows(snapshot: MonthView): ChatReply["buttons"] {
   const rows = snapshot.expenses.map((expense) => [
     button(transactionLine(snapshot, expense, "expense"), `edit:expense:${expense.id}`),
   ]);
@@ -738,7 +739,7 @@ function editRows(snapshot: LedgerSnapshot): ChatReply["buttons"] {
   return rows;
 }
 
-function editMenu(chatId: number, snapshot: LedgerSnapshot, kind: EntryKind, id: string): ChatReply {
+function editMenu(chatId: number, snapshot: MonthView, kind: EntryKind, id: string): ChatReply {
   const rows = [[button("Amount", `editfield:amount:${kind}:${id}`)]];
   if (kind !== "income") {
     rows.push([button("Category", `editfield:category:${kind}:${id}`)]);
@@ -756,7 +757,7 @@ function editMenu(chatId: number, snapshot: LedgerSnapshot, kind: EntryKind, id:
 }
 
 function findEntry(
-  snapshot: LedgerSnapshot,
+  snapshot: MonthView,
   kind: EntryKind,
   id: string,
 ): Expense | Investment | Income | undefined {
@@ -767,12 +768,12 @@ function findEntry(
   return items.find((item) => item.id === id);
 }
 
-function entryCategoryId(snapshot: LedgerSnapshot, kind: EntryKind, id: string): string {
+function entryCategoryId(snapshot: MonthView, kind: EntryKind, id: string): string {
   const entry = findEntry(snapshot, kind, id);
   return entry && "categoryId" in entry ? entry.categoryId : "";
 }
 
-function newlyOverLimitNote(before: LedgerSnapshot, after: LedgerSnapshot, categoryId: string): string {
+function newlyOverLimitNote(before: MonthView, after: MonthView, categoryId: string): string {
   const was = before.limits.find((entry) => entry.categoryId === categoryId)?.overspend === true;
   const nowOver = after.limits.find((entry) => entry.categoryId === categoryId)?.overspend === true;
   if (!nowOver || was) {

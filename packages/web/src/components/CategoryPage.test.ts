@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 import { render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Feature, LedgerSnapshot, User } from "@finance-tracker/domain";
+import type { Feature, User } from "@finance-tracker/domain";
+import type { MonthView } from "../lib/month-view";
 import { createTicketStore } from "../lib/store.svelte";
 import CategoryPage from "./CategoryPage.svelte";
 
-const { loadLedger, sendMutation } = vi.hoisted(() => ({
-  loadLedger: vi.fn(),
+const { loadMonthView, sendMutation } = vi.hoisted(() => ({
+  loadMonthView: vi.fn(),
   sendMutation: vi.fn(),
 }));
-vi.mock("../lib/api", () => ({ loadLedger, sendMutation }));
+vi.mock("../lib/api", () => ({ loadMonthView, sendMutation }));
 
 const user: User = { id: "u1", email: "ada@example.com", timezone: "UTC" };
 
@@ -21,7 +22,7 @@ const allFeatures: Feature[] = [
   { id: "recurrentIncome", name: "Recurrent Income", enabled: true },
 ];
 
-function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
+function makeSnapshot(overrides: Partial<MonthView> = {}): MonthView {
   return {
     month: { year: 2026, month: 9 },
     categories: [{ id: "c1", name: "food", defaultLimit: 300, archived: false }],
@@ -44,16 +45,16 @@ function makeSnapshot(overrides: Partial<LedgerSnapshot> = {}): LedgerSnapshot {
   };
 }
 
-function renderCategory(snapshot: LedgerSnapshot) {
+function renderCategory(snapshot: MonthView) {
   const store = createTicketStore(user, snapshot);
   store.openCategory("c1", "expense");
   return { store, ...render(CategoryPage, { props: { store } }) };
 }
 
 beforeEach(() => {
-  loadLedger.mockReset();
+  loadMonthView.mockReset();
   sendMutation.mockReset();
-  loadLedger.mockResolvedValue(makeSnapshot());
+  loadMonthView.mockResolvedValue(makeSnapshot());
   sendMutation.mockResolvedValue({ ok: true });
 });
 
