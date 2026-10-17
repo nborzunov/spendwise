@@ -1,4 +1,5 @@
-import type { LedgerSnapshot, Month } from "@finance-tracker/domain";
+import type { Month } from "@finance-tracker/domain";
+import type { MonthView } from "./month-view";
 import { sendMutation, type MutationRequest } from "./api";
 import { featureOn } from "./ledger";
 import type { Screen } from "./screen.svelte";
@@ -11,7 +12,7 @@ type TransactionInput = {
 };
 
 export function createMutations(deps: {
-  snapshot: () => LedgerSnapshot;
+  snapshot: () => MonthView;
   refresh: (month: Month) => Promise<void>;
   clearStatus: () => void;
   setStatus: (message: string) => void;
@@ -111,6 +112,7 @@ export function createMutations(deps: {
   }
 
   let adding = false;
+  let creating = false;
 
   return {
     mutate,
@@ -221,19 +223,27 @@ export function createMutations(deps: {
       kind: "expense" | "investment",
       input: { name: string; cap: number },
     ): Promise<void> {
-      const cap = Number.isFinite(input.cap) ? input.cap : 0;
-      if (kind === "investment") {
-        await mutate("/investment-categories", {
-          method: "POST",
-          body: { name: input.name, defaultTarget: cap },
-        });
+      if (creating) {
         return;
       }
-      const body: Record<string, unknown> = { name: input.name };
-      if (featureOn(deps.snapshot(), "limits")) {
-        body.defaultLimit = cap;
+      creating = true;
+      try {
+        const cap = Number.isFinite(input.cap) ? input.cap : 0;
+        if (kind === "investment") {
+          await mutate("/investment-categories", {
+            method: "POST",
+            body: { name: input.name, defaultTarget: cap },
+          });
+          return;
+        }
+        const body: Record<string, unknown> = { name: input.name };
+        if (featureOn(deps.snapshot(), "limits")) {
+          body.defaultLimit = cap;
+        }
+        await mutate("/expense-categories", { method: "POST", body });
+      } finally {
+        creating = false;
       }
-      await mutate("/expense-categories", { method: "POST", body });
     },
   };
 }

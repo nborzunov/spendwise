@@ -103,15 +103,24 @@ export function postgresStore(url: string): BooksStore & Database {
   };
 }
 
+async function categoryExistsIn(
+  client: PoolClient,
+  table: "expense_categories" | "investment_categories",
+  userId: string,
+  categoryId: string,
+): Promise<boolean> {
+  const result = await client.query(
+    `SELECT 1 FROM ${table} WHERE user_id = $1 AND id = $2`,
+    [userId, categoryId],
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
 function makeTx(client: PoolClient): Tx {
   return {
     expenses: {
       async categoryExists(userId, categoryId) {
-        const result = await client.query(
-          "SELECT 1 FROM expense_categories WHERE user_id = $1 AND id = $2",
-          [userId, categoryId],
-        );
-        return (result.rowCount ?? 0) > 0;
+        return categoryExistsIn(client, "expense_categories", userId, categoryId);
       },
       async find(userId, id) {
         const result = await client.query<{
@@ -238,11 +247,7 @@ function makeTx(client: PoolClient): Tx {
     },
     investments: {
       async categoryExists(userId, categoryId) {
-        const result = await client.query(
-          "SELECT 1 FROM investment_categories WHERE user_id = $1 AND id = $2",
-          [userId, categoryId],
-        );
-        return (result.rowCount ?? 0) > 0;
+        return categoryExistsIn(client, "investment_categories", userId, categoryId);
       },
       async find(userId, id) {
         const result = await client.query<{
@@ -848,7 +853,8 @@ async function readMonthAmounts(
         amount: number;
       }>(
         `SELECT year, month, category_id, amount FROM ${table}
-         WHERE user_id = $1 AND category_id = $2`,
+         WHERE user_id = $1 AND category_id = $2
+         ORDER BY year, month, category_id`,
         [userId, categoryId],
       )
     : await client.query<{
@@ -856,7 +862,12 @@ async function readMonthAmounts(
         month: number;
         category_id: string;
         amount: number;
-      }>(`SELECT year, month, category_id, amount FROM ${table} WHERE user_id = $1`, [userId]);
+      }>(
+        `SELECT year, month, category_id, amount FROM ${table}
+         WHERE user_id = $1
+         ORDER BY year, month, category_id`,
+        [userId],
+      );
   return result.rows.map((row) => ({
     month: { year: row.year, month: row.month },
     categoryId: row.category_id,
@@ -968,13 +979,21 @@ async function readBooks(pool: Queryable, userId: string): Promise<Books | undef
     month: number;
     category_id: string;
     amount: number;
-  }>("SELECT year, month, category_id, amount FROM month_limits WHERE user_id = $1", [userId]);
+  }>(
+    `SELECT year, month, category_id, amount FROM month_limits WHERE user_id = $1
+     ORDER BY year, month, category_id`,
+    [userId],
+  );
   const targets = await pool.query<{
     year: number;
     month: number;
     category_id: string;
     amount: number;
-  }>("SELECT year, month, category_id, amount FROM month_targets WHERE user_id = $1", [userId]);
+  }>(
+    `SELECT year, month, category_id, amount FROM month_targets WHERE user_id = $1
+     ORDER BY year, month, category_id`,
+    [userId],
+  );
   const opening = await pool.query<{ amount: number }>(
     "SELECT amount FROM openings WHERE user_id = $1",
     [userId],

@@ -34,12 +34,12 @@ Deno.test("a signed-in User can link a verified chat, and that chat reaches the 
   });
   expect(posted.status).toBe(200);
 
-  const listed = await app.request("/ledger", { headers: { cookie } });
+  const listed = await app.request("/expenses?year=2025&month=6", { headers: { cookie } });
   expect(await listed.json()).toMatchObject({
     expenses: [expect.objectContaining({ amount: 12, description: "lidl" })],
   });
 
-  const fromChat = await app.request("/ledger", { headers: bot("4242") });
+  const fromChat = await app.request("/expenses?year=2025&month=6", { headers: bot("4242") });
   expect(await fromChat.json()).toMatchObject({
     expenses: [expect.objectContaining({ amount: 12, description: "lidl" })],
   });
@@ -49,7 +49,7 @@ Deno.test("a forged Telegram payload links nothing", async () => {
   const { app, cookie } = await signedIn("ada@example.com");
   const forged = await link(app, cookie, FORGED_INIT);
   expect(forged.status).toBe(401);
-  expect((await app.request("/ledger", { headers: bot("4242") })).status).toBe(401);
+  expect((await app.request("/features", { headers: bot("4242") })).status).toBe(401);
   expect((await app.request("/me", { headers: { cookie } })).status).toBe(200);
 });
 
@@ -57,7 +57,7 @@ Deno.test("a tampered Telegram payload links nothing", async () => {
   const { app, cookie } = await signedIn("ada@example.com");
   const tampered = await link(app, cookie, TAMPERED_INIT);
   expect(tampered.status).toBe(401);
-  expect((await app.request("/ledger", { headers: bot("9999") })).status).toBe(401);
+  expect((await app.request("/features", { headers: bot("9999") })).status).toBe(401);
   expect((await app.request("/me", { headers: { cookie } })).status).toBe(200);
 });
 
@@ -65,8 +65,8 @@ Deno.test("a supplied chat id does not replace the verified User", async () => {
   const { app, cookie } = await signedIn("ada@example.com");
   const supplied = await link(app, cookie, ADA_INIT, { telegramUserId: "9999" });
   expect(supplied.status).toBe(200);
-  expect((await app.request("/ledger", { headers: bot("4242") })).status).toBe(200);
-  expect((await app.request("/ledger", { headers: bot("9999") })).status).toBe(401);
+  expect((await app.request("/features", { headers: bot("4242") })).status).toBe(200);
+  expect((await app.request("/features", { headers: bot("9999") })).status).toBe(401);
 });
 
 Deno.test("a day-old Telegram payload links nothing", async () => {
@@ -78,7 +78,7 @@ Deno.test("a day-old Telegram payload links nothing", async () => {
   const cookie = await signIn(app, mailer, "ada@example.com");
   const stale = await link(app, cookie, ADA_INIT);
   expect(stale.status).toBe(401);
-  expect((await app.request("/ledger", { headers: bot("4242") })).status).toBe(401);
+  expect((await app.request("/features", { headers: bot("4242") })).status).toBe(401);
 });
 
 Deno.test("linking the same User again stays quiet", async () => {
@@ -88,7 +88,7 @@ Deno.test("linking the same User again stays quiet", async () => {
   await createCategory(app, ada, "Groceries");
   expect((await link(app, ada, ADA_INIT)).status).toBe(200);
   expect((await link(app, ada, ADA_INIT)).status).toBe(200);
-  const adaLedger = await app.request("/ledger", { headers: bot("4242") });
+  const adaLedger = await app.request("/expense-categories", { headers: bot("4242") });
   expect(await adaLedger.json()).toMatchObject({
     categories: [expect.objectContaining({ name: "Groceries" })],
   });
@@ -104,11 +104,11 @@ Deno.test("signing in as someone else moves the chat", async () => {
   const bob = await signIn(app, mailer, "bob@example.com");
   await createCategory(app, bob, "Rent");
   expect((await link(app, bob, ADA_INIT)).status).toBe(200);
-  const moved = await app.request("/ledger", { headers: bot("4242") });
+  const moved = await app.request("/expense-categories", { headers: bot("4242") });
   expect(await moved.json()).toMatchObject({
     categories: [expect.objectContaining({ name: "Rent" })],
   });
-  const adaStill = await app.request("/ledger", { headers: { cookie: ada } });
+  const adaStill = await app.request("/expense-categories", { headers: { cookie: ada } });
   expect(await adaStill.json()).toMatchObject({
     categories: [expect.objectContaining({ name: "Groceries" })],
   });
@@ -124,8 +124,8 @@ Deno.test("another chat keeps its own books", async () => {
   await link(app, ada, ADA_INIT);
   await link(app, bob, OTHER_INIT);
 
-  const adaLedger = await app.request("/ledger", { headers: bot("4242") });
-  const bobLedger = await app.request("/ledger", { headers: bot("7777") });
+  const adaLedger = await app.request("/expense-categories", { headers: bot("4242") });
+  const bobLedger = await app.request("/expense-categories", { headers: bot("7777") });
   expect(await adaLedger.json()).toMatchObject({
     categories: [expect.objectContaining({ name: "Groceries" })],
   });
@@ -140,7 +140,7 @@ Deno.test("an unlinked chat id is rejected", async () => {
   const ada = await signIn(app, mailer, "ada@example.com");
   await link(app, ada, ADA_INIT);
 
-  expect((await app.request("/ledger", { headers: bot("1") })).status).toBe(401);
+  expect((await app.request("/features", { headers: bot("1") })).status).toBe(401);
 });
 
 Deno.test("an id without the bot credential is rejected", async () => {
@@ -151,12 +151,12 @@ Deno.test("an id without the bot credential is rejected", async () => {
 
   expect(
     (
-      await app.request("/ledger", {
+      await app.request("/features", {
         headers: { authorization: "Bearer wrong-credential", "x-telegram-user-id": "4242" },
       })
     ).status,
   ).toBe(401);
-  expect((await app.request("/ledger", { headers: { "x-telegram-user-id": "4242" } })).status).toBe(401);
+  expect((await app.request("/features", { headers: { "x-telegram-user-id": "4242" } })).status).toBe(401);
 });
 
 Deno.test("a linked chat still reaches the ledger after the API restarts", async () => {
@@ -182,7 +182,7 @@ Deno.test("a linked chat still reaches the ledger after the API restarts", async
     botToken: BOT_TOKEN,
     botCredential: BOT_CREDENTIAL,
   });
-  const listed = await restarted.request("/ledger", { headers: bot("4242") });
+  const listed = await restarted.request("/expense-categories", { headers: bot("4242") });
   expect(listed.status).toBe(200);
   expect(await listed.json()).toMatchObject({
     categories: [expect.objectContaining({ name: "Groceries" })],

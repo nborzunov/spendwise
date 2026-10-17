@@ -31,6 +31,7 @@ export function createBot(options: {
       baseUrl: options.apiBase,
       credential: options.credential,
       fetchImpl: options.fetchImpl,
+      now,
     });
   let idempotencyKey: string | undefined;
   const client: LedgerClient = {

@@ -17,7 +17,7 @@ test("opened from Telegram, a code links the chat and closes without the Month t
   await submitCode(page, request, "telegram-ada@example.com");
   await expect.poll(() => closed(page)).toBe(true);
   await expect(page.getByText("THIS MONTH")).toHaveCount(0);
-  const ledger = await request.get("http://127.0.0.1:3100/ledger", { headers: botHeaders("4242") });
+  const ledger = await request.get("http://127.0.0.1:3100/features", { headers: botHeaders("4242") });
   expect(ledger.ok()).toBeTruthy();
   await context.close();
 });
@@ -35,7 +35,7 @@ test("an existing session opened from Telegram links and closes without the Mont
   await expect.poll(() => closed(mini)).toBe(true);
   await expect(mini.getByText("THIS MONTH")).toHaveCount(0);
   await expect(mini.getByText(/telegram/i)).toHaveCount(0);
-  const ledger = await request.get("http://127.0.0.1:3100/ledger", { headers: botHeaders("4242") });
+  const ledger = await request.get("http://127.0.0.1:3100/features", { headers: botHeaders("4242") });
   expect(ledger.ok()).toBeTruthy();
   await context.close();
 });
@@ -54,7 +54,7 @@ test("a bad code inside Telegram stays on the form and links nothing", async ({ 
   await expect(page.getByLabel("Email")).toBeVisible();
   await expect(page.getByText("THIS MONTH")).toHaveCount(0);
   expect(await closed(page)).toBe(false);
-  const ledger = await request.get("http://127.0.0.1:3100/ledger", { headers: botHeaders("7777") });
+  const ledger = await request.get("http://127.0.0.1:3100/features", { headers: botHeaders("7777") });
   expect(ledger.status()).toBe(401);
   await context.close();
 });

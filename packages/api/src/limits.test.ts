@@ -133,7 +133,7 @@ Deno.test("setting a Month Target leaves other Categories alone", async () => {
   await setMonthTarget(db, "ada", "1", 600, { year: 2026, month: 9 });
 
   expect((await db.loadBooks("ada"))?.targets).toEqual([
-    { month: { year: 2026, month: 9 }, categoryId: "2", amount: 200 },
     { month: { year: 2026, month: 9 }, categoryId: "1", amount: 600 },
+    { month: { year: 2026, month: 9 }, categoryId: "2", amount: 200 },
   ]);
 });

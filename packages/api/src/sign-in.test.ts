@@ -190,30 +190,43 @@ Deno.test("the operator's old books appear on their signed-in User", async () =>
       },
     }, store: await createTestStore() });
   const cookie = await signInOn(app, mailer, "nico@example.com");
-  const listed = await app.request("/ledger", { headers: { cookie } });
-  expect(listed.status).toBe(200);
-  const body = (await listed.json()) as {
-    categories: { name: string; defaultLimit: number }[];
-    investmentCategories: { name: string; defaultTarget: number }[];
-    expenses: { amount: number; description: string }[];
-    investments: { amount: number; description: string }[];
-    incomes: { amount: number; description: string }[];
-    recurrentIncome: { amount: number; description: string } | null;
-    opening: number;
-  };
-  expect(body.categories.map((category) => category.name)).toEqual(["food", "housing"]);
-  expect(body.investmentCategories).toEqual([
-    expect.objectContaining({ name: "stocks", defaultTarget: 500 }),
+  const headers = { cookie };
+  const [categories, investmentCategories, expenses, investments, incomes, summary, recurrent] =
+    await Promise.all([
+      app.request("/expense-categories", { headers }),
+      app.request("/investment-categories", { headers }),
+      app.request("/expenses?year=2026&month=9", { headers }),
+      app.request("/investments?year=2026&month=9", { headers }),
+      app.request("/incomes?year=2026&month=9", { headers }),
+      app.request("/months/2026/9/summary", { headers }),
+      app.request("/recurrent-income", { headers }),
+    ]);
+  expect(summary.status).toBe(200);
+  expect(
+    ((await categories.json()) as { categories: { name: string }[] }).categories.map(
+      (category) => category.name,
+    ),
+  ).toEqual(["food", "housing"]);
+  expect(
+    ((await investmentCategories.json()) as { categories: { name: string; defaultTarget: number }[] })
+      .categories,
+  ).toEqual([expect.objectContaining({ name: "stocks", defaultTarget: 500 })]);
+  expect(((await expenses.json()) as { expenses: unknown[] }).expenses).toEqual([
+    expect.objectContaining({ amount: 80, description: "lidl" }),
   ]);
-  expect(body.expenses).toEqual([expect.objectContaining({ amount: 80, description: "lidl" })]);
-  expect(body.investments).toEqual([expect.objectContaining({ amount: 200, description: "buy" })]);
-  expect(body.recurrentIncome).toEqual({ amount: 5000, description: "income" });
-  expect(body.incomes).toEqual([
+  expect(((await investments.json()) as { investments: unknown[] }).investments).toEqual([
+    expect.objectContaining({ amount: 200, description: "buy" }),
+  ]);
+  expect(
+    ((await recurrent.json()) as { recurrentIncome: { amount: number; description: string } | null })
+      .recurrentIncome,
+  ).toEqual({ amount: 5000, description: "income" });
+  expect(((await incomes.json()) as { incomes: unknown[] }).incomes).toEqual([
     expect.objectContaining({ amount: 5000, description: "income", date: "2026-09-01" }),
   ]);
-  expect(body.opening).toBe(5000);
+  expect(((await summary.json()) as { opening: number }).opening).toBe(5000);
 
-  const again = await app.request("/ledger", { headers: { cookie } });
+  const again = await app.request("/expenses?year=2026&month=9", { headers });
   expect(((await again.json()) as { expenses: unknown[] }).expenses).toHaveLength(1);
 });
 
@@ -229,13 +242,27 @@ Deno.test("another User starts with empty books", async () => {
     }, store: await createTestStore() });
   await signInOn(app, mailer, "nico@example.com");
   const other = await signInOn(app, mailer, "ada@example.com");
-  const empty = await app.request("/ledger", { headers: { cookie: other } });
-  expect(await empty.json()).toMatchObject({
-    categories: [],
-    expenses: [],
-    investments: [],
-    incomes: [],
-  });
+  const headers = { cookie: other };
+  expect(
+    ((await (await app.request("/expense-categories", { headers })).json()) as {
+      categories: unknown[];
+    }).categories,
+  ).toEqual([]);
+  expect(
+    ((await (await app.request("/expenses?year=2026&month=9", { headers })).json()) as {
+      expenses: unknown[];
+    }).expenses,
+  ).toEqual([]);
+  expect(
+    ((await (await app.request("/investments?year=2026&month=9", { headers })).json()) as {
+      investments: unknown[];
+    }).investments,
+  ).toEqual([]);
+  expect(
+    ((await (await app.request("/incomes?year=2026&month=9", { headers })).json()) as {
+      incomes: unknown[];
+    }).incomes,
+  ).toEqual([]);
 });
 
 Deno.test("a failed operator copy is retried instead of leaving the User empty", async () => {
@@ -247,9 +274,9 @@ Deno.test("a failed operator copy is retried instead of leaving the User empty",
       books: { expenseCategories: [{ name: "   " }] },
     }, store: await createTestStore() });
   const cookie = await signInOn(app, mailer, "nico@example.com");
-  const first = await app.request("/ledger", { headers: { cookie } });
+  const first = await app.request("/features", { headers: { cookie } });
   expect(first.status).toBe(500);
-  const second = await app.request("/ledger", { headers: { cookie } });
+  const second = await app.request("/features", { headers: { cookie } });
   expect(second.status).toBe(500);
 });
 

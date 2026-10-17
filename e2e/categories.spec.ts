@@ -58,14 +58,16 @@ test("a chosen Category order sticks across a reload", async ({ page, request })
   await page.getByRole("button", { name: "Reorder Expense Categories" }).click();
   await expect(categoryButton(page, "Groceries")).toHaveCount(0);
   await page.getByRole("button", { name: "Move Travel up" }).click();
-  await expect(page.getByRole("button", { name: "Move Rent up" })).toBeVisible();
+  // Travel was last (Up only); after a successful save it is middle (Up and Down).
+  // "Move Rent up" is visible both before and after, so it does not wait for the mutation.
+  await expect(page.getByRole("button", { name: "Move Travel down" })).toBeVisible();
 
   await page.getByRole("button", { name: "Done", exact: true }).click();
-  expect(await categoryOrder(page)).toEqual(["Groceries", "Travel", "Rent"]);
+  await expect.poll(async () => categoryOrder(page)).toEqual(["Groceries", "Travel", "Rent"]);
 
   await page.reload();
   await expect(categoryButton(page, "Groceries")).toBeVisible();
-  expect(await categoryOrder(page)).toEqual(["Groceries", "Travel", "Rent"]);
+  await expect.poll(async () => categoryOrder(page)).toEqual(["Groceries", "Travel", "Rent"]);
 });
 
 test("a single Category has nothing to reorder", async ({ page, request }) => {

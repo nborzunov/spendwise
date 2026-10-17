@@ -25,6 +25,7 @@ export function createSignIn(options: {
 }): SignIn {
   const operatorEmail = options.operator?.email.trim().toLowerCase();
   const copied = new Set<string>();
+  const copying = new Map<string, Promise<void>>();
   const now = options.now ?? (() => new Date());
 
   function mount(app: Hono): void {
@@ -105,18 +106,31 @@ export function createSignIn(options: {
     if (!operatorEmail || user.email !== operatorEmail || copied.has(user.id)) {
       return;
     }
-    const stored = await options.store.loadBooks(user.id);
-    const seeded =
-      (stored?.categories.length ?? 0) > 0 || (stored?.investmentCategories.length ?? 0) > 0;
-    if (!seeded) {
-      await copyOperatorBooks(
-        options.store,
-        user.id,
-        options.operator?.books ?? {},
-        monthInTimezone(now(), user.timezone),
-      );
+    const inflight = copying.get(user.id);
+    if (inflight) {
+      await inflight;
+      return;
     }
-    copied.add(user.id);
+    const run = (async () => {
+      const stored = await options.store.loadBooks(user.id);
+      const seeded =
+        (stored?.categories.length ?? 0) > 0 || (stored?.investmentCategories.length ?? 0) > 0;
+      if (!seeded) {
+        await copyOperatorBooks(
+          options.store,
+          user.id,
+          options.operator?.books ?? {},
+          monthInTimezone(now(), user.timezone),
+        );
+      }
+      copied.add(user.id);
+    })();
+    copying.set(user.id, run);
+    try {
+      await run;
+    } finally {
+      copying.delete(user.id);
+    }
   }
 
   function sessionCookieOptions() {

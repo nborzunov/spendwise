@@ -11,11 +11,15 @@
     "npm:@biomejs/biome@^2.5.14": "2.5.14",
     "npm:@playwright/test@^1.62.1": "1.63.0",
     "npm:@sveltejs/vite-plugin-svelte@^6.2.4": "6.2.4_svelte@5.57.1_vite@7.3.6_@types+node@26.6.3",
+    "npm:@tanstack/query-async-storage-persister@^5.104.3": "5.104.3",
+    "npm:@tanstack/svelte-query-persist-client@^6.3.3": "6.3.3_@tanstack+svelte-query@6.3.3_svelte@5.57.1",
+    "npm:@tanstack/svelte-query@^6.3.3": "6.3.3_svelte@5.57.1",
     "npm:@testing-library/jest-dom@^7.0.1": "7.0.1_vitest@3.2.7_@types+node@26.6.3",
     "npm:@testing-library/svelte@^5.4.2": "5.4.2_svelte@5.57.1_vite@7.3.6_vitest@3.2.7_@types+node@26.6.3",
     "npm:@types/pg@*": "8.23.1",
     "npm:dependency-cruiser@^17.3.6": "17.4.3",
     "npm:husky@^9.1.7": "9.1.7",
+    "npm:idb-keyval@^6.3.0": "6.3.0",
     "npm:jscpd@^4.0.5": "4.3.0",
     "npm:jsdom@^30.1.0": "30.1.1",
     "npm:knip@^5.82.1": "5.88.1_@types+node@26.6.3_typescript@5.9.3",
@@ -1541,6 +1545,37 @@
         "vitefu"
       ]
     },
+    "@tanstack/query-async-storage-persister@5.104.3": {
+      "integrity": "sha512-xunlTTS1NFNE5Uk0pEZMhriYMqdaiZVhqTSQmTfKzLHg+oDBM6tUhSQsdCwAC77mvGC5J59tGkwhFz8CHtvdsg==",
+      "dependencies": [
+        "@tanstack/query-core",
+        "@tanstack/query-persist-client-core"
+      ]
+    },
+    "@tanstack/query-core@5.104.3": {
+      "integrity": "sha512-DZY9TuJAOgU3UyHUhXb4CcTYEHNZszlwkPg4VViIwTxOKzLprPUU+rbaPZQd3srqkGOtpaDdKpW972UV/LKlcg=="
+    },
+    "@tanstack/query-persist-client-core@5.104.3": {
+      "integrity": "sha512-6nhc/QbMpkKeuAM81SFSdcsJ9B8dm3fGHPODbau2cRSDyqcXiSl7sXQM7POVktch/YdgIGYPIQyZOQQaRarHMA==",
+      "dependencies": [
+        "@tanstack/query-core"
+      ]
+    },
+    "@tanstack/svelte-query-persist-client@6.3.3_@tanstack+svelte-query@6.3.3_svelte@5.57.1": {
+      "integrity": "sha512-nnw35Lmxthk2KIC1E4cDdO3i5+st3mqVbIZJN0PW5eJCGKEGtDyTk6sOOTfQmcmMLplVNihZJnWA9da01xvtlQ==",
+      "dependencies": [
+        "@tanstack/query-persist-client-core",
+        "@tanstack/svelte-query",
+        "svelte"
+      ]
+    },
+    "@tanstack/svelte-query@6.3.3_svelte@5.57.1": {
+      "integrity": "sha512-yPCaSm53NGgFM8gLgJUPZNrTMGNqjcJ8eguh0zFrqqmJDNr6lxhgqN2szmsrgViJ64DC9NYnOminmLlw8IxgXw==",
+      "dependencies": [
+        "@tanstack/query-core",
+        "svelte"
+      ]
+    },
     "@testing-library/dom@10.4.2": {
       "integrity": "sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==",
       "dependencies": [
@@ -2602,6 +2637,9 @@
     "husky@9.1.7": {
       "integrity": "sha512-5gs5ytaNjBrh5Ow3zrvdUUY+0VxIuWVL4i9irt6friV+BqdCfmV11CQTWMiBYWHbXhco+J1kHfTOUkePhCDvMA==",
       "bin": true
+    },
+    "idb-keyval@6.3.0": {
+      "integrity": "sha512-um+2dgAWmYsu615EXpWVwSmapJhON0G43t3Ka/EVaohzPQXSMqKEqeDK/oIW3Ow+BXaF2PvSc+oBTFp793A5Ow=="
     },
     "idb@7.1.1": {
       "integrity": "sha512-gchesWBzyvGHRO9W8tzUWFDycow5gwjvFKfyV9FF32Y7F50yZMp7mP+T2mJIWFx49zicqyC4uefHM17o6xKIVQ=="
@@ -4423,8 +4461,13 @@
         "packageJson": {
           "dependencies": [
             "npm:@sveltejs/vite-plugin-svelte@^6.2.4",
+            "npm:@tanstack/query-async-storage-persister@^5.104.3",
+            "npm:@tanstack/query-persist-client-core@^5.104.3",
+            "npm:@tanstack/svelte-query-persist-client@^6.3.3",
+            "npm:@tanstack/svelte-query@^6.3.3",
             "npm:@testing-library/jest-dom@^7.0.1",
             "npm:@testing-library/svelte@^5.4.2",
+            "npm:idb-keyval@^6.3.0",
             "npm:jsdom@^30.1.0",
             "npm:svelte-check@^4.7.6",
             "npm:svelte@^5.57.1",

@@ -1,8 +1,9 @@
 import type { User } from "@finance-tracker/domain";
 import { mount } from "svelte";
-import Ticket from "./components/Ticket.svelte";
-import { loadLedger } from "./lib/api";
-import { createTicketStore } from "./lib/store.svelte";
+import AppShell from "./components/AppShell.svelte";
+import { loadMonthView } from "./lib/api";
+import { emptyMonthView } from "./lib/month-view";
+import { createAppQueryClient, createPersister } from "./lib/query-client";
 
 const form = document.querySelector<HTMLFormElement>("#sign-in");
 const heading = document.querySelector<HTMLHeadingElement>("h1");
@@ -162,19 +163,18 @@ async function enterTicket(
   form.setAttribute("aria-hidden", "true");
   app.hidden = false;
   document.body.classList.add("ticket");
-  const snapshot = await loadLedger();
-  if (!snapshot) {
-    app.replaceChildren(statusLine("Could not load this Month."));
-    return;
-  }
-  const store = createTicketStore(user, snapshot);
-  mount(Ticket, { target: app, props: { store } });
-}
-
-function statusLine(text: string): HTMLParagraphElement {
-  const line = document.createElement("p");
-  line.className = "notice";
-  line.setAttribute("role", "status");
-  line.textContent = text;
-  return line;
+  const snapshot = await loadMonthView(undefined, user.timezone);
+  const queryClient = createAppQueryClient();
+  // Online: seed from the network. Offline: mount anyway so PersistQueryClient can
+  // restore the last IndexedDB Month for read-only browsing.
+  mount(AppShell, {
+    target: app,
+    props: {
+      user,
+      initial: snapshot ?? emptyMonthView(user.timezone),
+      freshFromNetwork: Boolean(snapshot),
+      queryClient,
+      persister: createPersister(),
+    },
+  });
 }

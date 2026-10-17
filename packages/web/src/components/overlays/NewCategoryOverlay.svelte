@@ -12,14 +12,23 @@
   let showCap = $derived(kind === "investment" || featureOn(store.snapshot, "limits"));
   let formLabel = $derived(kind === "expense" ? "New Expense Category" : "New Investment Category");
   let form: HTMLFormElement;
+  let saving = $state(false);
 
-  function onSubmit(event: SubmitEvent): void {
+  async function onSubmit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    const data = new FormData(form);
-    void store.createCategory(kind, {
-      name: String(data.get("name") ?? ""),
-      cap: Number(data.get("cap") ?? 0),
-    });
+    if (saving) {
+      return;
+    }
+    saving = true;
+    try {
+      const data = new FormData(form);
+      await store.createCategory(kind, {
+        name: String(data.get("name") ?? ""),
+        cap: Number(data.get("cap") ?? 0),
+      });
+    } finally {
+      saving = false;
+    }
   }
 </script>
 

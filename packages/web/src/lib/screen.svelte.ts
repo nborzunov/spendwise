@@ -1,4 +1,5 @@
-import type { LedgerSnapshot, Month } from "@finance-tracker/domain";
+import type { Month } from "@finance-tracker/domain";
+import type { MonthView } from "./month-view";
 import { addMonths } from "./format";
 import {
   featureOn,
@@ -12,7 +13,7 @@ import {
 } from "./ledger";
 
 export function createScreen(deps: {
-  snapshot: () => LedgerSnapshot;
+  snapshot: () => MonthView;
   refresh: (month: Month) => Promise<void>;
   clearStatus: () => void;
 }) {

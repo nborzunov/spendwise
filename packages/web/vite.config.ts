@@ -12,7 +12,7 @@ const apiProxy = {
   "/auth": apiOrigin,
   "/me": apiOrigin,
   "/health": apiOrigin,
-  "/ledger": apiOrigin,
+  "/months": apiOrigin,
   "/expense-categories": apiOrigin,
   "/investment-categories": apiOrigin,
   "/categories": apiOrigin,

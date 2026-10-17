@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadLedger, requestSignOut, sendMutation } from "./api";
+import { loadMonthView, requestSignOut, sendMutation } from "./api";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -29,37 +29,70 @@ describe("requestSignOut", () => {
   });
 });
 
-describe("loadLedger", () => {
-  it("requests the current Month with credentials and returns the snapshot", async () => {
-    const snapshot = { month: { year: 2026, month: 9 } };
-    const spy = mockFetch(() => new Response(JSON.stringify(snapshot), { status: 200 }));
-    const result = await loadLedger();
-    expect(spy).toHaveBeenCalledWith("/ledger", { credentials: "include" });
-    expect(result).toEqual(snapshot);
+describe("loadMonthView", () => {
+  it("loads entity GETs and summary for the Month", async () => {
+    const month = { year: 2026, month: 9 };
+    const spy = mockFetch((url) => {
+      if (url.includes("/summary")) {
+        return new Response(
+          JSON.stringify({
+            month,
+            opening: 0,
+            remainder: 0,
+            closing: 0,
+            canSetOpening: true,
+            openingSet: false,
+            limits: [],
+            targets: [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/expense-categories")) {
+        return new Response(JSON.stringify({ categories: [] }), { status: 200 });
+      }
+      if (url.includes("/investment-categories")) {
+        return new Response(JSON.stringify({ categories: [] }), { status: 200 });
+      }
+      if (url.includes("/expenses")) {
+        return new Response(JSON.stringify({ expenses: [] }), { status: 200 });
+      }
+      if (url.includes("/investments")) {
+        return new Response(JSON.stringify({ investments: [] }), { status: 200 });
+      }
+      if (url.includes("/incomes")) {
+        return new Response(JSON.stringify({ incomes: [] }), { status: 200 });
+      }
+      if (url.includes("/features")) {
+        return new Response(JSON.stringify({ features: [] }), { status: 200 });
+      }
+      if (url.includes("/recurrent-income")) {
+        return new Response(JSON.stringify({ recurrentIncome: null }), { status: 200 });
+      }
+      return new Response("nope", { status: 404 });
+    });
+    const result = await loadMonthView(month);
+    expect(result?.month).toEqual(month);
+    expect(spy).toHaveBeenCalledWith("/months/2026/9/summary", { credentials: "include" });
+    expect(spy).not.toHaveBeenCalledWith("/ledger", expect.anything());
   });
 
-  it("adds the year/month query when a Month is given", async () => {
-    const spy = mockFetch(() => new Response("{}", { status: 200 }));
-    await loadLedger({ year: 2025, month: 3 });
-    expect(spy).toHaveBeenCalledWith("/ledger?year=2025&month=3", { credentials: "include" });
-  });
-
-  it("returns undefined when the response is not ok", async () => {
+  it("returns undefined when a required response is not ok", async () => {
     mockFetch(() => new Response("nope", { status: 401 }));
-    expect(await loadLedger()).toBeUndefined();
+    expect(await loadMonthView({ year: 2026, month: 9 })).toBeUndefined();
   });
 
   it("returns undefined when the network is unreachable", async () => {
     mockFetch(() => Promise.reject(new Error("offline")));
-    expect(await loadLedger()).toBeUndefined();
+    expect(await loadMonthView({ year: 2026, month: 9 })).toBeUndefined();
   });
 });
 
 describe("sendMutation", () => {
   it("sends JSON with credentials and reports success on 2xx", async () => {
-    const spy = mockFetch(() => new Response(null, { status: 204 }));
+    const spy = mockFetch(() => new Response("{}", { status: 200 }));
     const result = await sendMutation("/expenses", { method: "POST", body: { amount: 5 } });
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, body: {} });
     expect(spy).toHaveBeenCalledWith("/expenses", {
       method: "POST",
       credentials: "include",
@@ -69,7 +102,7 @@ describe("sendMutation", () => {
   });
 
   it("omits the JSON header and body when there is no body", async () => {
-    const spy = mockFetch(() => new Response(null, { status: 204 }));
+    const spy = mockFetch(() => new Response("{}", { status: 200 }));
     await sendMutation("/recurrent-income", { method: "DELETE" });
     expect(spy).toHaveBeenCalledWith("/recurrent-income", {
       method: "DELETE",
