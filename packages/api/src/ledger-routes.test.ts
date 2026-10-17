@@ -55,9 +55,14 @@ Deno.test("two Expenses saved at the same time both remain after a restart", asy
   const listed = await readMonth(restarted, { cookie });
   expect(listed.status).toBe(200);
   const body = (await listed.json()) as { expenses: { amount: number; description: string }[] };
-  expect(body.expenses.map((row) => [row.amount, row.description])).toEqual([
-    [12, "lidl"],
+  // Concurrent inserts do not promise list order — only that both rows survive.
+  expect(
+    body.expenses.map((row) => [row.amount, row.description]).sort((a, b) =>
+      String(a[1]).localeCompare(String(b[1]))
+    ),
+  ).toEqual([
     [4, "bread"],
+    [12, "lidl"],
   ]);
 });
 

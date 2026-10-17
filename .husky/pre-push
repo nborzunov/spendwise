@@ -1,1 +1,26 @@
+#!/usr/bin/env bash
+# Match `make test`: Node >=22 for Vitest/jsdom, and TEST_DATABASE_URL for API tests.
+set -euo pipefail
+
+if [ -s "$HOME/.nvm/nvm.sh" ]; then
+  # shellcheck disable=SC1091
+  . "$HOME/.nvm/nvm.sh"
+  nvm use 24 >/dev/null 2>&1 || nvm use 22 >/dev/null 2>&1 || true
+fi
+
+maj="$(node -p "process.versions.node.split('.')[0]")"
+if [ "$maj" -lt 22 ]; then
+  echo "Node >=22 required for web tests (got $(node -v)). Run: nvm use 24"
+  exit 1
+fi
+
+if [ -f .env ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . ./.env
+  set +a
+fi
+export TEST_DATABASE_URL="${TEST_DATABASE_URL:-postgresql://finance:finance@localhost:5434/finance}"
+
+echo "pre-push: $(node -v), TEST_DATABASE_URL set"
 npm test
