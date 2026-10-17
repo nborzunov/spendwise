@@ -9,6 +9,7 @@ import type {
   MonthSummary,
   RecurrentIncome,
 } from "@finance-tracker/domain";
+import { inMonth } from "@finance-tracker/domain";
 import type { QueryClient } from "@tanstack/svelte-query";
 import {
   fetchExpenseCategories,
@@ -51,29 +52,55 @@ export function patchMutationIntoCache(
   }
   if (body.expense && typeof body.expense === "object") {
     const expense = body.expense as Expense;
-    queryClient.setQueryData(queryKeys.expenses(month), (prev: Expense[] | undefined) =>
-      upsertById(prev, expense),
-    );
-    queryClient.setQueryData(
-      queryKeys.expenses(month, expense.categoryId),
-      (prev: Expense[] | undefined) => upsertById(prev, expense),
-    );
+    if (inMonth(expense.date, month)) {
+      queryClient.setQueryData(queryKeys.expenses(month), (prev: Expense[] | undefined) =>
+        upsertById(prev, expense),
+      );
+      queryClient.setQueryData(
+        queryKeys.expenses(month, expense.categoryId),
+        (prev: Expense[] | undefined) => upsertById(prev, expense),
+      );
+    } else {
+      queryClient.setQueryData(queryKeys.expenses(month), (prev: Expense[] | undefined) =>
+        removeById(prev, expense.id),
+      );
+      queryClient.setQueryData(
+        queryKeys.expenses(month, expense.categoryId),
+        (prev: Expense[] | undefined) => removeById(prev, expense.id),
+      );
+    }
   }
   if (body.investment && typeof body.investment === "object") {
     const investment = body.investment as Investment;
-    queryClient.setQueryData(queryKeys.investments(month), (prev: Investment[] | undefined) =>
-      upsertById(prev, investment),
-    );
-    queryClient.setQueryData(
-      queryKeys.investments(month, investment.categoryId),
-      (prev: Investment[] | undefined) => upsertById(prev, investment),
-    );
+    if (inMonth(investment.date, month)) {
+      queryClient.setQueryData(queryKeys.investments(month), (prev: Investment[] | undefined) =>
+        upsertById(prev, investment),
+      );
+      queryClient.setQueryData(
+        queryKeys.investments(month, investment.categoryId),
+        (prev: Investment[] | undefined) => upsertById(prev, investment),
+      );
+    } else {
+      queryClient.setQueryData(queryKeys.investments(month), (prev: Investment[] | undefined) =>
+        removeById(prev, investment.id),
+      );
+      queryClient.setQueryData(
+        queryKeys.investments(month, investment.categoryId),
+        (prev: Investment[] | undefined) => removeById(prev, investment.id),
+      );
+    }
   }
   if (body.income && typeof body.income === "object") {
     const income = body.income as Income;
-    queryClient.setQueryData(queryKeys.incomes(month), (prev: Income[] | undefined) =>
-      upsertById(prev, income),
-    );
+    if (inMonth(income.date, month)) {
+      queryClient.setQueryData(queryKeys.incomes(month), (prev: Income[] | undefined) =>
+        upsertById(prev, income),
+      );
+    } else {
+      queryClient.setQueryData(queryKeys.incomes(month), (prev: Income[] | undefined) =>
+        removeById(prev, income.id),
+      );
+    }
   }
   if (body.category && typeof body.category === "object") {
     const category = body.category as ExpenseCategory | InvestmentCategory;
@@ -182,9 +209,13 @@ export async function refetchAfterMutation(
   month: Month,
   options?: { categories?: boolean; allTransactions?: boolean },
 ): Promise<void> {
-  const summary = await fetchSummary(month);
+  // Features gate every screen; always refresh them (PATCH /features returns no body).
+  const [summary, features] = await Promise.all([fetchSummary(month), fetchFeatures()]);
   if (summary) {
     queryClient.setQueryData(queryKeys.summary(month), summary);
+  }
+  if (features) {
+    queryClient.setQueryData(queryKeys.features(), features);
   }
   if (options?.categories) {
     const [expenseCategories, investmentCategories] = await Promise.all([
@@ -199,11 +230,10 @@ export async function refetchAfterMutation(
     }
   }
   if (options?.allTransactions) {
-    const [expenses, investments, incomes, features, recurrentIncome] = await Promise.all([
+    const [expenses, investments, incomes, recurrentIncome] = await Promise.all([
       fetchExpenses(month),
       fetchInvestments(month),
       fetchIncomes(month),
-      fetchFeatures(),
       fetchRecurrentIncome(),
     ]);
     if (expenses) {
@@ -214,9 +244,6 @@ export async function refetchAfterMutation(
     }
     if (incomes) {
       queryClient.setQueryData(queryKeys.incomes(month), incomes);
-    }
-    if (features) {
-      queryClient.setQueryData(queryKeys.features(), features);
     }
     if (recurrentIncome !== undefined) {
       queryClient.setQueryData(queryKeys.recurrentIncome(), recurrentIncome);

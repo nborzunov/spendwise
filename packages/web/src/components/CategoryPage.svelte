@@ -19,8 +19,6 @@
 
   let { store }: { store: TicketStore } = $props();
 
-  let investment = $derived(store.categoryKind === "investment");
-
   const summaryQuery = createQuery(() => summaryQueryOptions(store.month));
   const expenseCategoriesQuery = createQuery(() => expenseCategoriesQueryOptions());
   const investmentCategoriesQuery = createQuery(() => investmentCategoriesQueryOptions());
@@ -29,15 +27,18 @@
   const expensesQuery = createQuery(() => expensesQueryOptions(store.month));
   const investmentsQuery = createQuery(() => investmentsQueryOptions(store.month));
 
+  // Resolve from either list so a kind change does not bounce to Month before
+  // followLoadedCategory updates store.categoryKind.
   let categoriesReady = $derived(
-    investment
-      ? investmentCategoriesQuery.data !== undefined
-      : expenseCategoriesQuery.data !== undefined,
+    expenseCategoriesQuery.data !== undefined && investmentCategoriesQuery.data !== undefined,
   );
   let category = $derived(
-    investment
-      ? investmentCategoriesQuery.data?.find((entry) => entry.id === store.categoryId)
-      : expenseCategoriesQuery.data?.find((entry) => entry.id === store.categoryId),
+    expenseCategoriesQuery.data?.find((entry) => entry.id === store.categoryId) ??
+      investmentCategoriesQuery.data?.find((entry) => entry.id === store.categoryId),
+  );
+  let investment = $derived(
+    Boolean(investmentCategoriesQuery.data?.some((entry) => entry.id === store.categoryId)) &&
+      !Boolean(expenseCategoriesQuery.data?.some((entry) => entry.id === store.categoryId)),
   );
 
   $effect(() => {

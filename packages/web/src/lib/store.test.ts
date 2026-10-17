@@ -445,3 +445,19 @@ describe("seedFromNetwork", () => {
     ).toEqual([]);
   });
 });
+
+describe("toggling a Feature", () => {
+  it("refetches Features into the query cache", async () => {
+    const { client, store } = clientFor();
+    fetchFeatures.mockResolvedValue([
+      { id: "limits", name: "Limits", enabled: false },
+      { id: "income", name: "Income", enabled: true },
+    ]);
+    await store.mutate("/features/limits", { method: "PATCH", body: { enabled: false } });
+    expect(fetchFeatures).toHaveBeenCalled();
+    expect(client.getQueryData(queryKeys.features())).toEqual([
+      { id: "limits", name: "Limits", enabled: false },
+      { id: "income", name: "Income", enabled: true },
+    ]);
+  });
+});

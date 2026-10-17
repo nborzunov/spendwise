@@ -37,12 +37,14 @@ export function createTicketStore(user: User, initial: MonthView, queryClient: Q
   });
 
   async function refresh(next: Month): Promise<void> {
-    month = next;
+    // Load the next Month's keys before flipping store.month so query-bound screens
+    // do not flash empty lists for the new key.
     await refetchAfterMutation(queryClient, next, {
       categories: true,
       allTransactions: true,
     });
     if (viewFromQueryCache(queryClient, next)) {
+      month = next;
       screen.followLoadedCategory();
       return;
     }

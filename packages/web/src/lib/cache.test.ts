@@ -56,6 +56,20 @@ describe("mutation cache patches", () => {
     ]);
   });
 
+  it("does not leave an Expense dated outside this Month in the Month list", () => {
+    const client = seedClient();
+    patchMutationIntoCache(client, month, {
+      expense: {
+        id: "e1",
+        categoryId: "c1",
+        amount: 10,
+        date: "2026-10-01",
+        description: "old",
+      },
+    });
+    expect(client.getQueryData(queryKeys.expenses(month))).toEqual([]);
+  });
+
   it("removes a deleted Expense from the Month list", () => {
     const client = seedClient();
     removeTransactionFromCache(client, month, "expense", "e1", "c1");
