@@ -4462,7 +4462,6 @@
           "dependencies": [
             "npm:@sveltejs/vite-plugin-svelte@^6.2.4",
             "npm:@tanstack/query-async-storage-persister@^5.104.3",
-            "npm:@tanstack/query-persist-client-core@^5.104.3",
             "npm:@tanstack/svelte-query-persist-client@^6.3.3",
             "npm:@tanstack/svelte-query@^6.3.3",
             "npm:@testing-library/jest-dom@^7.0.1",

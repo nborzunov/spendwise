@@ -62,15 +62,10 @@ export function resetTestDatabase(): Promise<void> {
 async function truncate(): Promise<void> {
   const client = await (resetPool as Pool).connect();
   try {
-    await client.query("BEGIN");
     await client.query("DROP TABLE IF EXISTS books CASCADE");
-    for (const table of TABLES) {
-      await client.query(`DELETE FROM ${table}`);
-    }
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
+    // One TRUNCATE with CASCADE avoids FK order races when another connection
+    // still holds rows from a just-finished test's pool.
+    await client.query(`TRUNCATE ${TABLES.join(", ")} CASCADE`);
   } finally {
     client.release();
   }
