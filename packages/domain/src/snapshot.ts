@@ -37,7 +37,7 @@ export type MonthSummary = {
   targets: MonthTarget[];
 };
 
-/** Full Month composition for viewMonth and domain tests. Not a transport contract. */
+/** Month composition from books (viewMonth) or entity+summary parts (composeMonthView). Not an API snapshot. */
 export type ComposedMonth = {
   month: Month;
   categories: ExpenseCategory[];
@@ -68,6 +68,45 @@ export function monthSummaryOf(composed: ComposedMonth): MonthSummary {
     openingSet: composed.openingSet,
     limits: composed.limits,
     targets: composed.targets,
+  };
+}
+
+/** Assemble a Month from entity GETs + summary. Clients fetch; domain only shapes. */
+export function composeMonthView(parts: {
+  summary: MonthSummary;
+  expenseCategories: ExpenseCategory[];
+  investmentCategories: InvestmentCategory[];
+  expenses: Expense[];
+  investments: Investment[];
+  incomes: Income[];
+  recurrentIncome: RecurrentIncome | null;
+  features: Feature[];
+}): ComposedMonth {
+  const categories = categoriesInMonth(parts.expenseCategories, parts.expenses);
+  const investmentCategories = categoriesInMonth(
+    parts.investmentCategories,
+    parts.investments,
+  );
+  return {
+    month: parts.summary.month,
+    categories,
+    investmentCategories,
+    archivedCategories: parts.expenseCategories.filter((category) => category.archived),
+    archivedInvestmentCategories: parts.investmentCategories.filter(
+      (category) => category.archived,
+    ),
+    expenses: parts.expenses,
+    investments: parts.investments,
+    incomes: parts.incomes,
+    recurrentIncome: parts.recurrentIncome,
+    opening: parts.summary.opening,
+    remainder: parts.summary.remainder,
+    closing: parts.summary.closing,
+    canSetOpening: parts.summary.canSetOpening,
+    openingSet: parts.summary.openingSet,
+    limits: parts.summary.limits,
+    targets: parts.summary.targets,
+    features: parts.features,
   };
 }
 

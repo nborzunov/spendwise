@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { Feature, User } from "@finance-tracker/domain";
-import type { MonthView } from "../lib/month-view";
+import type { MonthView } from "../../lib/month-view";
 import { render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTicketStore } from "../../lib/store.svelte";

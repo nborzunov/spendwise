@@ -12,7 +12,6 @@
     "npm:@playwright/test@^1.62.1": "1.63.0",
     "npm:@sveltejs/vite-plugin-svelte@^6.2.4": "6.2.4_svelte@5.57.1_vite@7.3.6_@types+node@26.6.3",
     "npm:@tanstack/query-async-storage-persister@^5.104.3": "5.104.3",
-    "npm:@tanstack/query-persist-client-core@^5.104.3": "5.104.3",
     "npm:@tanstack/svelte-query-persist-client@^6.3.3": "6.3.3_@tanstack+svelte-query@6.3.3_svelte@5.57.1",
     "npm:@tanstack/svelte-query@^6.3.3": "6.3.3_svelte@5.57.1",
     "npm:@testing-library/jest-dom@^7.0.1": "7.0.1_vitest@3.2.7_@types+node@26.6.3",

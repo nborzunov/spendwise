@@ -63,5 +63,5 @@ export {
 } from "./limits.ts";
 export type { Month } from "./month.ts";
 export { inMonth, monthInTimezone } from "./month.ts";
-export type { MonthSummary } from "./snapshot.ts";
-export { monthSummaryOf, viewMonth } from "./snapshot.ts";
+export type { ComposedMonth, MonthSummary } from "./snapshot.ts";
+export { composeMonthView, monthSummaryOf, viewMonth } from "./snapshot.ts";

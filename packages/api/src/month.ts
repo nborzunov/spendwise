@@ -19,7 +19,7 @@ import type { BooksStore } from "./books-store.ts";
 import type { Database } from "./database.ts";
 import { persistLimitChanges, persistTargetChanges } from "./month-amounts.ts";
 
-export async function openMonth(
+export async function openMonthSummary(
   db: Database,
   userId: string,
   timezone: string,
@@ -35,8 +35,6 @@ export async function openMonth(
     return monthSummaryOf(viewed.snapshot);
   });
 }
-
-export const openMonthSummary = openMonth;
 
 /** Pure Month lists — no Limit/Target materialisation. */
 export async function listMonthExpenses(

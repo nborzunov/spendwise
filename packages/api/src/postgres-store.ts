@@ -103,15 +103,24 @@ export function postgresStore(url: string): BooksStore & Database {
   };
 }
 
+async function categoryExistsIn(
+  client: PoolClient,
+  table: "expense_categories" | "investment_categories",
+  userId: string,
+  categoryId: string,
+): Promise<boolean> {
+  const result = await client.query(
+    `SELECT 1 FROM ${table} WHERE user_id = $1 AND id = $2`,
+    [userId, categoryId],
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
 function makeTx(client: PoolClient): Tx {
   return {
     expenses: {
       async categoryExists(userId, categoryId) {
-        const result = await client.query(
-          "SELECT 1 FROM expense_categories WHERE user_id = $1 AND id = $2",
-          [userId, categoryId],
-        );
-        return (result.rowCount ?? 0) > 0;
+        return categoryExistsIn(client, "expense_categories", userId, categoryId);
       },
       async find(userId, id) {
         const result = await client.query<{
@@ -238,11 +247,7 @@ function makeTx(client: PoolClient): Tx {
     },
     investments: {
       async categoryExists(userId, categoryId) {
-        const result = await client.query(
-          "SELECT 1 FROM investment_categories WHERE user_id = $1 AND id = $2",
-          [userId, categoryId],
-        );
-        return (result.rowCount ?? 0) > 0;
+        return categoryExistsIn(client, "investment_categories", userId, categoryId);
       },
       async find(userId, id) {
         const result = await client.query<{
