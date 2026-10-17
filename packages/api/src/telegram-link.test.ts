@@ -1,7 +1,6 @@
 import { expect } from "jsr:@std/expect";
 import { createApp } from "./app.ts";
-import { fakeDatabase } from "./fake-database.ts";
-import { postgresStore } from "./postgres-store.ts";
+import { createTestStore } from "./test-store.ts";
 
 const BOT_TOKEN = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw";
 const BOT_CREDENTIAL = "bot-credential-test";
@@ -72,12 +71,10 @@ Deno.test("a supplied chat id does not replace the verified User", async () => {
 
 Deno.test("a day-old Telegram payload links nothing", async () => {
   const mailer = recordingMailer();
-  const app = createApp({
-    mailer,
+  const app = createApp({ mailer,
     now: () => new Date((1750000000 + 86_400 + 60) * 1000),
     botToken: BOT_TOKEN,
-    botCredential: BOT_CREDENTIAL,
-  });
+    botCredential: BOT_CREDENTIAL, store: await createTestStore() });
   const cookie = await signIn(app, mailer, "ada@example.com");
   const stale = await link(app, cookie, ADA_INIT);
   expect(stale.status).toBe(401);
@@ -86,7 +83,7 @@ Deno.test("a day-old Telegram payload links nothing", async () => {
 
 Deno.test("linking the same User again stays quiet", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
+  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL, store: await createTestStore() });
   const ada = await signIn(app, mailer, "ada@example.com");
   await createCategory(app, ada, "Groceries");
   expect((await link(app, ada, ADA_INIT)).status).toBe(200);
@@ -99,7 +96,7 @@ Deno.test("linking the same User again stays quiet", async () => {
 
 Deno.test("signing in as someone else moves the chat", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
+  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL, store: await createTestStore() });
   const ada = await signIn(app, mailer, "ada@example.com");
   await createCategory(app, ada, "Groceries");
   expect((await link(app, ada, ADA_INIT)).status).toBe(200);
@@ -119,7 +116,7 @@ Deno.test("signing in as someone else moves the chat", async () => {
 
 Deno.test("another chat keeps its own books", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
+  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL, store: await createTestStore() });
   const ada = await signIn(app, mailer, "ada@example.com");
   const bob = await signIn(app, mailer, "bob@example.com");
   await createCategory(app, ada, "Groceries");
@@ -139,7 +136,7 @@ Deno.test("another chat keeps its own books", async () => {
 
 Deno.test("an unlinked chat id is rejected", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
+  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL, store: await createTestStore() });
   const ada = await signIn(app, mailer, "ada@example.com");
   await link(app, ada, ADA_INIT);
 
@@ -148,7 +145,7 @@ Deno.test("an unlinked chat id is rejected", async () => {
 
 Deno.test("an id without the bot credential is rejected", async () => {
   const mailer = recordingMailer();
-  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
+  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL, store: await createTestStore() });
   const ada = await signIn(app, mailer, "ada@example.com");
   await link(app, ada, ADA_INIT);
 
@@ -163,7 +160,7 @@ Deno.test("an id without the bot credential is rejected", async () => {
 });
 
 Deno.test("a linked chat still reaches the ledger after the API restarts", async () => {
-  const store = fakeDatabase();
+  const store = await createTestStore();
   const mailer = recordingMailer();
   const first = createApp({
     mailer,
@@ -192,41 +189,6 @@ Deno.test("a linked chat still reaches the ledger after the API restarts", async
   });
 });
 
-Deno.test({
-  name: "a linked chat still reaches the ledger after the API restarts on Postgres",
-  ignore: !Deno.env.get("TEST_DATABASE_URL"),
-  fn: async () => {
-    const store = postgresStore(Deno.env.get("TEST_DATABASE_URL") as string);
-    const mailer = recordingMailer();
-    const email = `ada-${crypto.randomUUID()}@example.com`;
-    const first = createApp({
-      mailer,
-      now,
-      store,
-      sessionSecret: "test-session-secret",
-      botToken: BOT_TOKEN,
-      botCredential: BOT_CREDENTIAL,
-    });
-    const cookie = await signIn(first, mailer, email);
-    await createCategory(first, cookie, "Groceries");
-    expect((await link(first, cookie, ADA_INIT)).status).toBe(200);
-
-    const restarted = createApp({
-      mailer: recordingMailer(),
-      now,
-      store,
-      sessionSecret: "test-session-secret",
-      botToken: BOT_TOKEN,
-      botCredential: BOT_CREDENTIAL,
-    });
-    const listed = await restarted.request("/ledger", { headers: bot("4242") });
-    expect(listed.status).toBe(200);
-    expect(await listed.json()).toMatchObject({
-      categories: [expect.objectContaining({ name: "Groceries" })],
-    });
-  },
-});
-
 function bot(telegramUserId: string): Record<string, string> {
   return {
     authorization: `Bearer ${BOT_CREDENTIAL}`,
@@ -236,7 +198,13 @@ function bot(telegramUserId: string): Record<string, string> {
 
 async function signedIn(email: string) {
   const mailer = recordingMailer();
-  const app = createApp({ mailer, now, botToken: BOT_TOKEN, botCredential: BOT_CREDENTIAL });
+  const app = createApp({
+    mailer,
+    now,
+    botToken: BOT_TOKEN,
+    botCredential: BOT_CREDENTIAL,
+    store: await createTestStore(),
+  });
   return { app, cookie: await signIn(app, mailer, email) };
 }
 

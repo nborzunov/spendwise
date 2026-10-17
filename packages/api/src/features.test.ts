@@ -1,11 +1,11 @@
 import { UnknownFeatureError } from "@finance-tracker/domain";
 import { expect } from "jsr:@std/expect";
-import { fakeDatabase } from "./fake-database.ts";
+import { createTestStore } from "./test-store.ts";
 import { setFeature } from "./features.ts";
 import { seedBooks } from "./seed-books.ts";
 
 Deno.test("turning a Feature off stores it as disabled", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", emptyBooksSeed());
 
   await setFeature(db, "ada", "limits", false);
@@ -14,7 +14,7 @@ Deno.test("turning a Feature off stores it as disabled", async () => {
 });
 
 Deno.test("turning a Feature on clears it from disabled", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", {
     ...emptyBooksSeed(),
     disabledFeatures: ["limits", "income"],
@@ -26,15 +26,15 @@ Deno.test("turning a Feature on clears it from disabled", async () => {
 });
 
 Deno.test("an unknown Feature toggle is refused and nothing is saved", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", emptyBooksSeed());
 
   await expect(setFeature(db, "ada", "auth", false)).rejects.toThrow(UnknownFeatureError);
-  expect((await db.loadBooks("ada"))?.disabledFeatures).toEqual([]);
+  expect((await db.loadBooks("ada"))?.disabledFeatures ?? []).toEqual([]);
 });
 
 Deno.test("repeating a Feature toggle with the same key applies once", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", emptyBooksSeed());
 
   await setFeature(db, "ada", "limits", false, "key-feat");

@@ -6,30 +6,31 @@ The domain package is the ledger. The API serves it and stores each User's books
 
 ## Local development
 
-1. Copy `.env.example` to `.env` and set `BOT_TOKEN`, `BOT_CREDENTIAL`, and `SESSION_SECRET`.
-2. Start Postgres if you want a saved ledger (`docker compose up db`). Without `DATABASE_URL`, the API keeps books in memory.
+1. Copy `.env.example` to `.env` and set `BOT_TOKEN`, `BOT_CREDENTIAL`, `SESSION_SECRET`, and `DATABASE_URL`.
+2. Start the durable ledger database: `docker compose up -d db` (port 5433). The API requires `DATABASE_URL` and will not fall back to memory.
 3. Start the API and the web app:
 
 ```bash
-npm run dev:api
-npm run dev --workspace=@finance-tracker/web
+make dev
 ```
 
-The web app is at `http://127.0.0.1:5173/`. Sign-in codes print on the API console unless Resend is configured.
+The web app is at `http://127.0.0.1:5173/`. Sign-in codes print on the API console unless Resend is configured. `make` lists other targets (`stop`, `lint`, `typecheck`, `build`, `test`, `test-e2e`, `architecture-report`, `bot`).
 
 4. Start the Telegram bot in another terminal:
 
 ```bash
-npm run dev:bot
+make bot
 ```
 
 `WEB_ORIGIN` is the page the sign-in button opens. `API_ORIGIN` is the ledger the bot calls. `BOT_CREDENTIAL` must match on the API and the bot.
 
 ## Tests
 
+Tests use a separate Postgres (`docker compose up -d db-test`, port 5434) via `TEST_DATABASE_URL`. That database is wiped between cases and must not be your personal ledger volume.
+
 ```bash
-npm test
-npm run test:e2e
+make test
+make test-e2e
 ```
 
 ## Architecture report
@@ -49,7 +50,8 @@ Open `architecture-report/index.html`. CI regenerates the same folder on every p
 | `BOT_TOKEN` | production, and to link a chat | — | Telegram bot token. Verifies the sign-in payload. |
 | `BOT_CREDENTIAL` | production, and for the bot | — | Shared secret. The bot sends it with the Telegram id. |
 | `SESSION_SECRET` | production | dev default locally | Signs the web session cookie. |
-| `DATABASE_URL` | production | memory store locally | Postgres for users, books, and chat links. |
+| `DATABASE_URL` | yes (API) | — | Postgres for users, books, and chat links. |
+| `TEST_DATABASE_URL` | tests / e2e | — | Separate Postgres wiped by the test harness (`db-test` on 5434 locally). |
 | `RESEND_API_KEY` | production | — | Sends the email code. |
 | `MAIL_FROM` | production | — | From address for that code. |
 | `APP_ORIGIN` | no | — | CORS origin for the web app. |

@@ -1,7 +1,15 @@
 import type { Books } from "@finance-tracker/domain";
+import type { BooksStore } from "./books-store.ts";
 import type { Database } from "./database.ts";
 
-export async function seedBooks(db: Database, userId: string, books: Books): Promise<void> {
+export async function seedBooks(
+  db: BooksStore & Database,
+  userId: string,
+  books: Books,
+): Promise<void> {
+  if (!(await db.loadUserById(userId))) {
+    await db.saveUser({ id: userId, email: `${userId}@test.local`, timezone: "UTC" });
+  }
   await db.transaction(async (tx) => {
     await tx.categories.replaceExpense(userId, books.categories);
     await tx.categories.replaceInvestment(userId, books.investmentCategories);

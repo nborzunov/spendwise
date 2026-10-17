@@ -11,11 +11,11 @@ import {
   reorderCategories,
   setCategoryArchived,
 } from "./categories.ts";
-import { fakeDatabase } from "./fake-database.ts";
+import { createTestStore } from "./test-store.ts";
 import { seedBooks } from "./seed-books.ts";
 
 Deno.test("creating an Expense Category stores its name and default Limit", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", emptyBooksSeed());
 
   const saved = await createExpenseCategory(db, "ada", { name: "Groceries", defaultLimit: 400 });
@@ -30,7 +30,7 @@ Deno.test("creating an Expense Category stores its name and default Limit", asyn
 });
 
 Deno.test("editing an Expense Category replaces that row", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", {
     ...emptyBooksSeed(),
     categories: [{ id: "1", name: "Groceries", defaultLimit: 400, archived: false }],
@@ -47,15 +47,15 @@ Deno.test("editing an Expense Category replaces that row", async () => {
 });
 
 Deno.test("a blank Category name is refused and nothing is saved", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", emptyBooksSeed());
 
   await expect(createExpenseCategory(db, "ada", { name: "  " })).rejects.toThrow(InvalidNameError);
-  expect((await db.loadBooks("ada"))?.categories).toEqual([]);
+  expect((await db.loadBooks("ada"))?.categories ?? []).toEqual([]);
 });
 
 Deno.test("a duplicate Expense Category name is refused", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", {
     ...emptyBooksSeed(),
     categories: [{ id: "1", name: "Groceries", defaultLimit: 0, archived: false }],
@@ -67,7 +67,7 @@ Deno.test("a duplicate Expense Category name is refused", async () => {
 });
 
 Deno.test("creating an Investment Category stores its default Target", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", emptyBooksSeed());
 
   const saved = await createInvestmentCategory(db, "ada", { name: "ETFs", defaultTarget: 500 });
@@ -81,7 +81,7 @@ Deno.test("creating an Investment Category stores its default Target", async () 
 });
 
 Deno.test("reordering Categories of one kind stores the new order", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", {
     ...emptyBooksSeed(),
     categories: [
@@ -101,7 +101,7 @@ Deno.test("reordering Categories of one kind stores the new order", async () => 
 });
 
 Deno.test("archiving a Category marks it archived", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", {
     ...emptyBooksSeed(),
     categories: [{ id: "1", name: "Gym", defaultLimit: 0, archived: false }],
@@ -113,14 +113,14 @@ Deno.test("archiving a Category marks it archived", async () => {
 });
 
 Deno.test("archiving an unknown Category is refused", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", emptyBooksSeed());
 
   await expect(setCategoryArchived(db, "ada", "nope", true)).rejects.toThrow(UnknownCategoryError);
 });
 
 Deno.test("repeating create with the same key returns the first Category", async () => {
-  const db = fakeDatabase();
+  const db = await createTestStore();
   await seedBooks(db, "ada", emptyBooksSeed());
 
   const first = await createExpenseCategory(db, "ada", { name: "Groceries" }, "key-cat");
