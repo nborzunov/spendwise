@@ -1,5 +1,4 @@
-import type { Month } from "@finance-tracker/domain";
-import type { MonthView } from "./month-view";
+import type { Feature, Month } from "@finance-tracker/domain";
 import { sendMutation, type MutationRequest } from "./api";
 import { featureOn } from "./ledger";
 import type { Screen } from "./screen.svelte";
@@ -19,7 +18,8 @@ type AfterMutation = (options?: {
 }) => Promise<void>;
 
 export function createMutations(deps: {
-  snapshot: () => MonthView;
+  month: () => Month;
+  features: () => readonly Feature[];
   clearStatus: () => void;
   setStatus: (message: string) => void;
   screen: Screen;
@@ -81,7 +81,7 @@ export function createMutations(deps: {
         { deferRefresh: true },
       );
     }
-    const limitsOn = featureOn(deps.snapshot(), "limits");
+    const limitsOn = featureOn(deps.features(), "limits");
     return mutate(
       `/expense-categories/${categoryId}`,
       {
@@ -107,7 +107,7 @@ export function createMutations(deps: {
         { deferRefresh: true },
       );
     }
-    if (!featureOn(deps.snapshot(), "limits")) {
+    if (!featureOn(deps.features(), "limits")) {
       return true;
     }
     return mutate(
@@ -157,7 +157,7 @@ export function createMutations(deps: {
       defaultCap: number;
       kind?: "expense" | "investment";
     }): Promise<void> {
-      const month = deps.snapshot().month;
+      const month = deps.month();
       const kind = input.kind ?? deps.screen.categoryKind;
       const categoryId = deps.screen.categoryId;
       const kindChange = await recordKindChange(categoryId, kind);
@@ -281,7 +281,7 @@ export function createMutations(deps: {
           return;
         }
         const body: Record<string, unknown> = { name: input.name };
-        if (featureOn(deps.snapshot(), "limits")) {
+        if (featureOn(deps.features(), "limits")) {
           body.defaultLimit = cap;
         }
         await mutate("/expense-categories", { method: "POST", body }, { reloadCategories: true });

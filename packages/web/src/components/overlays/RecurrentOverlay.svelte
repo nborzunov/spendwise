@@ -1,12 +1,15 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
   import Cmd from "../Cmd.svelte";
   import Dash from "../Dash.svelte";
   import OverlayTitle from "./OverlayTitle.svelte";
+  import { recurrentIncomeQueryOptions } from "../../lib/queries";
   import type { TicketStore } from "../../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
 
-  let recurrent = $derived(store.snapshot.recurrentIncome);
+  const recurrentQuery = createQuery(() => recurrentIncomeQueryOptions());
+  let recurrent = $derived(recurrentQuery.data ?? null);
   let form: HTMLFormElement;
 
   function onSubmit(event: SubmitEvent): void {

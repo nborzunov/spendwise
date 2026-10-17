@@ -1,19 +1,32 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
   import Dash from "../Dash.svelte";
   import OverlayTitle from "./OverlayTitle.svelte";
+  import {
+    expenseCategoriesQueryOptions,
+    investmentCategoriesQueryOptions,
+  } from "../../lib/queries";
   import type { TicketStore } from "../../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
 
-  let s = $derived(store.snapshot);
+  const expenseCategoriesQuery = createQuery(() => expenseCategoriesQueryOptions());
+  const investmentCategoriesQuery = createQuery(() => investmentCategoriesQueryOptions());
+
+  let archivedCategories = $derived(
+    (expenseCategoriesQuery.data ?? []).filter((category) => category.archived),
+  );
+  let archivedInvestmentCategories = $derived(
+    (investmentCategoriesQuery.data ?? []).filter((category) => category.archived),
+  );
 </script>
 
 <OverlayTitle {store} title="ARCHIVED" />
 <Dash />
 
-{#if s.archivedCategories.length > 0}
+{#if archivedCategories.length > 0}
   <p class="muted">Expense</p>
-  {#each s.archivedCategories as category (category.id)}
+  {#each archivedCategories as category (category.id)}
     <button
       type="button"
       class="line row"
@@ -25,9 +38,9 @@
   {/each}
 {/if}
 
-{#if s.archivedInvestmentCategories.length > 0}
+{#if archivedInvestmentCategories.length > 0}
   <p class="muted">Investment</p>
-  {#each s.archivedInvestmentCategories as category (category.id)}
+  {#each archivedInvestmentCategories as category (category.id)}
     <button
       type="button"
       class="line row"

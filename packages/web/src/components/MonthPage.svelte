@@ -6,70 +6,70 @@
   import Nav from "./Nav.svelte";
   import MonthHead from "./MonthHead.svelte";
   import Footer from "./Footer.svelte";
-  import { fetchExpenseCategories, fetchInvestmentCategories, fetchSummary } from "../lib/api";
   import { money } from "../lib/format";
   import { featureOn, investedIn, spentIn } from "../lib/ledger";
-  import { queryKeys } from "../lib/query-keys";
+  import {
+    expenseCategoriesQueryOptions,
+    expensesQueryOptions,
+    featuresQueryOptions,
+    investmentCategoriesQueryOptions,
+    investmentsQueryOptions,
+    summaryQueryOptions,
+  } from "../lib/queries";
   import type { TicketStore } from "../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
 
-  // Month screen owns its entity + summary queries; store.snapshot stays a mutation fallback.
-  const summaryQuery = createQuery(() => ({
-    queryKey: queryKeys.summary(store.month),
-    queryFn: () => fetchSummary(store.month),
-  }));
-  const expenseCategoriesQuery = createQuery(() => ({
-    queryKey: queryKeys.expenseCategories(),
-    queryFn: () => fetchExpenseCategories(),
-  }));
-  const investmentCategoriesQuery = createQuery(() => ({
-    queryKey: queryKeys.investmentCategories(),
-    queryFn: () => fetchInvestmentCategories(),
-  }));
+  const summaryQuery = createQuery(() => summaryQueryOptions(store.month));
+  const expenseCategoriesQuery = createQuery(() => expenseCategoriesQueryOptions());
+  const investmentCategoriesQuery = createQuery(() => investmentCategoriesQueryOptions());
+  const expensesQuery = createQuery(() => expensesQueryOptions(store.month));
+  const investmentsQuery = createQuery(() => investmentsQueryOptions(store.month));
+  const featuresQuery = createQuery(() => featuresQueryOptions());
 
-  let s = $derived(store.snapshot);
-  let limitsOn = $derived(featureOn(s, "limits"));
-  let investmentsOn = $derived(featureOn(s, "investments"));
-  // Prefer entity/summary queries; store.snapshot is the mutation/offline fallback.
+  let features = $derived(featuresQuery.data ?? []);
+  let limitsOn = $derived(featureOn(features, "limits"));
+  let investmentsOn = $derived(featureOn(features, "investments"));
+  let expenses = $derived(expensesQuery.data ?? []);
+  let investments = $derived(investmentsQuery.data ?? []);
   let summary = $derived({
-    limits: summaryQuery.data?.limits ?? s.limits,
-    targets: summaryQuery.data?.targets ?? s.targets,
+    limits: summaryQuery.data?.limits ?? [],
+    targets: summaryQuery.data?.targets ?? [],
   });
   let expenseCategories = $derived(
     expenseCategoriesQuery.data
-      ? categoriesInMonth(expenseCategoriesQuery.data, s.expenses)
-      : s.categories,
+      ? categoriesInMonth(expenseCategoriesQuery.data, expenses)
+      : [],
   );
   let investmentCategories = $derived(
     investmentCategoriesQuery.data
-      ? categoriesInMonth(investmentCategoriesQuery.data, s.investments)
-      : s.investmentCategories,
+      ? categoriesInMonth(investmentCategoriesQuery.data, investments)
+      : [],
   );
 
   function expenseAmount(categoryId: string): string {
     const cap = summary.limits.find((entry) => entry.categoryId === categoryId);
     return limitsOn && cap
       ? `${money(cap.spent)} / ${money(cap.limit)}`
-      : money(spentIn(s, categoryId));
+      : money(spentIn(expenses, categoryId));
   }
 
   function investmentAmount(categoryId: string): string {
     const cap = summary.targets.find((entry) => entry.categoryId === categoryId);
     return cap
       ? `${money(cap.invested)} / ${money(cap.target)}`
-      : money(investedIn(s, categoryId));
+      : money(investedIn(investments, categoryId));
   }
 
   function expenseTone(categoryId: string): string {
     if (limitsOn && summary.limits.find((entry) => entry.categoryId === categoryId)?.overspend) {
       return "over";
     }
-    return spentIn(s, categoryId) === 0 ? "idle" : "";
+    return spentIn(expenses, categoryId) === 0 ? "idle" : "";
   }
 
   function investmentTone(categoryId: string): string {
-    return investedIn(s, categoryId) === 0 ? "idle" : "";
+    return investedIn(investments, categoryId) === 0 ? "idle" : "";
   }
 
   let reordering = $state<"expense" | "investment" | null>(null);

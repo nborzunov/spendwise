@@ -1,18 +1,26 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/svelte";
+import { screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Feature, User } from "@finance-tracker/domain";
 import type { MonthView } from "../lib/month-view";
-import { createTicketStore } from "../lib/store.svelte";
+import { renderWithQuery } from "../lib/render-with-query";
 import MonthPage from "./MonthPage.svelte";
 
 const { loadMonthView, sendMutation } = vi.hoisted(() => ({
   loadMonthView: vi.fn(),
   sendMutation: vi.fn(),
 }));
-vi.mock("../lib/api", () => ({ loadMonthView, sendMutation }));
-vi.mock("@tanstack/svelte-query", () => ({
-  createQuery: () => ({ data: undefined, isPending: false, isError: false }),
+vi.mock("../lib/api", () => ({
+  loadMonthView,
+  sendMutation,
+  fetchSummary: vi.fn(),
+  fetchExpenseCategories: vi.fn(),
+  fetchInvestmentCategories: vi.fn(),
+  fetchExpenses: vi.fn(),
+  fetchInvestments: vi.fn(),
+  fetchIncomes: vi.fn(),
+  fetchFeatures: vi.fn(),
+  fetchRecurrentIncome: vi.fn(),
 }));
 
 const user: User = { id: "u1", email: "ada@example.com", timezone: "UTC" };
@@ -49,7 +57,7 @@ function makeSnapshot(overrides: Partial<MonthView> = {}): MonthView {
 }
 
 function renderMonth(snapshot: MonthView) {
-  return render(MonthPage, { props: { store: createTicketStore(user, snapshot) } });
+  return renderWithQuery(MonthPage, user, snapshot);
 }
 
 beforeEach(() => {

@@ -1,18 +1,30 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
   import Cmd from "../Cmd.svelte";
   import Dash from "../Dash.svelte";
   import OverlayTitle from "./OverlayTitle.svelte";
   import { defaultDate } from "../../lib/format";
   import { featureOn, liveCategories, pickEquals, type Pick } from "../../lib/ledger";
+  import {
+    expenseCategoriesQueryOptions,
+    featuresQueryOptions,
+    investmentCategoriesQueryOptions,
+  } from "../../lib/queries";
   import type { TicketStore } from "../../lib/store.svelte";
 
   let { store }: { store: TicketStore } = $props();
 
+  const expenseCategoriesQuery = createQuery(() => expenseCategoriesQueryOptions());
+  const investmentCategoriesQuery = createQuery(() => investmentCategoriesQueryOptions());
+  const featuresQuery = createQuery(() => featuresQueryOptions());
+
   store.ensurePick();
 
-  let s = $derived(store.snapshot);
-  let investmentsOn = $derived(featureOn(s, "investments"));
-  let incomeOn = $derived(featureOn(s, "income"));
+  let features = $derived(featuresQuery.data ?? []);
+  let investmentsOn = $derived(featureOn(features, "investments"));
+  let incomeOn = $derived(featureOn(features, "income"));
+  let expenseCategories = $derived(liveCategories(expenseCategoriesQuery.data ?? []));
+  let investmentCategories = $derived(liveCategories(investmentCategoriesQuery.data ?? []));
 
   let submitLabel = $derived(
     store.pick?.kind === "income"
@@ -68,10 +80,10 @@
 <OverlayTitle {store} title="ADD" />
 
 <Dash />
-{#if liveCategories(s.categories).length === 0}
+{#if expenseCategories.length === 0}
   <p class="empty">No Expense Categories.</p>
 {:else}
-  {#each liveCategories(s.categories) as category (category.id)}
+  {#each expenseCategories as category (category.id)}
     <button
       type="button"
       class="line choice"
@@ -84,9 +96,9 @@
   {/each}
 {/if}
 
-{#if investmentsOn && liveCategories(s.investmentCategories).length > 0}
+{#if investmentsOn && investmentCategories.length > 0}
   <Dash />
-  {#each liveCategories(s.investmentCategories) as category (category.id)}
+  {#each investmentCategories as category (category.id)}
     <button
       type="button"
       class="line choice"
@@ -117,7 +129,7 @@
 <form bind:this={form} aria-label="Add Transaction" onpointerdown={captureFields} onsubmit={onSubmit}>
   <label>Amount<input type="text" name="amount" inputmode="decimal" autocomplete="off" /></label>
   <label
-    >Date<input type="date" name="date" required value={defaultDate(s.month, store.user.timezone)} /></label
+    >Date<input type="date" name="date" required value={defaultDate(store.month, store.user.timezone)} /></label
   >
   <label>Description<input type="text" name="description" autocomplete="off" /></label>
   <div class="actions">

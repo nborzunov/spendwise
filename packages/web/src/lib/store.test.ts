@@ -1,24 +1,31 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { User } from "@finance-tracker/domain";
-import type { MonthView } from "./month-view";
-
+import type { Expense, ExpenseCategory, Feature, User } from "@finance-tracker/domain";
 import { QueryClient } from "@tanstack/svelte-query";
+import type { MonthView } from "./month-view";
+import { queryKeys } from "./query-keys";
 
 const loadMonthView = vi.fn();
 const sendMutation = vi.fn();
 const fetchSummary = vi.fn();
+const fetchExpenseCategories = vi.fn();
+const fetchInvestmentCategories = vi.fn();
+const fetchExpenses = vi.fn();
+const fetchInvestments = vi.fn();
+const fetchIncomes = vi.fn();
+const fetchFeatures = vi.fn();
+const fetchRecurrentIncome = vi.fn();
 vi.mock("./api", () => ({
   loadMonthView: (...args: unknown[]) => loadMonthView(...args),
   sendMutation: (...args: unknown[]) => sendMutation(...args),
   fetchSummary: (...args: unknown[]) => fetchSummary(...args),
-  fetchExpenseCategories: vi.fn(),
-  fetchInvestmentCategories: vi.fn(),
-  fetchExpenses: vi.fn(),
-  fetchInvestments: vi.fn(),
-  fetchIncomes: vi.fn(),
-  fetchFeatures: vi.fn(),
-  fetchRecurrentIncome: vi.fn(),
+  fetchExpenseCategories: (...args: unknown[]) => fetchExpenseCategories(...args),
+  fetchInvestmentCategories: (...args: unknown[]) => fetchInvestmentCategories(...args),
+  fetchExpenses: (...args: unknown[]) => fetchExpenses(...args),
+  fetchInvestments: (...args: unknown[]) => fetchInvestments(...args),
+  fetchIncomes: (...args: unknown[]) => fetchIncomes(...args),
+  fetchFeatures: (...args: unknown[]) => fetchFeatures(...args),
+  fetchRecurrentIncome: (...args: unknown[]) => fetchRecurrentIncome(...args),
 }));
 
 const { createTicketStore } = await import("./store.svelte");
@@ -54,12 +61,49 @@ function makeSnapshot(overrides: Partial<MonthView> = {}): MonthView {
   };
 }
 
+function clientFor(view: MonthView = makeSnapshot()) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const store = createTicketStore(user, view, client);
+  return { client, store };
+}
+
+function mirrorFetchers(view: MonthView): void {
+  fetchSummary.mockResolvedValue({
+    month: view.month,
+    opening: view.opening,
+    remainder: view.remainder,
+    closing: view.closing,
+    canSetOpening: view.canSetOpening,
+    openingSet: view.openingSet,
+    limits: view.limits,
+    targets: view.targets,
+  });
+  fetchExpenseCategories.mockResolvedValue([...view.categories, ...view.archivedCategories]);
+  fetchInvestmentCategories.mockResolvedValue([
+    ...view.investmentCategories,
+    ...view.archivedInvestmentCategories,
+  ]);
+  fetchExpenses.mockResolvedValue(view.expenses);
+  fetchInvestments.mockResolvedValue(view.investments);
+  fetchIncomes.mockResolvedValue(view.incomes);
+  fetchFeatures.mockResolvedValue(view.features);
+  fetchRecurrentIncome.mockResolvedValue(view.recurrentIncome);
+}
+
 beforeEach(() => {
   loadMonthView.mockReset();
   sendMutation.mockReset();
   fetchSummary.mockReset();
+  fetchExpenseCategories.mockReset();
+  fetchInvestmentCategories.mockReset();
+  fetchExpenses.mockReset();
+  fetchInvestments.mockReset();
+  fetchIncomes.mockReset();
+  fetchFeatures.mockReset();
+  fetchRecurrentIncome.mockReset();
   loadMonthView.mockResolvedValue(makeSnapshot());
   sendMutation.mockResolvedValue({ ok: true });
+  mirrorFetchers(makeSnapshot());
   fetchSummary.mockResolvedValue({
     month: { year: 2026, month: 9 },
     opening: 0,
@@ -74,8 +118,7 @@ beforeEach(() => {
 
 describe("a mutation", () => {
   it("patches the query cache from the response and skips loadMonthView when a client is present", async () => {
-    const client = new QueryClient();
-    const store = createTicketStore(user, makeSnapshot(), client);
+    const { client, store } = clientFor();
     store.pick = { kind: "expense", id: "c1" };
     sendMutation.mockResolvedValue({
       ok: true,
@@ -97,23 +140,24 @@ describe("a mutation", () => {
     });
     expect(loadMonthView).not.toHaveBeenCalled();
     expect(fetchSummary).toHaveBeenCalled();
-    expect(store.snapshot.expenses.some((row) => row.id === "e9")).toBe(true);
-    expect(store.snapshot.remainder).toBe(-80);
+    const expenses = client.getQueryData<Expense[]>(queryKeys.expenses(store.month));
+    expect(expenses?.some((row) => row.id === "e9")).toBe(true);
+    expect(client.getQueryData(queryKeys.summary(store.month))).toMatchObject({ remainder: -80 });
   });
 
-  it("closes the overlay and reloads the Month when the change lands", async () => {
-    const store = createTicketStore(user, makeSnapshot());
+  it("closes the overlay after a successful change", async () => {
+    const { store } = clientFor();
     store.openOverlay("recurrent");
     const ok = await store.mutate("/recurrent-income", { method: "DELETE" });
     expect(ok).toBe(true);
     expect(store.overlay).toBeNull();
-    expect(loadMonthView).toHaveBeenCalledTimes(1);
+    expect(loadMonthView).not.toHaveBeenCalled();
     expect(store.status).toBe("");
   });
 
   it("says why a change failed and leaves the overlay open", async () => {
     sendMutation.mockResolvedValue({ ok: false, error: "Nope." });
-    const store = createTicketStore(user, makeSnapshot());
+    const { store } = clientFor();
     store.openOverlay("recurrent");
     const ok = await store.mutate("/recurrent-income", { method: "DELETE" });
     expect(ok).toBe(false);
@@ -124,8 +168,8 @@ describe("a mutation", () => {
 });
 
 describe("saving a Category", () => {
-  it("records an Expense Category's name and this Month's Limit, then reloads once", async () => {
-    const store = createTicketStore(user, makeSnapshot());
+  it("records an Expense Category's name and this Month's Limit, then refetches categories", async () => {
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     await store.saveCategory({ name: "groceries", cap: 250, defaultCap: 400 });
 
@@ -140,15 +184,16 @@ describe("saving a Category", () => {
       { method: "PATCH", body: { limit: 250, year: 2026, month: 9 } },
     );
     expect(sendMutation).toHaveBeenCalledTimes(2);
-    expect(loadMonthView).toHaveBeenCalledTimes(1);
+    expect(fetchExpenseCategories).toHaveBeenCalled();
+    expect(loadMonthView).not.toHaveBeenCalled();
   });
 
   it("records only an Expense Category's name when Limits are off", async () => {
     const snapshot = makeSnapshot({
       features: [{ id: "limits", name: "Limits", enabled: false }],
     });
-    loadMonthView.mockResolvedValue(snapshot);
-    const store = createTicketStore(user, snapshot);
+    mirrorFetchers(snapshot);
+    const { store } = clientFor(snapshot);
     store.openCategory("c1", "expense");
     await store.saveCategory({ name: "groceries", cap: 250, defaultCap: 400 });
 
@@ -157,11 +202,10 @@ describe("saving a Category", () => {
       method: "PATCH",
       body: { name: "groceries" },
     });
-    expect(loadMonthView).toHaveBeenCalledTimes(1);
   });
 
   it("records an Investment Category's name and this Month's Target", async () => {
-    const store = createTicketStore(user, makeSnapshot());
+    const { store } = clientFor();
     store.openCategory("i1", "investment");
     await store.saveCategory({ name: "coins", cap: 150, defaultCap: 200 });
 
@@ -175,11 +219,10 @@ describe("saving a Category", () => {
       "/month-targets/i1",
       { method: "PATCH", body: { target: 150, year: 2026, month: 9 } },
     );
-    expect(loadMonthView).toHaveBeenCalledTimes(1);
   });
 
   it("records a kind change before saving the Category on its new side", async () => {
-    const store = createTicketStore(user, makeSnapshot());
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     await store.saveCategory({ name: "food", cap: 150, defaultCap: 200, kind: "investment" });
 
@@ -198,23 +241,25 @@ describe("saving a Category", () => {
   });
 
   it("leaves the Category page on the new side after a kind change", async () => {
-    loadMonthView.mockResolvedValue(
-      makeSnapshot({
-        categories: [],
-        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200, archived: false }],
-      }),
-    );
-    const store = createTicketStore(user, makeSnapshot());
+    const next = makeSnapshot({
+      categories: [],
+      investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200, archived: false }],
+    });
+    mirrorFetchers(next);
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     await store.saveCategory({ name: "food", cap: 150, defaultCap: 200, kind: "investment" });
 
     expect(store.categoryKind).toBe("investment");
-    expect(loadMonthView).toHaveBeenCalledTimes(1);
+    expect(loadMonthView).not.toHaveBeenCalled();
   });
 
   it("leaves the Category on its current side when the kind change fails", async () => {
-    sendMutation.mockResolvedValueOnce({ ok: false, error: "an investment category with that name already exists" });
-    const store = createTicketStore(user, makeSnapshot());
+    sendMutation.mockResolvedValueOnce({
+      ok: false,
+      error: "an investment category with that name already exists",
+    });
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     await store.saveCategory({ name: "food", cap: 150, defaultCap: 200, kind: "investment" });
 
@@ -224,7 +269,7 @@ describe("saving a Category", () => {
   });
 
   it("does not record a kind change when the kind stays the same", async () => {
-    const store = createTicketStore(user, makeSnapshot());
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     await store.saveCategory({ name: "food", cap: 150, defaultCap: 200, kind: "expense" });
 
@@ -236,7 +281,7 @@ describe("saving a Category", () => {
   });
 
   it("closes the overlay once the Category save lands", async () => {
-    const store = createTicketStore(user, makeSnapshot());
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     store.openOverlay("edit-category");
     await store.saveCategory({ name: "groceries", cap: 250, defaultCap: 400 });
@@ -244,29 +289,33 @@ describe("saving a Category", () => {
     expect(store.overlay).toBeNull();
   });
 
-  it("reloads the Month and keeps the reason on the open overlay when a later step fails", async () => {
+  it("refetches and keeps the reason on the open overlay when a later step fails", async () => {
     sendMutation.mockResolvedValueOnce({ ok: true });
-    sendMutation.mockResolvedValueOnce({ ok: false, error: "an investment category with that name already exists" });
-    loadMonthView.mockResolvedValue(
-      makeSnapshot({
-        categories: [],
-        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 300, archived: false }],
-      }),
-    );
-    const store = createTicketStore(user, makeSnapshot());
+    sendMutation.mockResolvedValueOnce({
+      ok: false,
+      error: "an investment category with that name already exists",
+    });
+    const next = makeSnapshot({
+      categories: [],
+      investmentCategories: [{ id: "c1", name: "food", defaultTarget: 300, archived: false }],
+    });
+    mirrorFetchers(next);
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     store.openOverlay("edit-category");
     await store.saveCategory({ name: "coins", cap: 150, defaultCap: 200, kind: "investment" });
 
-    expect(loadMonthView).toHaveBeenCalledTimes(1);
     expect(store.categoryKind).toBe("investment");
     expect(store.overlay).toBe("edit-category");
     expect(store.status).toBe("an investment category with that name already exists");
   });
 
   it("keeps the overlay open and says why a Category save failed", async () => {
-    sendMutation.mockResolvedValue({ ok: false, error: "an expense category with that name already exists" });
-    const store = createTicketStore(user, makeSnapshot());
+    sendMutation.mockResolvedValue({
+      ok: false,
+      error: "an expense category with that name already exists",
+    });
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     store.openOverlay("edit-category");
     await store.saveCategory({ name: "groceries", cap: 250, defaultCap: 400 });
@@ -278,13 +327,12 @@ describe("saving a Category", () => {
 
 describe("a loaded Month", () => {
   it("stays on a Category that changed kind", async () => {
-    loadMonthView.mockResolvedValue(
-      makeSnapshot({
-        categories: [],
-        investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200, archived: false }],
-      }),
-    );
-    const store = createTicketStore(user, makeSnapshot());
+    const next = makeSnapshot({
+      categories: [],
+      investmentCategories: [{ id: "c1", name: "food", defaultTarget: 200, archived: false }],
+    });
+    mirrorFetchers(next);
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     await store.refresh({ year: 2026, month: 9 });
 
@@ -293,8 +341,9 @@ describe("a loaded Month", () => {
   });
 
   it("returns to the Month when the Category is gone", async () => {
-    loadMonthView.mockResolvedValue(makeSnapshot({ categories: [], investmentCategories: [] }));
-    const store = createTicketStore(user, makeSnapshot());
+    const next = makeSnapshot({ categories: [], investmentCategories: [] });
+    mirrorFetchers(next);
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     await store.refresh({ year: 2026, month: 9 });
 
@@ -302,25 +351,32 @@ describe("a loaded Month", () => {
   });
 
   it("stays on an archived Category", async () => {
-    loadMonthView.mockResolvedValue(
-      makeSnapshot({
-        categories: [],
-        archivedCategories: [{ id: "c1", name: "food", defaultLimit: 300, archived: true }],
-      }),
-    );
-    const store = createTicketStore(user, makeSnapshot());
+    const next = makeSnapshot({
+      categories: [],
+      archivedCategories: [{ id: "c1", name: "food", defaultLimit: 300, archived: true }],
+    });
+    mirrorFetchers(next);
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     await store.refresh({ year: 2026, month: 9 });
 
     expect(store.page).toBe("category");
     expect(store.categoryKind).toBe("expense");
   });
+
+  it("owns the current Month without a store snapshot", () => {
+    const { store, client } = clientFor();
+    expect(store.month).toEqual({ year: 2026, month: 9 });
+    expect(client.getQueryData<Feature[]>(queryKeys.features())?.length).toBeGreaterThan(0);
+    expect(
+      (store as { snapshot?: unknown }).snapshot,
+    ).toBeUndefined();
+  });
 });
 
 describe("opening Add", () => {
   it("does not remember an archived Category", () => {
-    const store = createTicketStore(
-      user,
+    const { store } = clientFor(
       makeSnapshot({
         categories: [{ id: "c2", name: "groceries", defaultLimit: 400, archived: false }],
         archivedCategories: [{ id: "c1", name: "food", defaultLimit: 300, archived: true }],
@@ -335,7 +391,7 @@ describe("opening Add", () => {
 
 describe("archiving a Category", () => {
   it("records that the open Category is archived", async () => {
-    const store = createTicketStore(user, makeSnapshot());
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     await store.setCategoryArchived(true);
 
@@ -347,27 +403,45 @@ describe("archiving a Category", () => {
 });
 
 describe("reordering Categories", () => {
-  it("records the full order and reloads the Month", async () => {
-    const store = createTicketStore(user, makeSnapshot());
+  it("records the full order and refetches categories", async () => {
+    const { store } = clientFor();
     await store.reorderCategories("expense", ["c2", "c1"]);
 
     expect(sendMutation).toHaveBeenCalledWith("/category-order", {
       method: "PUT",
       body: { kind: "expense", ids: ["c2", "c1"] },
     });
-    expect(loadMonthView).toHaveBeenCalledTimes(1);
+    expect(fetchExpenseCategories).toHaveBeenCalled();
+    expect(loadMonthView).not.toHaveBeenCalled();
   });
 });
 
 describe("a failed Category name", () => {
   it("does not record this Month's Limit or reload the Month", async () => {
     sendMutation.mockResolvedValueOnce({ ok: false, error: "Duplicate name." });
-    const store = createTicketStore(user, makeSnapshot());
+    const { store } = clientFor();
     store.openCategory("c1", "expense");
     await store.saveCategory({ name: "groceries", cap: 250, defaultCap: 400 });
 
     expect(sendMutation).toHaveBeenCalledTimes(1);
     expect(loadMonthView).not.toHaveBeenCalled();
     expect(store.status).toBe("Duplicate name.");
+  });
+});
+
+describe("seedFromNetwork", () => {
+  it("writes entity keys without a month-view key", () => {
+    const { client, store } = clientFor();
+    const next = makeSnapshot({
+      categories: [{ id: "c9", name: "travel", defaultLimit: 100, archived: false }],
+    });
+    store.seedFromNetwork(next);
+    expect(client.getQueryData<ExpenseCategory[]>(queryKeys.expenseCategories())?.[0]?.id).toBe(
+      "c9",
+    );
+    expect(client.getQueryData(queryKeys.summary(next.month))).toBeDefined();
+    expect(
+      client.getQueriesData({ queryKey: ["month-view"] }),
+    ).toEqual([]);
   });
 });

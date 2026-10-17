@@ -6,61 +6,37 @@
   import MonthHead from "./MonthHead.svelte";
   import Footer from "./Footer.svelte";
   import TxLine from "./TxLine.svelte";
-  import {
-    fetchExpenseCategories,
-    fetchExpenses,
-    fetchIncomes,
-    fetchInvestmentCategories,
-    fetchInvestments,
-  } from "../lib/api";
   import { monthLedgerRows, type TxRow } from "../lib/ledger";
-  import { queryKeys } from "../lib/query-keys";
+  import {
+    expenseCategoriesQueryOptions,
+    expensesQueryOptions,
+    incomesQueryOptions,
+    investmentCategoriesQueryOptions,
+    investmentsQueryOptions,
+  } from "../lib/queries";
   import type { TicketStore } from "../lib/store.svelte";
+  import { emptyMonthView } from "../lib/month-view";
 
   let { store }: { store: TicketStore } = $props();
 
-  let s = $derived(store.snapshot);
-
-  const expensesQuery = createQuery(() => ({
-    queryKey: queryKeys.expenses(store.month),
-    queryFn: () => fetchExpenses(store.month),
-  }));
-  const investmentsQuery = createQuery(() => ({
-    queryKey: queryKeys.investments(store.month),
-    queryFn: () => fetchInvestments(store.month),
-  }));
-  const incomesQuery = createQuery(() => ({
-    queryKey: queryKeys.incomes(store.month),
-    queryFn: () => fetchIncomes(store.month),
-  }));
-  const expenseCategoriesQuery = createQuery(() => ({
-    queryKey: queryKeys.expenseCategories(),
-    queryFn: () => fetchExpenseCategories(),
-  }));
-  const investmentCategoriesQuery = createQuery(() => ({
-    queryKey: queryKeys.investmentCategories(),
-    queryFn: () => fetchInvestmentCategories(),
-  }));
+  const expensesQuery = createQuery(() => expensesQueryOptions(store.month));
+  const investmentsQuery = createQuery(() => investmentsQueryOptions(store.month));
+  const incomesQuery = createQuery(() => incomesQueryOptions(store.month));
+  const expenseCategoriesQuery = createQuery(() => expenseCategoriesQueryOptions());
+  const investmentCategoriesQuery = createQuery(() => investmentCategoriesQueryOptions());
 
   let rows = $derived.by((): TxRow[] => {
-    if (
-      !expensesQuery.data &&
-      !investmentsQuery.data &&
-      !incomesQuery.data
-    ) {
-      return monthLedgerRows(s);
-    }
+    const base = emptyMonthView(store.user.timezone);
     return monthLedgerRows({
-      ...s,
-      expenses: expensesQuery.data ?? s.expenses,
-      investments: investmentsQuery.data ?? s.investments,
-      incomes: incomesQuery.data ?? s.incomes,
-      categories: expenseCategoriesQuery.data
-        ? expenseCategoriesQuery.data.filter((category) => !category.archived)
-        : s.categories,
-      investmentCategories: investmentCategoriesQuery.data
-        ? investmentCategoriesQuery.data.filter((category) => !category.archived)
-        : s.investmentCategories,
+      ...base,
+      month: store.month,
+      expenses: expensesQuery.data ?? [],
+      investments: investmentsQuery.data ?? [],
+      incomes: incomesQuery.data ?? [],
+      categories: (expenseCategoriesQuery.data ?? []).filter((category) => !category.archived),
+      investmentCategories: (investmentCategoriesQuery.data ?? []).filter(
+        (category) => !category.archived,
+      ),
     });
   });
 </script>

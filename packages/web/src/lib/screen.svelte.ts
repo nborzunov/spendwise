@@ -13,7 +13,8 @@ import {
 } from "./ledger";
 
 export function createScreen(deps: {
-  snapshot: () => MonthView;
+  month: () => Month;
+  view: () => MonthView | undefined;
   refresh: (month: Month) => Promise<void>;
   clearStatus: () => void;
 }) {
@@ -26,24 +27,28 @@ export function createScreen(deps: {
 
   function editRow(): TxRow | undefined {
     const target = edit;
-    if (!target) {
+    const view = deps.view();
+    if (!target || !view) {
       return undefined;
     }
-    return visibleTx(deps.snapshot()).find((row) => row.kind === target.kind && row.id === target.id);
+    return visibleTx(view).find((row) => row.kind === target.kind && row.id === target.id);
   }
 
   function pickStillValid(candidate: Pick): boolean {
-    const snapshot = deps.snapshot();
+    const view = deps.view();
+    if (!view) {
+      return false;
+    }
     if (candidate.kind === "income") {
-      return featureOn(snapshot, "income");
+      return featureOn(view.features, "income");
     }
     if (candidate.kind === "investment") {
       return (
-        featureOn(snapshot, "investments") &&
-        liveCategories(snapshot.investmentCategories).some((category) => category.id === candidate.id)
+        featureOn(view.features, "investments") &&
+        liveCategories(view.investmentCategories).some((category) => category.id === candidate.id)
       );
     }
-    return liveCategories(snapshot.categories).some((category) => category.id === candidate.id);
+    return liveCategories(view.categories).some((category) => category.id === candidate.id);
   }
 
   return {
@@ -113,26 +118,30 @@ export function createScreen(deps: {
       deps.clearStatus();
     },
     async shiftMonth(delta: number): Promise<void> {
-      await deps.refresh(addMonths(deps.snapshot().month, delta));
+      await deps.refresh(addMonths(deps.month(), delta));
     },
     ensurePick(): void {
       if (pick && pickStillValid(pick)) {
         return;
       }
-      const snapshot = deps.snapshot();
-      const firstExpense = liveCategories(snapshot.categories)[0];
+      const view = deps.view();
+      if (!view) {
+        pick = null;
+        return;
+      }
+      const firstExpense = liveCategories(view.categories)[0];
       if (firstExpense) {
         pick = { kind: "expense", id: firstExpense.id };
         return;
       }
-      const firstInvestment = featureOn(snapshot, "investments")
-        ? liveCategories(snapshot.investmentCategories)[0]
+      const firstInvestment = featureOn(view.features, "investments")
+        ? liveCategories(view.investmentCategories)[0]
         : undefined;
       if (firstInvestment) {
         pick = { kind: "investment", id: firstInvestment.id };
         return;
       }
-      pick = featureOn(snapshot, "income") ? { kind: "income" } : null;
+      pick = featureOn(view.features, "income") ? { kind: "income" } : null;
     },
 
     dismissEdit(): void {
@@ -146,9 +155,13 @@ export function createScreen(deps: {
       if (page !== "category") {
         return;
       }
-      const next = deps.snapshot();
+      const next = deps.view();
+      if (!next) {
+        page = "month";
+        return;
+      }
       // A Category can change kind under us, so follow it rather than bouncing to the Month.
-      // Archived Categories leave the Month list but still live on the snapshot, so stay put.
+      // Archived Categories leave the Month list but still live in category queries, so stay put.
       if (
         next.categories.some((category) => category.id === categoryId) ||
         next.archivedCategories.some((category) => category.id === categoryId)
