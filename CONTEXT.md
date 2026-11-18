@@ -36,7 +36,7 @@ Follow `README.md` for `.env` values. Start development PostgreSQL with `docker 
 
 ## Last reviewed
 
-2026-11-18 — GitHub CLI authenticates as nborzunov and reads this private repository. Open issues, labels, all milestones, default branch (main), and discussion setting (disabled) inspected. Management setup milestone and review created; application phase/state remain unconfirmed. Projects API returns INSUFFICIENT_SCOPES. No application tests/builds or live behavior checks run in this continuation. Railway evidence above is from the earlier review.
+2026-11-18 — GitHub CLI authenticates as nborzunov and reads this private repository. Open issues, labels, all milestones, default branch (main), and discussion setting (disabled) inspected. Management setup milestone and review created; application phase/state remain unconfirmed. Projects API returns INSUFFICIENT_SCOPES. The existing pre-push hook started the isolated local db-test container and passed domain, API (131), bot (20), and web (85) tests against the dirty checkout, not the publication branch application snapshot. Lint passed with four warnings and two informational findings, no fixes; existing Svelte warnings remain. No builds or live behavior checks ran locally in this continuation. Railway evidence above is from the earlier review. Earlier statements that no tests ran describe the original setup, before this hook.
 
 A personal ledger: each person records money movements, compares living spend to monthly Limits, compares investing to monthly Targets, and sees Cash at Month boundaries.
 
