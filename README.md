@@ -1,10 +1,32 @@
-# Finance tracker
+# Spendwise
 
-A personal ledger with two clients: a web app and a Telegram chat. Both use the same books. Sign-in is an email one-time code. Telegram opens that page, links the chat, and returns to the conversation.
+A personal finance tracker with a shared ledger across a web application and Telegram bot. Record and organize finances through either interface without maintaining separate books.
 
-The domain package is the ledger. The API serves it and stores each User's books. The web app and the Telegram bot are clients of that API.
+## Features
+
+- Record income and expenses, organize transactions into categories and review monthly spending.
+- Set and track monthly category limits and targets.
+- Access the same books from the web app and Telegram.
+- Sign in with an email one-time code and link a Telegram chat to the account.
+
+## Architecture
+
+Spendwise separates the ledger's business rules from transport and persistence. The pure TypeScript domain package owns the financial model; the Deno API stores each user's books in PostgreSQL. The Svelte web application and Telegram bot are clients of the same API.
+
+| Package | Responsibility |
+| --- | --- |
+| [domain](packages/domain) | Ledger model and business rules |
+| [api](packages/api) | Authentication, persistence and HTTP API |
+| [web](packages/web) | Svelte progressive web application |
+| [telegram-bot](packages/telegram-bot) | Telegram interface |
+
+**Stack:** TypeScript, Deno, Svelte, TanStack Query, PostgreSQL, Docker Compose, Vitest and Playwright.
 
 ## Local development
+
+Requirements: Node.js 22 or later, Deno, npm, Docker with Compose, and Make.
+
+Install dependencies with `npm ci` from the repository root, then:
 
 1. Copy `.env.example` to `.env` and set `BOT_TOKEN`, `BOT_CREDENTIAL`, `SESSION_SECRET`, and `DATABASE_URL`.
 2. Start the durable ledger database: `docker compose up -d db` (port 5433). The API requires `DATABASE_URL` and will not fall back to memory.
@@ -41,7 +63,7 @@ Rebuild a static dashboard of the package import map, unused-code hints, and cop
 npm run architecture-report
 ```
 
-Open `architecture-report/index.html`. CI regenerates the same folder on every pull request and every push to `main`, uploads it as the `architecture-report` workflow artifact, and posts (or updates) a sticky pull-request comment with the full finding lists (dependency-cruiser, knip, jscpd) so an agent or reviewer can fix them from the Conversation tab.
+Open `architecture-report/index.html`. CI regenerates the same folder on every pull request and every push to `main`, uploads it as the `architecture-report` workflow artifact, and posts (or updates) a sticky pull-request comment with the full finding lists (dependency-cruiser, knip, jscpd) to make architectural findings visible during review.
 
 ## Environment variables
 
@@ -60,3 +82,7 @@ Open `architecture-report/index.html`. CI regenerates the same folder on every p
 | `PORT` | no | `3000` | API port. |
 | `OPERATOR_EMAIL` | no | — | Email that receives a one-time books copy. |
 | `OPERATOR_BOOKS_PATH` | no | — | JSON file copied onto that User at first sign-in. |
+
+## License
+
+[MIT](LICENSE)
